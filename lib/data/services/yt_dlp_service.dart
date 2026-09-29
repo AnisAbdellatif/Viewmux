@@ -1,0 +1,421 @@
+import 'dart:convert';
+import 'dart:io';
+
+import '../../domain/models/feed_video.dart';
+import '../../domain/models/media_track.dart';
+import '../../domain/models/resolved_video.dart';
+import '../../domain/youtube_link.dart';
+
+/// Raised when yt-dlp itself is missing or cannot resolve a URL.
+///
+/// Carries a message meant for the user, not a stack trace: "yt-dlp isn't
+/// installed" is something they can act on.
+final class YtDlpException implements Exception {
+  const YtDlpException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// Resolves a YouTube page URL to playable stream URLs by shelling out to
+/// yt-dlp.
+final class YtDlpService {
+  YtDlpService({String? executable, this.cookieArguments = const []})
+    : _configuredExecutable = executable;
+
+  /// Command-line arguments that sign yt-dlp in, or empty to stay anonymous.
+  /// Built by `cookieArgumentsProvider`, which knows the difference between a
+  /// browser profile and an exported cookies.txt; this only passes them on.
+  final List<String> cookieArguments;
+
+  /// Overrides discovery, e.g. `--dart-define=YTDLP_PATH=/opt/bin/yt-dlp`.
+  static const _definedPath = String.fromEnvironment('YTDLP_PATH');
+
+  final String? _configuredExecutable;
+  String? _cachedExecutable;
+
+  /// The yt-dlp binary this service will run, or null if none was found.
+  String? get executable => _cachedExecutable ??= _discover();
+
+  bool get isAvailable => executable != null;
+
+  String? _discover() {
+    final candidates = [
+      ?_configuredExecutable,
+      if (_definedPath.isNotEmpty) _definedPath,
+      // The copies checked in under tool/, which is what makes
+      // `flutter run` work from the project root. Both platforms have
+      // one, pinned to the same version — a distro package is not an
+      // acceptable substitute; see the README on what a stale one costs.
+      if (Platform.isWindows) 'tool\\yt-dlp.exe' else 'tool/yt-dlp',
+      // Beside the app, where a distributed build should carry it.
+      if (Platform.isWindows)
+        '${File(Platform.resolvedExecutable).parent.path}\\yt-dlp.exe'
+      else
+        '${File(Platform.resolvedExecutable).parent.path}/yt-dlp',
+    ];
+    for (final candidate in candidates) {
+      if (_isUsable(candidate)) return File(candidate).absolute.path;
+    }
+    // Last resort. Whatever is on PATH is out of our hands and may be far
+    // behind — Ubuntu's package was five months stale and returned no HLS
+    // formats at all — so the checked-in copies above are preferred.
+    final probe = Platform.isWindows ? 'where' : 'which';
+    try {
+      final result = Process.runSync(probe, ['yt-dlp']);
+      if (result.exitCode == 0) {
+        final path = (result.stdout as String).trim().split('\n').first.trim();
+        if (path.isNotEmpty) return path;
+      }
+    } on ProcessException {
+      // Fall through to "not found".
+    }
+    return null;
+  }
+
+  /// Present, and off Windows actually executable.
+  ///
+  /// The Linux binary is checked in on a filesystem with no permission
+  /// bits to preserve, so it can arrive without its execute bit
+  /// depending on how it travelled. Treating such a file as found would
+  /// let it win the search and turn every resolve into a
+  /// ProcessException, rather than falling through to a copy that works.
+  bool _isUsable(String path) {
+    final file = File(path);
+    if (!file.existsSync()) return false;
+    if (Platform.isWindows) return true;
+    // Any of the three execute bits, 0o111.
+    return file.statSync().mode & 0x49 != 0;
+  }
+
+  Future<ResolvedVideo> resolve(String input) async {
+    final binary = executable;
+    if (binary == null) {
+      throw const YtDlpException(
+        'yt-dlp was not found. Install it and make sure it is on your PATH, '
+        'or put the binary next to the app.',
+      );
+    }
+    final url = _normalise(input);
+    if (url == null) {
+      throw const YtDlpException('That does not look like a YouTube link.');
+    }
+
+    // Every format in one call, so changing quality later is a local choice
+    // rather than another process launch. yt-dlp's JSON field selection keeps
+    // this to the handful of fields actually used.
+    final result = await Process.run(binary, [
+      '--no-warnings',
+      '--no-playlist',
+      ...cookieArguments,
+      '--print',
+      '%(.{id,title,duration,uploader,channel_id,live_status})j',
+      '--print',
+      '%(formats.:.{format_id,url,vcodec,acodec,height,fps,tbr,protocol,'
+          'language,language_preference,format_note})j',
+      url.toString(),
+    ]);
+
+    if (result.exitCode != 0) {
+      throw YtDlpException(_readableFailure(result.stderr));
+    }
+
+    final lines = const LineSplitter()
+        .convert((result.stdout as String).trim())
+        .where((l) => l.isNotEmpty)
+        .toList();
+    if (lines.length < 2) {
+      throw const YtDlpException('yt-dlp returned no streams for that video.');
+    }
+
+    final meta = jsonDecode(lines[0]) as Map<String, Object?>;
+    final formats = (jsonDecode(lines[1]) as List<Object?>)
+        .cast<Map<String, Object?>>();
+
+    final videoTracks = _videoTracks(formats);
+    if (videoTracks.isEmpty) {
+      throw const YtDlpException(
+        'No playable video streams were found for that video.',
+      );
+    }
+
+    return ResolvedVideo(
+      id: meta['id'] as String? ?? '',
+      title: meta['title'] as String? ?? 'Untitled',
+      uploader: meta['uploader'] as String?,
+      channelId: meta['channel_id'] as String?,
+      duration: switch (meta['duration']) {
+        final num d => Duration(milliseconds: (d * 1000).round()),
+        _ => null,
+      },
+      // Only `is_live`. `post_live` — the window after a broadcast ends and
+      // before its recording is published — is a finished video that happens
+      // to be still processing, and badging it LIVE is the same mistake as
+      // guessing from the container.
+      isLive: meta['live_status'] == 'is_live',
+      videoTracks: videoTracks,
+      audioTracks: _audioTracks(formats),
+      resolvedAt: DateTime.now(),
+    );
+  }
+
+  /// Searches YouTube, without the Data API.
+  ///
+  /// `search.list` costs 100 quota units against a daily 10,000 — about a
+  /// hundred searches a day for everything an account does. yt-dlp reads the
+  /// results page instead, which costs nothing, needs no account, and returns
+  /// the duration and view count that `search.list` omits and a second call
+  /// used to have to fetch.
+  ///
+  /// `--flat-playlist` keeps it to one page fetch: without it yt-dlp would
+  /// resolve the formats of every result, which is a request each.
+  Future<List<FeedVideo>> searchVideos(String query, {int limit = 25}) async {
+    final binary = executable;
+    final trimmed = query.trim();
+    if (binary == null || trimmed.isEmpty) return const [];
+
+    final result = await Process.run(binary, [
+      '--no-warnings',
+      '--flat-playlist',
+      '--dump-json',
+      ...cookieArguments,
+      // Colons are the separator in yt-dlp's own scheme, and everything after
+      // the first one is the query, so a query containing one is safe.
+      'ytsearch$limit:$trimmed',
+    ]);
+    if (result.exitCode != 0) {
+      throw YtDlpException(_readableFailure(result.stderr));
+    }
+
+    // One JSON object per line, and a malformed line is one missing result
+    // rather than a failed search.
+    return [
+      for (final line in const LineSplitter().convert(
+        (result.stdout as String).trim(),
+      ))
+        if (line.trim().isNotEmpty)
+          ?_searchResult(line),
+    ];
+  }
+
+  FeedVideo? _searchResult(String line) {
+    final Map<String, Object?> entry;
+    try {
+      entry = jsonDecode(line) as Map<String, Object?>;
+    } on FormatException {
+      return null;
+    }
+    final id = entry['id'] as String?;
+    if (id == null || id.isEmpty) return null;
+
+    // Widest first, and take something in the middle: these are card
+    // thumbnails, not wallpapers.
+    final thumbnails = (entry['thumbnails'] as List<Object?>? ?? const [])
+        .cast<Map<String, Object?>>()
+        .where((t) => t['url'] is String)
+        .toList();
+
+    return FeedVideo(
+      id: id,
+      title: entry['title'] as String? ?? 'Untitled',
+      channelId: entry['channel_id'] as String? ?? '',
+      channelTitle:
+          entry['channel'] as String? ??
+          entry['uploader'] as String? ??
+          'Unknown channel',
+      thumbnailUrl: thumbnails.isEmpty
+          ? null
+          : thumbnails.first['url'] as String?,
+      duration: switch (entry['duration']) {
+        final num seconds when seconds > 0 => Duration(
+          milliseconds: (seconds * 1000).round(),
+        ),
+        _ => null,
+      },
+      viewCount: (entry['view_count'] as num?)?.toInt(),
+      isLive: entry['live_status'] == 'is_live',
+    );
+  }
+
+  /// Playable video formats, best first, one entry per resolution/codec pair.
+  ///
+  /// HLS is included, unlike for audio: YouTube keeps its highest video
+  /// bitrates there — 1080p60 H.264 at 7.4 Mbps against 3.2 on the plain file,
+  /// and 4K VP9 at 28 against 17 — and every HLS video format it offers is
+  /// video-only, so they pair with a separate audio track like any other.
+  List<VideoTrack> _videoTracks(List<Map<String, Object?>> formats) {
+    final candidates = formats
+        .where(_isPlayableProtocol)
+        .where((f) => _codec(f, 'vcodec') != null && f['height'] != null)
+        .map(
+          (f) => VideoTrack(
+            formatId: f['format_id']! as String,
+            url: Uri.parse(f['url']! as String),
+            codec: _codec(f, 'vcodec'),
+            height: (f['height'] as num?)?.toInt(),
+            fps: (f['fps'] as num?)?.round(),
+            bitrateKbps: (f['tbr'] as num?)?.toDouble(),
+            hasAudio: _codec(f, 'acodec') != null,
+            isAdaptive: _isHls(f),
+            note: f['format_note'] as String?,
+          ),
+        )
+        .toList();
+
+    // Same picture at several bitrates collapses to the best of the group.
+    final best = <String, VideoTrack>{};
+    for (final track in candidates) {
+      final current = best[track.groupKey];
+      if (current == null ||
+          (track.bitrateKbps ?? 0) > (current.bitrateKbps ?? 0)) {
+        best[track.groupKey] = track;
+      }
+    }
+
+    return best.values.toList()
+      ..sort((a, b) {
+        final byHeight = (b.height ?? 0).compareTo(a.height ?? 0);
+        if (byHeight != 0) return byHeight;
+        final byFps = (b.fps ?? 0).compareTo(a.fps ?? 0);
+        if (byFps != 0) return byFps;
+        return (b.bitrateKbps ?? 0).compareTo(a.bitrateKbps ?? 0);
+      });
+  }
+
+  /// Selectable audio, one entry per language, original first.
+  ///
+  /// YouTube publishes a dub as another audio format on the same video, and a
+  /// popular upload can carry a hundred of them at near-identical bitrates —
+  /// so "best audio" has to mean a language, not a number. Which protocol
+  /// carries them is decided inside: it is a throughput question, not a
+  /// quality one.
+  List<AudioTrack> _audioTracks(List<Map<String, Object?>> formats) {
+    final audioOnly = formats
+        .where(_isAudioOnly)
+        // The `-drc` duplicates are dynamic-range-compressed variants of the
+        // same stream; prefer the untouched one.
+        .where((f) => !(f['format_id']! as String).endsWith('-drc'));
+
+    final plain = audioOnly.where(_isPlainHttp).toList();
+    final hls = audioOnly.where(_isHls).toList();
+
+    // HLS wherever it offers the same languages, because YouTube throttles
+    // the plain files and does not throttle segments.
+    //
+    // A plain progressive URL is served at roughly twice the stream's own
+    // bitrate — measured at 1.97x on a 129 kbps audio track and again on a
+    // 3.2 Mbps video one — while the same audio fetched as HLS segments runs
+    // unthrottled: 494 KB/s against 31.9 KB/s, fifteen times faster. Playback
+    // needs picture *and* sound, so a throttled audio track pins the whole
+    // read-ahead to 2x realtime however fast the video arrives. That alone
+    // was why buffering crawled.
+    //
+    // Plain files were preferred here originally on the belief that the HLS
+    // renditions carried no language metadata. That is true only of a video
+    // with nothing to label: on a dubbed one YouTube publishes a rendition
+    // per language, tagged exactly as the plain formats are, down to the
+    // `language_preference` that marks the original. So the guard is
+    // coverage, not dubbing — fall back to the plain files only if HLS would
+    // cost a language the viewer could otherwise have picked.
+    final chosen =
+        hls.isNotEmpty &&
+            hls
+                .map((f) => f['language'])
+                .toSet()
+                .containsAll(plain.map((f) => f['language']).toSet())
+        ? hls
+        : plain;
+
+    final candidates = chosen.map(
+          (f) => AudioTrack(
+            formatId: f['format_id']! as String,
+            url: Uri.parse(f['url']! as String),
+            codec: _codec(f, 'acodec'),
+            bitrateKbps: (f['tbr'] as num?)?.toDouble(),
+            language: f['language'] as String?,
+            // yt-dlp marks the published track with a preference of 10 and
+            // every dub with -1, which beats matching "original" in prose.
+            isOriginal: ((f['language_preference'] as num?)?.toInt() ?? 0) > 0,
+            note: f['format_note'] as String?,
+          ),
+        );
+
+    final best = <String, AudioTrack>{};
+    for (final track in candidates) {
+      final current = best[track.groupKey];
+      // `>=`, not `>`: yt-dlp lists formats worst first, so when a tie has to
+      // be broken its order is the answer. A live stream needs that — its two
+      // renditions are `Default, low` and `Default, high` and neither carries
+      // a bitrate to compare.
+      if (current == null ||
+          (track.bitrateKbps ?? 0) >= (current.bitrateKbps ?? 0)) {
+        best[track.groupKey] = track;
+      }
+    }
+
+    return best.values.toList()
+      ..sort((a, b) {
+        if (a.isOriginal != b.isOriginal) return a.isOriginal ? -1 : 1;
+        return a.label.compareTo(b.label);
+      });
+  }
+
+  /// Anything libmdk can open directly: a plain file or an HLS playlist.
+  bool _isPlayableProtocol(Map<String, Object?> format) {
+    if (format['url'] is! String) return false;
+    final protocol = format['protocol'] as String? ?? '';
+    return protocol.startsWith('http') || protocol.startsWith('m3u8');
+  }
+
+  /// An audio-only format, whichever protocol carries it.
+  ///
+  /// Tested on the *absent video* codec rather than the present audio one:
+  /// yt-dlp writes `vcodec: none` on every audio format, but omits `acodec`
+  /// entirely from a live stream's HLS renditions, which it cannot know
+  /// without reading a segment.
+  bool _isAudioOnly(Map<String, Object?> format) =>
+      format['url'] is String &&
+      format['vcodec'] == 'none' &&
+      format['height'] == null;
+
+  /// A plain file rather than a playlist. For audio this is the fallback, not
+  /// the preference — see [_audioTracks]: YouTube throttles these to about
+  /// twice the stream's bitrate and does not throttle segments.
+  bool _isPlainHttp(Map<String, Object?> format) =>
+      format['url'] is String &&
+      (format['protocol'] as String? ?? '').startsWith('http');
+
+  bool _isHls(Map<String, Object?> format) =>
+      (format['protocol'] as String? ?? '').startsWith('m3u8');
+
+  /// yt-dlp writes the string `none` rather than omitting an absent codec.
+  String? _codec(Map<String, Object?> format, String key) =>
+      switch (format[key]) {
+        final String c when c.isNotEmpty && c != 'none' => c,
+        _ => null,
+      };
+
+  /// Accepts a full watch URL, a youtu.be or shorts link, or a bare id.
+  Uri? _normalise(String input) => switch (YoutubeLink.videoIdOf(input)) {
+    final id? => Uri.parse(YoutubeLink.watchUrl(id)),
+    _ => null,
+  };
+
+  String _readableFailure(Object? stderr) {
+    final text = '$stderr'.trim();
+    // yt-dlp prefixes its own diagnostics; the last one is the useful one.
+    final line = const LineSplitter()
+        .convert(text)
+        .lastWhere((l) => l.contains('ERROR'), orElse: () => text);
+    if (line.isEmpty) return 'yt-dlp could not resolve that video.';
+    // Cookie extraction is the most common new failure once it is switched on,
+    // and the raw message rarely says which knob to turn.
+    if (cookieArguments.isNotEmpty && line.toLowerCase().contains('cookie')) {
+      return '$line\n\nCheck Settings → Browser cookies: the profile or '
+          'cookies.txt may be missing, or the sign-in may have expired.';
+    }
+    return line;
+  }
+}

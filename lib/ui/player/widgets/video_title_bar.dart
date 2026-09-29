@@ -1,0 +1,96 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../config/providers.dart';
+import '../controllers/playback_controller.dart';
+
+/// Who made it and what it is, over the top-left of the picture.
+///
+/// This replaced a line of text under the video that carried the quality and
+/// the decoder. Those moved to stats for nerds, where someone looking for
+/// them will look — and the space they took went to the video.
+class VideoTitleBar extends ConsumerWidget {
+  const VideoTitleBar({required this.tabId, super.key});
+
+  final int tabId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Narrow: this changes when a video does, not five times a second.
+    final video = ref.watch(
+      playbackProvider(tabId).select((state) => state.video),
+    );
+    if (video == null) return const SizedBox.shrink();
+
+    final theme = Theme.of(context);
+    final channel = video.uploader;
+    final label = channel == null || channel.isEmpty
+        ? video.title
+        : '$channel  -  ${video.title}';
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _Avatar(channelId: video.channelId, channelName: channel),
+          const SizedBox(width: 9),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: Colors.white,
+                fontWeight: FontWeight.w500,
+                // The picture behind this is whatever the video happens to
+                // be showing, so the scrim alone is not always enough.
+                shadows: const [
+                  Shadow(blurRadius: 4, color: Color(0xB3000000)),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The channel's picture, or its initial until — or unless — one arrives.
+///
+/// Signed-out playback never gets one, since `channels.list` needs the API,
+/// so the fallback is the normal case rather than an error state.
+class _Avatar extends ConsumerWidget {
+  const _Avatar({required this.channelId, required this.channelName});
+
+  final String? channelId;
+  final String? channelName;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final url = switch (channelId) {
+      final id? when id.isNotEmpty =>
+        ref.watch(channelAvatarProvider(id)).value,
+      _ => null,
+    };
+    final initial = (channelName ?? '?').trim();
+
+    return CircleAvatar(
+      radius: 12,
+      backgroundColor: Colors.white24,
+      foregroundImage: switch (url) {
+        final source? => NetworkImage(source),
+        _ => null,
+      },
+      child: Text(
+        initial.isEmpty ? '?' : initial.characters.first.toUpperCase(),
+        style: const TextStyle(
+          fontSize: 11,
+          color: Colors.white,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}

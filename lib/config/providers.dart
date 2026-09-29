@@ -1,0 +1,136 @@
+/// Composition root, so the app's wiring is readable in one place rather than
+/// scattered through the widget tree.
+///
+/// Written without `@riverpod` code generation on purpose: Riverpod's own docs
+/// call generation optional and worth adopting only in a project that already
+/// runs a builder for something else. This one does not, and a build_runner
+/// step would cost more than it saves here.
+library;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../data/repositories/auth_repository.dart';
+import '../data/repositories/channel_repository.dart';
+import '../data/repositories/comments_repository.dart';
+import '../data/repositories/search_repository.dart';
+import '../data/repositories/video_repository.dart';
+import '../data/services/google_oauth_service.dart';
+import '../data/services/managed_browser_service.dart';
+import '../data/services/secure_storage_service.dart';
+import '../data/services/window_service.dart';
+import '../data/services/youtube_api_client.dart';
+import '../data/services/yt_dlp_service.dart';
+import '../domain/models/preferences.dart';
+import '../playback/fvp_player.dart';
+import 'preferences.dart';
+
+/// The window is created and initialised in `main` — window_manager needs its
+/// method channel up before `runApp` — so this provider exists only to be
+/// overridden and throws if that is ever forgotten.
+final windowServiceProvider = Provider<WindowService>(
+  (ref) => throw UnimplementedError(
+    'windowServiceProvider must be overridden in ProviderScope',
+  ),
+);
+
+final managedBrowserServiceProvider = Provider<ManagedBrowserService>(
+  (ref) => ManagedBrowserService(),
+);
+
+/// Turns the stored choice into the arguments yt-dlp actually wants.
+///
+/// The two sources need different flags — a browser profile is
+/// `--cookies-from-browser`, an exported file is `--cookies` — so this returns
+/// arguments rather than a single value, and the service just passes them on.
+///
+/// `firefox:` for the managed browser because that is yt-dlp's reader for any
+/// Gecko profile, and a path rather than a profile name so it can never
+/// collide with a profile the viewer uses themselves.
+final cookieArgumentsProvider = Provider<List<String>>((ref) {
+  final preferences = ref.watch(preferencesProvider);
+  return switch (preferences.cookieSource) {
+    Preferences.managedBrowser => [
+      '--cookies-from-browser',
+      ref.watch(managedBrowserServiceProvider).cookiesArgument,
+    ],
+    Preferences.cookieFileSource => switch (preferences.cookieFile) {
+      final path? => ['--cookies', path],
+      _ => const [],
+    },
+    _ => const [],
+  };
+});
+
+/// Watches the arguments rather than reading them: changing the cookie source
+/// rebuilds the service, which rebuilds VideoRepository and drops its cache —
+/// otherwise a video resolved anonymously would keep its old formats.
+final ytDlpServiceProvider = Provider<YtDlpService>(
+  (ref) => YtDlpService(cookieArguments: ref.watch(cookieArgumentsProvider)),
+);
+
+/// Encrypted storage for anything that must not sit in plain-text
+/// preferences — currently the Google refresh token.
+final secureStorageProvider = Provider<SecureStorageService>(
+  (ref) => SecureStorageService(),
+);
+
+final googleOAuthProvider = Provider<GoogleOAuthService>(
+  (ref) => GoogleOAuthService(),
+);
+
+final youtubeApiProvider = Provider<YoutubeApiClient>(
+  (ref) => const YoutubeApiClient(),
+);
+
+final authRepositoryProvider = Provider<AuthRepository>(
+  (ref) => AuthRepository(
+    oauth: ref.watch(googleOAuthProvider),
+    storage: ref.watch(secureStorageProvider),
+    api: ref.watch(youtubeApiProvider),
+  ),
+);
+
+final commentsRepositoryProvider = Provider<CommentsRepository>(
+  (ref) => CommentsRepository(
+    auth: ref.watch(authRepositoryProvider),
+    api: ref.watch(youtubeApiProvider),
+  ),
+);
+
+final channelRepositoryProvider = Provider<ChannelRepository>(
+  (ref) => ChannelRepository(
+    auth: ref.watch(authRepositoryProvider),
+    api: ref.watch(youtubeApiProvider),
+  ),
+);
+
+/// A channel's avatar, or null when there isn't one to be had.
+///
+/// Signed out there is no avatar: `channels.list` needs the API and playback
+/// deliberately does not. That case is left to the repository to swallow
+/// rather than tested here — the composition root has no business reaching
+/// up into a UI controller to ask whether someone is signed in.
+final channelAvatarProvider = FutureProvider.family<String?, String>(
+  (ref, channelId) => ref.watch(channelRepositoryProvider).avatarUrl(channelId),
+);
+
+
+final searchRepositoryProvider = Provider<SearchRepository>(
+  (ref) => SearchRepository(ytDlp: ref.watch(ytDlpServiceProvider)),
+);
+
+
+final videoRepositoryProvider = Provider<VideoRepository>(
+  (ref) => VideoRepository(ytDlp: ref.watch(ytDlpServiceProvider)),
+);
+
+/// One player per tab. libmdk holds native resources, so a tab that is closed
+/// must have its provider invalidated — see `TabsController.close`.
+final fvpPlayerProvider = Provider.family<FvpPlayer, int>((ref, tabId) {
+  // read, not watch: the preference is the volume a *new* tab starts at, so
+  // changing it later must not tear down players that are already running.
+  final player = FvpPlayer()
+    ..volume = ref.read(preferencesProvider).defaultVolume;
+  ref.onDispose(player.dispose);
+  return player;
+});

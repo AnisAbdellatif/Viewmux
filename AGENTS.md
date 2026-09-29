@@ -1,0 +1,632 @@
+# AGENTS.md
+
+Instructions for AI agents working in this repository.
+
+## Ground rules
+
+These are not negotiable and override anything else in this file.
+
+1. **Always follow the latest Flutter/Dart design patterns and conventions.**
+   Look them up before you write code — don't work from memory of an older
+   Flutter. This project targets the current stable SDK and the official
+   [app architecture guide](https://docs.flutter.dev/app-architecture/guide).
+   If a convention here has gone stale, say so rather than quietly matching it.
+
+2. **NEVER take a screenshot unless you have asked and the user has explicitly
+   said yes.** This includes full-screen captures, window captures, and any
+   scripted equivalent (`CopyFromScreen`, `screencapture`, `import`, browser
+   screenshot tools). A screenshot of this machine can contain the user's
+   private windows. Ask first, every time, with no exceptions for "just
+   checking whether it rendered". If you need to know whether something works,
+   ask the user to look.
+
+3. **Don't run test campaigns on your own.** Don't launch the app repeatedly,
+   don't build harnesses to poke at it, don't iterate on run/observe loops.
+   When you finish a change: re-read and re-verify the code you wrote, run
+   `flutter analyze`, and then **tell the user exactly what to test and how**.
+   Testing is theirs to do. `flutter analyze` and reading your own diff are
+   fine; running the app to see what happens is not.
+
+## What this is
+
+A desktop YouTube player: paste a link into the field at the top, it plays
+below. Built on **fvp** (libmdk). Windows and Linux only — other platforms are
+deliberately out of scope for now.
+
+## Architecture
+
+Layered the way the Flutter architecture guide describes, with **Riverpod** as
+the state layer. Keep the layering intact.
+
+```
+lib/
+  playback/fvp_player.dart      libmdk wrapped as a ChangeNotifier
+  domain/models/                ResolvedVideo, VideoTrack, AudioTrack
+  data/services/                yt_dlp_service.dart, window_service.dart
+  data/repositories/            video_repository.dart (session cache)
+  ui/player/controllers/        Riverpod notifiers — the view-model layer
+  ui/player/widgets/            views; minimal logic, no business rules
+  ui/shell/                     tabs: strip, shell, TabsController
+  ui/settings/                  the settings tab
+  ui/auth/                      Google sign-in state
+  ui/home/                      the empty-tab landing page
+  ui/search/                    search results
+  ui/comments/                  comments under a video
+  ui/common/                    widgets both lists share
+  config/providers.dart         composition root: service providers
+```
+
+- **No `@riverpod` code generation.** Riverpod's docs call it optional and
+  worth adopting only where a project already runs a builder; this one does
+  not. Providers are declared by hand. Don't add build_runner without asking.
+- Views hold layout and view-local state only (text controllers, drag state).
+- Controllers are `Notifier`/`AsyncNotifier` and never import Flutter widgets.
+- Repositories are the source of truth; services wrap one external source each.
+- `AsyncValue` carries loading/data/error for async work — that is why there is
+  no `Command` or `Result` type. Don't reintroduce them alongside it.
+- `FvpPlayer` stays a `ChangeNotifier` because it wraps mutable native state.
+  `PlaybackController` mirrors it into an immutable `PlaybackState` so the UI
+  watches a value, not a listenable.
+
+## Things that will bite you
+
+**Don't "simplify" the player onto `video_player`.** fvp ships a `video_player`
+implementation and it looks like the obvious choice. Its extension API has no
+way to attach a separate audio track, and YouTube serves video and audio as
+distinct DASH streams above 720p — switching would silently cap playback at the
+muxed 720p format. `FvpPlayer` drives `mdk.Player` directly for this reason.
+
+**`mediaInfo.audio` is empty during normal playback with sound.** It describes
+only the main media, which is the video-only stream. The external audio track
+attached via `setMedia(url, MediaType.audio)` never appears there. Do not use
+it to decide whether audio is working — it will tell you audio is broken when
+it isn't.
+
+**Order matters:** main media first (`player.media = ...`), then the external
+audio source. libmdk requires it.
+
+**Never reuse an `mdk.Player` across media.** `FvpPlayer.open()` throws the
+player away and builds a new one every time, matching what fvp's own
+`video_player` implementation does. Reuse looks like it works and then hangs:
+fvp completes the future `updateTexture()` awaits only on the media-status edge
+*not-loaded → loaded*, and a second media on the same player never crosses it
+because the first left `loaded` set. The symptom is a permanent spinner with no
+error anywhere. `textureId` therefore points at a different notifier after each
+open — the UI must rebind, which it does because `open()` notifies.
+
+**Never hardcode one platform's decoder list.** `FvpPlayer._videoDecoders` is a
+per-platform map. Naming a decoder the host lacks is harmless; handing a host a
+list containing none of its decoders breaks playback outright. This bug has
+already been shipped once in a sibling project.
+
+**A live stream is HLS-only and yt-dlp will not name its audio codec.** Every
+format on a broadcast comes back `m3u8_native`, and the two audio renditions
+(`233` / `234`) carry `vcodec: none` with **no `acodec` key at all** — yt-dlp
+cannot know it without reading a segment. `_isAudioOnly` therefore tests the
+absent video codec, never the present audio one; testing `acodec` is what made
+live streams play silent. Neither rendition reports a bitrate either, so the
+tie-break is `>=` over yt-dlp's own worst-first ordering, which picks
+`Default, high`.
+
+**The seek pre-roll is a Dart-side hold, and it has three exits for a
+reason.** libmdk's `min` gates the *first* decode but does not reliably make a
+seek wait, so `seek()` pauses the player itself when the target is not held
+and the ticker resumes it. Three things end the hold: the buffer reaching
+`startBuffer`, ten ticks with the buffer completely flat, or a 12-second
+deadline. The stall check is the important one — the hold pauses the player,
+and if libmdk's demuxer does not read ahead while paused then the buffer never
+fills and every seek would sit out the whole timeout. Do not remove it without
+first establishing that a paused player still buffers.
+
+`_setPhase` converts a paused phase to buffering while the hold is on, so the
+viewer sees a spinner rather than a play button on a video that is about to
+resume by itself. `play()` and `pause()` both cancel the hold: an explicit
+click outranks a threshold set once in settings. `_isHeldAt` requires
+`startBuffer` of headroom past the target, because a target one frame short of
+a cached region's end is cached in bookkeeping and useless in practice.
+
+**`setBufferRange(max:)` on its own does nothing — worse, it resets.** libmdk
+documents a negative `min` as "reset `min`, `max` and `drop` to the defaults",
+and fvp's binding defaults `min` to `-1`. So the obvious call silently restores
+the 4-second default instead of applying the max. `FvpPlayer._applyCachePolicy`
+always passes both. A buffer that will not grow is the symptom.
+
+**`min` is the pre-roll, and it is a setting.** libmdk will not decode until
+`min` is buffered, which on a fresh video *is* the pause before the picture
+appears — so `Preferences.startBuffer` maps straight onto it rather than being
+gated in Dart. It is not only a start delay: the same threshold applies again
+whenever playback runs dry, so raising it also means recovering from a stall
+with more in hand. It is capped to the forward bound (`cacheWindow ~/ 2`),
+because waiting for more than the player is allowed to hold would never be
+satisfied. Live keeps `min: 0` — a broadcast that waits is a broadcast falling
+behind.
+
+The policy is reapplied on every `open()`, because `_recreatePlayer()` hands
+back a player on stock defaults. An earlier version of this project set
+`setBufferRange(max: 8000)` for no stated reason and it contributed to a seek
+bug; if you change these numbers, say why.
+
+**One setting, two halves, and only one of them is exact.**
+`Preferences.cacheWindow` is a window centred on the playhead. The forward half
+is `setBufferRange(max: window ~/ 2)` — a hard bound. The backward half is
+`demux.buffer.ranges`, libmdk's packet cache, which retains previously fetched
+ranges and evicts them **LRU with no documented size bound**. So "half behind"
+is a target, not a guarantee, and the docs say so rather than pretending
+otherwise. Do not describe the behind half as exact.
+
+**The scrubber paints cached regions itself; Material cannot.** `Slider` has a
+single `secondaryTrackValue`, which shows the forward read-ahead and nothing
+else — so a region cached by seeking ahead and coming back looked uncached.
+`_CachedRangesTrackShape` subclasses `RoundedRectSliderTrackShape` and paints
+`bufferedTimeRanges()` over the track after `super.paint`, clipped to the right
+of the thumb because the played portion already covers everything behind it.
+`secondaryTrackValue` is kept as well: if the packet cache ever reports nothing,
+the bar degrades to what it showed before rather than to nothing.
+
+**`DurationRange` stays out of this project's API.** It belongs to
+`video_player_platform_interface`, which is here only as one of fvp's
+transitive dependencies. `FvpPlayer` maps it to the `CachedRange` record at the
+boundary — same reason the player does not use fvp's `video_player` shim.
+
+**A null `cacheWindow` means unbounded, and that is deliberate.** libmdk reads
+`max == 0` as `INT64_MAX`, so null maps to `max: 0` and caches without a
+ceiling. With `drop: false` nothing is released, so the whole compressed stream
+can end up resident — tens of gigabytes for a long 4K one. The user asked for
+the option; it is not the default, the settings hint says what it costs, and it
+should not be quietly capped. If you add a ceiling, make it visible.
+
+**A broadcast gets the exact opposite treatment, and must keep getting it.**
+`_applyCachePolicy` branches on `_isLive` before anything else:
+`demux.buffer.ranges` off, and `setBufferRange(min: 0, max: 0, drop: true)` —
+libmdk's documented low-latency setting, which decodes as data arrives, keeps
+at most one key frame, and never accumulates delay. Caching a broadcast would
+only buy lag. Paired with `avformat.fflags=+nobuffer`, `fpsprobesize=0` and
+`analyzeduration=100000`, the three fvp sets for its own low-latency mode.
+
+**`mediaInfo.duration` means two different things.** On a video it is the
+length. On a broadcast libmdk reports how much it has *read so far*, so it is
+the live edge — which is why the ticker routes it to `_liveEdge` rather than
+`_duration` when live, and why `liveLag` is `_liveEdge - position`. Feeding it
+to the scrubber would put a growing bogus total under a stream with no length.
+
+**The live-lag jump needs both its guards.** `_liveEdge` is part of the
+ticker's early-return test, not just its payload: when playback stalls the
+position stops moving while the edge keeps advancing, and that is exactly the
+case the jump exists to catch — leave it out and the tick returns early and
+never notices. `_liveJumpCooldown` stops a jump that fails to recover ground
+from becoming a loop of jumps. `_jumpToLive` deliberately bypasses `seek()`,
+which refuses while live; that guard is there to stop arrow keys wandering into
+a rolling window, not to stop this.
+
+**Seek with `keyFrame`. Its absence is not free.** libmdk's header: *"It's
+accurate seek without this flag. Accurate seek is slow and implies backward
+seek internally."* An accurate seek decodes every frame from the preceding key
+frame to the exact target — on a 4K60 stream the audio starts on time and the
+picture races after it, dropping frames, until it catches up. `_seekFlags` is
+`defaultFlags` less `inCache`; `keyFrame` was lost by accident when `inCache`
+was removed, because they arrived together. Do not strip it again.
+
+The header also warns that a forward `keyFrame` seek fails with "permission
+denied" when no key frame exists past the target, which is exactly what
+dragging the scrubber to the far right asks for — hence `_endMargin`. The
+`Backward` flag would avoid that outright, but fvp's Dart binding does not
+wrap it.
+
+**Never prepare a live stream at a position.** `open()` calls bare
+`player.prepare()` when `video.isLive`. Position zero on a live HLS playlist is
+the oldest segment YouTube still holds — its DVR window runs an hour — so
+asking for it starts the broadcast an hour behind. Left alone, the HLS demuxer
+starts at the live edge. For the same reason `seek()` is a no-op while live and
+the transport bar shows a LIVE badge in place of the scrubber: scrubbing the
+DVR window is a feature that does not exist yet, not one that is switched off.
+
+**A live HLS playlist reports a duration.** It is the length of the retained
+window, not of the stream, and it shrinks and grows as segments roll. The
+ticker discards it whenever `isLive`; do not "fix" the missing total by
+adopting `mediaInfo.duration`.
+
+**yt-dlp's `live_status` is the only source of liveness. Never consult
+`mdk.Player.isLive`.** It looks authoritative and it is not: most YouTube
+videos now play from an HLS playlist, because that is where the highest
+bitrates are, and libmdk decides live-or-not when the stream is *prepared* —
+which can be before the demuxer has read far enough to reach the
+`#EXT-X-ENDLIST` at the end of a 150 KB playlist. It marked ordinary videos as
+broadcasts intermittently, on a timing that varied with the connection, and
+because the old ticker OR-ed it in (`_isLive || _player.isLive`) a single wrong
+guess latched for the rest of playback. Every video here is resolved by yt-dlp,
+which states `live_status` before anything is opened, so there is no case the
+demuxer's guess would catch that yt-dlp misses. `_isLive` is assigned in
+`open()` and in `stop()`, nowhere else — keep it that way.
+
+**Only `is_live` is live.** Not `post_live`, which is the gap between a
+broadcast ending and its recording being published: that is a finished video
+still being processed, and badging it LIVE is the same error in a different
+coat. `was_live` was never included.
+
+**The stats overlay shows measured values only — never invent a metric.**
+`FvpPlayer.stats()` reads libmdk's `mediaInfo` and the formats yt-dlp resolved,
+and anything this stack cannot report is simply absent. There is deliberately
+no dropped-frame line: the Dart API exposes no counter for it, and a row that
+always reads `0` claims something untrue. If you add a field, source it or
+leave it out.
+
+**`stats()` is called on demand, not folded into `PlaybackState`.** Reading
+`mediaInfo` crosses into native and rebuilds the stream and metadata lists
+every call — far too much to do on the 200 ms position tick for a panel that is
+closed almost all the time. `StatsPanel` polls it once a second instead.
+
+**`mediaInfo` is expensive and must stay off the hot path.** Every access
+makes fvp rebuild the whole graph across the FFI boundary: a `MediaInfo`, a
+metadata map filled one entry per native call, and a `StreamInfo` plus a
+codec-parameter struct per stream. It was being read *twice per tab per 200 ms
+tick* — once in the ticker for the duration, once from the `aspectRatio`
+getter inside a build method. `FvpPlayer._readMediaInfo` is now the only
+reader, it fetches duration, live edge and frame shape in one pass, and the
+ticker calls it only while the answers can still change: a video's length and
+shape settle once parsed, a broadcast's live edge never does. `aspectRatio` is
+a cached field. Do not reintroduce a `mediaInfo` read in a getter.
+
+**Anything under the player watches a `select`, not the whole snapshot.**
+`PlaybackState` changes five times a second because the position does.
+`PlaybackBar` genuinely needs that; `VideoSurface` and `WatchView` do not, and
+watching the whole thing had them rebuilding at 5 Hz — `WatchView` dragging the
+entire comment list with it. Both now select the two or three fields they
+draw from. If you add a field to `PlaybackState`, check who is watching it
+before assuming the cost is free.
+
+**Never stop the ticker on a media status. `open()` is the only thing that
+starts it.** `MediaStatus.end` is one flag in a bitmask and HLS raises it
+transiently — a discontinuity, a short segment — so treating it as terminal
+froze the position, the clock and the scrubber permanently, with no way back
+short of reopening the video. The tell is which controls survive: quality,
+volume and fullscreen kept working because none of them read the position, so
+it looked like half the bar had frozen rather than the player. Only `_fail`,
+`stop` and `dispose` stop it now, and `play()` restarts it as insurance. A
+ticker with nothing to report costs one early return.
+
+**The ticker overrules stale phases, it does not just publish.** If the
+position is advancing, the video is neither buffering nor ended, whatever the
+last status event claimed — `_syncPhaseWithPlayerState` is called for both. A
+status event that never arrives and one that arrives wrong need the same cure.
+
+**Check the reported decoder, not the framerate.** libmdk announces the decoder
+it opened via a `decoder.video` event, surfaced in **stats for nerds**
+(right-click the video). `FFmpeg` means software decode; `MFT` (Windows) or
+`VAAPI` (Linux) means hardware. It used to be on a line under the player; that
+line is gone and its space went to the video.
+
+**yt-dlp has the channel's name and id, never its picture.** The `thumbnails`
+it returns are the video's. `ChannelRepository` fetches avatars from
+`channels.list` at a unit a call, caches them for the session, and returns null
+on any failure — signed out, out of quota, offline. Every caller must draw
+something without one, because signed-out playback is a supported state and
+will never have one.
+
+**A stale yt-dlp fails quietly, and distro packages are stale.** Ubuntu
+26.04's package was 2026.03.17 against upstream 2026.08.19, and the difference
+was not subtle: **zero HLS formats** for a video where the current build
+reports seventeen. Nothing errors — the format ladder is just quietly worse,
+losing every high-bitrate tier including 4K, since YouTube keeps those on HLS.
+When Linux and Windows behave differently, compare `yt-dlp --version` before
+suspecting anything in this codebase; the protocol mix in the format list is
+the fastest tell.
+
+**yt-dlp is a hard runtime dependency.** Discovery order: `--dart-define=
+YTDLP_PATH`, `tool/yt-dlp.exe`, next to the app executable, then `PATH`. When
+missing, the UI shows a banner — keep that path working; don't let it fail
+silently.
+
+**googlevideo URLs expire** after a few hours and are IP-signed. A stale URL
+fails deep inside the player where the error is hard to explain, which is why
+`VideoRepository` caps its cache at two hours.
+
+**The window owns the fullscreen flag, not the view model.** A viewer can leave
+fullscreen through the title bar or a window manager shortcut, so `isFullscreen`
+reads through `WindowService`, which listens to window_manager. Don't
+reintroduce a private bool — it drifts, and the symptom is hidden chrome over a
+windowed video.
+
+**`WindowService.initialize()` runs in `main` before `runApp`**, not in the
+composition root, because window_manager needs its method channel up before the
+first frame.
+
+**The transport controls overlay the video and auto-hide.** `PlayerStage`
+shows them on pointer movement, fades them out three seconds after the pointer
+stops, and keeps them up whenever playback is not running. A menu opened from
+the bar renders in the app overlay — outside the hover region — so it pins the
+controls through `controlsPinnedProvider` for as long as it is open. Anything
+else that opens a popup from the bar needs to do the same, or the controls will
+fade out from under it.
+
+**Keyboard shortcuts are scoped to the player subtree, not the whole screen.**
+`f` and space are printable characters; a binding above the URL field fires
+while the viewer is typing a link instead of letting them type it.
+
+**Preferences live in `config/preferences.dart`, not under `ui/settings/`.**
+The player provider and the loader both read them, and having them import a
+settings *view's* controller would invert the layering.
+
+**Preferences persist through `SharedPreferencesWithCache`**, created in `main`
+and injected as an override — that is what lets `PreferencesController.build()`
+read synchronously instead of being an `AsyncNotifier` that every caller would
+then have to unwrap. Add new keys to `PreferenceKeys.all`: the cache refuses
+reads outside its allow-list, which turns a typo into an error rather than a
+silent null. Clearing a preference must `remove` the key, not write a zero.
+
+**Never put secrets in preferences.** `SharedPreferences` is plain text on disk.
+`SecureStorageService` wraps the OS keychain; the Google refresh token is the
+only thing in it so far. Access tokens are deliberately *not* persisted — they
+last an hour and are cheap to re-mint.
+
+**Sign-in gates the feed and search, never playback.** Pasting a YouTube URL
+works signed out and must keep working: an expired token should never take the
+player away. Signed out is an ordinary state, not an error.
+
+**Never open a URL through `cmd /c start` on Windows.** `cmd` treats `&` as a
+command separator, so a URL with query parameters arrives truncated at the
+first one — an OAuth URL launched that way loses `response_type` and Google
+rejects it as malformed. Use `rundll32 url.dll,FileProtocolHandler`, which
+takes the URL as a single argument with no shell in the way.
+
+**OAuth credentials are never committed.** `GoogleOAuthConfig` reads
+`--dart-define`s or a git-ignored `oauth_client.json` — the file Google Cloud
+hands you, accepted unedited. If it is missing the UI says so rather than
+offering a sign-in button that cannot work.
+
+**The Data API is now only for comments and avatars.** Quota is its
+constraint, not rate limits: 10,000 units a day, reads cost 1. What is left
+costs 1 a call, so the budget is no longer a design pressure — but
+`search.list` cost **100**, and anything added to `YoutubeApiClient` should be
+counted before it is wired up.
+
+**Search goes through yt-dlp, not the API, and that is the point.**
+`YtDlpService.searchVideos` runs `ytsearch<n>:<query>` with `--flat-playlist`.
+It needs no account, costs no quota, and returns the duration and view count
+`search.list` omitted — which is why `VideoDetailsService` no longer exists.
+`--flat-playlist` is not optional: without it yt-dlp resolves every result's
+formats, a request each.
+
+**Search still runs on submit only.** It launches a process and takes a second
+or two, so never wire it to a keystroke, a debounce or a suggestion dropdown.
+`SearchRepository` caches per query for the session and `searchProvider` is
+deliberately **not** `autoDispose`, so history is free.
+
+**yt-dlp's search returns no upload date.** `timestamp` and `upload_date` are
+both null in flat mode, so `FeedVideo.publishedAt` is nullable and
+`publishedLabel` returns an empty string rather than a guess. Anything drawing
+that line must drop it when empty — "just now" on a ten-year-old video is
+worse than no date.
+
+**One field, two meanings.** The bar takes a query or a link, and
+`YoutubeLink.videoIdOf` decides which. Both the field and the stream resolver
+go through it — two answers that disagreed would mean a pasted URL searching
+for itself.
+
+**Reading comments needs `youtube.force-ssl`, not `youtube.readonly`.**
+`commentThreads.list` rejects a readonly token with "insufficient
+authentication scopes"; everything else the app calls is fine on readonly.
+force-ssl also permits posting and deleting, which this app never does — it is
+an over-grant Google's scope design forces, not a capability anyone wanted.
+Don't widen the scope list any further without the same kind of reason.
+
+**Adding a scope invalidates existing sign-ins.** A refresh token minted before
+the change keeps working and stays too narrow, so the user has to sign out and
+back in. The API client translates that error into those instructions rather
+than showing Google's wording, which gives no hint.
+
+**Comments are not loaded until asked for.** `CommentsController.build()`
+returns `null` — the state meaning "nobody has pressed the button" — and
+`load()` is what fetches. Do not move the fetch back into `build()`: watching
+the provider would then spend a request on every video opened, including the
+ones nobody scrolls down on. `AsyncData(value: null)` must stay the first arm
+of the section's switch, ahead of the arms that would also match it.
+
+**Comments are cheap once asked for; page them freely.** `commentThreads.list`
+costs 1 unit, unlike search's 100, so "Show more" is a plain button with no
+budget worry. A creator turning comments off comes back as a 403 and is
+translated into a sentence rather than an error — it is the commonest outcome,
+not a failure, so it gets no retry button; `canRetry` makes that distinction.
+
+**Live streams get no comment section at all.** Their conversation is live
+chat, which `commentThreads.list` does not carry — it would return whatever was
+posted before the broadcast, or nothing. `WatchView` shows a one-line notice in
+its place rather than a button that fetches something misleading.
+
+**The watch page is a row, and the video is not in an aspect box.** The stage
+fills the height it is given and letterboxes inside itself — `VideoSurface`
+already centres the texture on black at the stream's own ratio. Wrapping it in
+`AspectRatio(16/9)` again would draw a second set of bars, the page's rather
+than the player's, and on a 4:3 or vertical video they would nest. Comments are
+a fixed-width column beside the video, never a sliver under it.
+
+`CommentsPanel` owns a `CustomScrollView` of its own. `CommentsSection` still
+returns slivers, and should: it is the panel's only content, and the slivers
+are what let "Show more" append without nesting a list inside a list.
+Fullscreen bypasses the row entirely and renders only the stage, which is also
+why the Comments pill hides there — there is no room beside a full-screen
+video.
+
+**Navigating away from a video inside a tab pauses it** — unlike switching
+tabs, which does not. A background tab is still a place you are; a video you
+navigated away from is not, and its audio would have no visible source.
+
+**HLS is wanted for both video and audio.** YouTube keeps its highest video
+bitrates behind HLS — 1080p60 H.264 at 7.4 Mbps against 3.2 on the plain file —
+and every HLS video format it offers is video-only, so they pair with a
+separate audio track like any other.
+
+**The highest bitrate is not the best track, and 4K is where that bites.**
+HLS is unthrottled, which cuts both ways: itag 628 (2160p60 VP9) wants 28 Mbps
+and measured 34.4 Mbps delivered — 1.23x headroom, which stutters on any dip.
+The same picture exists as itag 315, plain, 17.2 Mbps, throttled to about 2x
+its own bitrate and therefore comfortable. `groupKey` used to collapse the two
+and keep only 628, so the only escape from a stuttering 4K stream was dropping
+to 1440p. A demanding HLS format (>= `_deliveryMattersKbps`) now forms its own
+group; below that threshold they still collapse, or the menu grows a dozen
+240p rows nobody would choose between. `defaultTrack` is still the highest
+bitrate — do not quietly make it conservative, the high-bitrate tiers were
+asked for.
+
+**Plain progressive URLs are throttled; HLS segments are not.** This is the
+whole reason audio prefers HLS, and it is worth not re-deriving: googlevideo
+serves a plain continuous GET at about **twice the stream's own bitrate**,
+measured at 1.97x on a 129 kbps audio track and again on a 3.2 Mbps video one.
+The identical audio pulled as HLS segments ran 494 KB/s against 31.9 KB/s —
+**fifteen times faster**. Playback needs picture and sound, so one throttled
+audio track pins the entire read-ahead to 2x realtime no matter how fast the
+video arrives; that alone made the buffer crawl. Parallel connections lift both cases, and FFmpeg gives us exactly one extra:
+`avformat.http_multiple` prefetches the next segment on a second connection,
+set for videos in `open()`. Measured on 103 MB of identical 4K segments — one
+connection 34.4 Mbps, two 45.4, four 54.5, eight 59.4, with the path itself
+worth about 60. One flow reaches barely half a link; that is plain single-flow
+TCP, not throttling.
+
+**An earlier note here claimed `http_multiple` "does not help — measured
+1.03x". That measurement was wrong**: it ran over 12.7 MB of 1080p segments,
+about three seconds, nearly all of it TCP slow-start. Benchmark a network
+change over tens of seconds and tens of megabytes or the number means nothing.
+Going wider than two connections is what yt-dlp's `-N` does with its own
+downloader; the HLS demuxer cannot, so ~45 Mbps is the ceiling from inside the
+player.
+
+**The old rule "audio must stay on plain files" was wrong, and the reason
+matters.** It was believed the HLS renditions carried no language metadata.
+That is true only of a video with nothing to label. On a dubbed one YouTube
+publishes a rendition per language — `234-2`, `language: de`,
+`format_note: "Deutsch - dubbed"`, and `language_preference: 10` on the
+original — tagged exactly as the plain formats are. So `_audioTracks` guards on
+*coverage*: it takes HLS whenever the HLS languages are a superset of the plain
+ones, and falls back to plain only if switching would cost a language the
+viewer could otherwise pick. `_isPlayableProtocol` is for video, `_isPlainHttp`
+is now only the fallback test for audio; do not collapse them.
+
+**The managed browser is the supported way to get cookies.**
+`ManagedBrowserService` downloads **LibreWolf's portable zip** on demand into
+the user's app data (never vendored — a browser is far too large for the repo,
+and redistributing one raises questions downloading does not), unpacks it with
+`Expand-Archive`, and runs it against a profile that belongs to BetterYT.
+
+Gecko, not Chromium: Chromium browsers encrypt their cookie store so nothing
+else can read it, and lock it while running. LibreWolf rather than Firefox
+because Mozilla publishes no portable build — only an installer or an MSI to
+unpack — and LibreWolf keeps cookies between sessions by default, so a sign-in
+survives closing the window. A separate profile because signing in must not
+touch the browser they actually use.
+
+The managed profile gets a `user.js` written on every launch, setting
+`security.enterprise_roots.enabled`. Gecko trusts Mozilla's CA store and not
+the OS one, so on a machine where antivirus or a proxy inspects TLS every site
+fails with `MOZILLA_PKIX_ERROR_MITM_DETECTED` while the user's Chromium
+browsers work fine. Do not remove it, and do not "fix" the same class of
+problem by disabling certificate checks — this brings the profile to the trust
+level the machine's other browsers already have, and no further.
+
+The version is resolved from LibreWolf's Forgejo API each time rather than
+pinned; a pinned version rots into a dead link. `Preferences.managedBrowser` is
+a sentinel, not a yt-dlp browser name — `cookieArgumentsProvider` translates it to
+`firefox:<profile path>`, since `firefox` is yt-dlp's reader for *any* Gecko
+profile and a path cannot collide with a profile of the user's own.
+
+**Audio: never pick by bitrate alone.** YouTube publishes dubs as extra audio
+formats on the same video — a popular upload can carry a hundred, all at almost
+the same bitrate — so "best audio" has to mean a language. yt-dlp marks the
+published track with `language_preference: 10` and every dub with `-1`; select
+on that, not by matching "original" in `format_note`. The default is the
+original, because a dub is indistinguishable from the real thing until it
+plays. A requested language a video does not offer falls back to the original,
+never to some third language.
+
+**Preferences apply to the next video opened, not to running tabs.** The
+default volume is read with `ref.read` when a tab's player is built, precisely
+so changing it does not tear down players already running. Keep it that way:
+reaching into a playing stream to apply a setting is worse than waiting.
+
+**Settings is a singleton tab.** `TabsController.openSettings()` selects the
+existing one instead of opening a second. It is an `AppTab` with
+`TabKind.settings`, and its chip deliberately watches none of the player
+providers — reading them for a settings tab would build a libmdk player it has
+no use for. `release()` and the shell's teardown likewise skip non-player tabs.
+
+**Per-tab state lives in `.family` providers keyed by an int tab id.** A tab is
+only an id; the loaded video, the player and the title all hang off providers
+under that key, so nothing has to be kept in sync. In Riverpod 3 a family
+notifier receives its argument through its **constructor**
+(`NotifierProvider.family(MyNotifier.new)` where `MyNotifier(this.tabId)`) —
+there is no `FamilyNotifier` base class.
+
+**Closing a tab frees its providers only after the frame.** `TabsController`
+pauses the tab immediately, and `AppShell` calls `release(id)` from a
+post-frame callback. Invalidating while the tab's view is still subscribed
+would rebuild the providers rather than free them, handing the closed tab a
+fresh libmdk player nothing would ever dispose. The families are deliberately
+*not* `autoDispose`: only the active tab is mounted, so autoDispose would throw
+away every background tab's state.
+
+**Tabs stream in parallel.** Switching tabs does not touch playback — a
+background tab keeps decoding and keeps its audio, like a browser tab; only its
+texture stops being painted. That is deliberate, so don't "fix" it by pausing
+on switch. Two consequences: several 4K decodes can run at once, which is the
+user's call and not something to cap silently; and because sound can come from
+a tab you cannot see, the tab strip shows a speaker on any tab that is audible
+or muted, and that button mutes it in place. Keep that affordance if you touch
+the strip.
+
+**Closing a tab still pauses it immediately.** `release` runs a frame later, so
+without the pause its audio would outlive the close.
+
+## Icons
+
+The two platforms work nothing alike, and the Linux half is easy to get wrong.
+
+Windows compiles the icon in: `Runner.rc` references
+`resources\app_icon.ico`, so replacing that file is the whole change. Keep
+every entry PNG-compressed — all nine sizes come to 53 KB, where raw BMP for
+the 256 alone would be 270 KB.
+
+Linux compiles nothing in. `gtk_window_set_default_icon_name(APPLICATION_ID)`
+in `my_application.cc` asks the *icon theme* for a name, which only resolves
+once `linux/packaging/install.sh` has copied the PNGs into
+`~/.local/share/icons/hicolor`. That is why the icon files, the desktop entry
+and the GTK call all use the application id verbatim: three places that must
+agree, and nothing catches it if they stop agreeing. `StartupWMClass` is the
+odd one out — it must be the *binary* name, because X11 matches windows by
+WM_CLASS, which GTK takes from the executable rather than the application id.
+
+Regenerate both from `assets/icon/app_icon.png`. Do not hand-edit the
+generated PNGs or the `.ico`.
+
+**Add a preference in one place.** `Preferences.copyWith` exists because every
+setter used to name all seven fields, and leaving one out of one setter reset
+it silently. It takes a `_keep` sentinel for the five nullable fields, since
+null is a real value for each of them — no cap, original audio, anonymous,
+unlimited cache. `test/preferences_copy_with_test.dart` pins that distinction
+down; run it after touching the class.
+
+## Build notes
+
+- **Keep the project on a short path on Windows.** MSBuild's FileTracker gives
+  up well before Windows' own long-path limit and misreports it as
+  `No CMAKE_CXX_COMPILER could be found`, which sends you hunting for a Visual
+  Studio problem that does not exist.
+- **Linux has never been compiled.** The scaffolding was generated on Windows.
+  Treat a first Linux build as unproven. `flutter_secure_storage` adds a real
+  requirement there: it needs `libsecret-1-dev` and `libjsoncpp-dev` to build,
+  and a Secret Service provider (gnome-keyring, KWallet) running to work.
+- `prefer_initializing_formals` is disabled in `analysis_options.yaml`: Dart
+  forbids named parameters starting with an underscore, so a privately-named
+  injected field can never use an initializing formal. The lint is a false
+  positive here.
+- There is deliberately **no autoplay or smoke-test dart-define**. An earlier
+  pair (`AUTOPLAY_URL`, `SMOKE_SECONDS`) was removed. Don't reintroduce that
+  kind of hook to check your own work — see ground rule 3.
+
+## Style
+
+- Comments explain *why*, not what. Match the density already in the file.
+- Prefer the modern language features already in use here: switch expressions,
+  patterns, `final class`, null-aware elements, records.
+- Don't add dependencies without asking. The tree is deliberately small:
+  `fvp`, `flutter_riverpod`, `window_manager`, `shared_preferences`,
+  `flutter_secure_storage`, `crypto`.
+- Report honestly. If something is unverified, say it is unverified rather than
+  implying it works.

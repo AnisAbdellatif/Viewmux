@@ -1,0 +1,59 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+#.vscode/
+
+# Flutter/Dart/Pub related
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+/coverage/
+
+# Symbolication related
+app.*.symbols
+
+# Obfuscation related
+app.*.map.json
+
+# Android Studio will place build artifacts here
+/android/app/debug
+/android/app/profile
+/android/app/release
+
+# Widget Preview related
+.widget_preview/
+
+# OAuth client credentials (Google Cloud "Desktop app" JSON). Never commit.
+oauth_client.json
+
+# Scratch copies of the Linux build made under WSL, if one is ever placed here.
+/betteryt-build/
+
+# yt-dlp binaries under tool/ ARE committed on purpose — both platforms need a
+# pinned version and a distro package is not a substitute. See the README.
+# They are ~56 MB together, so if updating them often becomes a habit, move
+# them to Git LFS rather than growing history by that much each time.

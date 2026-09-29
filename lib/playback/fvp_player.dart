@@ -1,0 +1,926 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:fvp/mdk.dart' as mdk;
+
+import '../domain/models/media_track.dart';
+import '../domain/models/preferences.dart';
+import '../domain/models/resolved_video.dart';
+import 'playback_stats.dart';
+
+/// What the player is currently doing, for the UI to switch on.
+enum PlaybackPhase { idle, opening, buffering, playing, paused, ended, failed }
+
+/// Wraps libmdk's `Player` and exposes it as a listenable the UI can bind to.
+///
+/// fvp also ships a `video_player` implementation, but that API has no way to
+/// attach a separate audio track. YouTube serves video and audio as distinct
+/// DASH streams above 720p, so going through it would cap playback at the
+/// muxed 720p format. libmdk takes the video as its main media and the audio
+/// as an extra source for [mdk.MediaType.audio], which plays both together at
+/// full quality.
+final class FvpPlayer extends ChangeNotifier {
+  FvpPlayer() {
+    _configureGlobals();
+    _attach();
+  }
+
+  /// libmdk's shipped priority per platform. Naming a decoder the host does
+  /// not have costs nothing, but omitting the right one silently drops
+  /// playback onto the CPU.
+  static const _videoDecoders = <String, List<String>>{
+    'windows': ['MFT:d3d=11', 'D3D11', 'DXVA', 'CUDA', 'FFmpeg', 'dav1d'],
+    'linux': ['VAAPI', 'CUDA', 'VDPAU', 'FFmpeg', 'dav1d'],
+  };
+  static const _fallbackDecoders = ['FFmpeg', 'dav1d'];
+
+  /// The priority list this platform will be asked to decode with, for the
+  /// settings tab to show. What libmdk actually picked is reported per-video
+  /// by [decoder].
+  static List<String> get platformVideoDecoders =>
+      _videoDecoders[Platform.operatingSystem] ?? _fallbackDecoders;
+
+  /// The scrubber only needs to look live, not be frame-accurate; libmdk has
+  /// no position stream, so this polls.
+  static const _tick = Duration(milliseconds: 200);
+
+  /// [mdk.SeekFlag.defaultFlags] less `inCache` — that is, `fromStart` and
+  /// `keyFrame`.
+  ///
+  /// `keyFrame` is what makes a seek fast, and libmdk's header is blunt about
+  /// the alternative: *"It's accurate seek without this flag. Accurate seek is
+  /// slow and implies backward seek internally."* An accurate seek decodes
+  /// every frame from the preceding key frame up to the exact target, which on
+  /// a 4K60 stream is seconds of work and looks like one: the audio starts on
+  /// time and the picture races after it, dropping frames until it catches up.
+  /// The flag was lost by accident when `inCache` was removed, because the two
+  /// arrived together inside `defaultFlags`.
+  ///
+  /// `inCache` stays out, and that part was deliberate. It restricts a seek to
+  /// packets already buffered — the header requires the target to fall inside
+  /// `(position, position + buffered]`, so it can only ever serve a short jump
+  /// forward. With video and audio arriving as two separate network streams it
+  /// broke asymmetrically: a jump forward landed inside the small audio
+  /// stream's cache but far outside the 4K video stream's, so the audio
+  /// resumed at the new position and the picture froze. Reusing data already
+  /// fetched is the demuxer cache's job now, a level below the seek.
+  static const _seekFlags = mdk.SeekFlag(
+    mdk.SeekFlag.fromStart | mdk.SeekFlag.keyFrame,
+  );
+
+  /// Kept clear of the very end when clamping a seek.
+  ///
+  /// A forward `keyFrame` seek fails outright — the header says "permission
+  /// denied" — when no key frame exists after the target, which is exactly
+  /// what dragging the scrubber to the far right asks for. Landing a couple of
+  /// seconds short is what every player does anyway.
+  static const _endMargin = Duration(seconds: 2);
+
+
+  /// How far a broadcast may drift behind the newest data read before the
+  /// player jumps back to the live edge.
+  ///
+  /// libmdk is already told to drop old packets rather than accumulate delay,
+  /// so this is a backstop for the case where playback loses ground anyway —
+  /// a long stall, or a machine that could not keep up for a while.
+  static const maxLiveLag = Duration(seconds: 5);
+
+  /// Two jumps cannot happen closer together than this, so a jump that fails
+  /// to recover cannot turn into a loop of jumps.
+  static const _liveJumpCooldown = Duration(seconds: 5);
+
+  /// The speeds offered, matching what every web player settled on.
+  static const playbackRates = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+
+  /// How long a pre-roll may hold playback before it gives up and plays
+  /// anyway. Without it a region that never fills — a dead connection, a
+  /// stream that stops serving — would leave the video paused for good.
+  static const _prebufferTimeout = Duration(seconds: 12);
+
+  /// Ticks of a completely flat buffer that end a pre-roll early.
+  ///
+  /// The hold pauses the player, and if libmdk's demuxer turned out not to
+  /// read ahead while paused the buffer would never reach the threshold and
+  /// every seek would sit out the full timeout. Two seconds of no progress at
+  /// all says waiting is pointless, whatever the reason.
+  static const _prebufferStallTicks = 10;
+
+  /// Disjoint cached regions libmdk retains. Not a size: seeking to an
+  /// uncached spot adds a range, overlapping ones merge, and the oldest are
+  /// evicted. Enough that a few jumps around a video all stay held.
+  static const _cacheRanges = 8;
+
+  static bool _globalsConfigured = false;
+
+  /// Replaced on every [open]. Not final, and deliberately so — see
+  /// [_recreatePlayer].
+  mdk.Player _player = mdk.Player();
+  final _subscriptions = <StreamSubscription<Object?>>[];
+
+  Timer? _ticker;
+  int _openGeneration = 0;
+  PlaybackPhase _phase = PlaybackPhase.idle;
+  ResolvedVideo? _video;
+  VideoTrack? _track;
+  AudioTrack? _audio;
+  Duration _position = Duration.zero;
+  Duration _duration = Duration.zero;
+  Duration _buffered = Duration.zero;
+  List<CachedRange> _bufferedRanges = const [];
+  Duration? _cacheWindow = Preferences.defaultCacheWindow;
+  Duration _startBuffer = Preferences.defaultStartBuffer;
+  double _playbackRate = 1;
+  double? _aspectRatio;
+  bool _resumeAfterPrebuffer = false;
+  DateTime? _prebufferDeadline;
+  int _prebufferIdleTicks = 0;
+  bool _prebufferDrained = false;
+  bool _isLive = false;
+
+  /// The newest point read from a broadcast. libmdk reports a live stream's
+  /// duration as how much it has read so far, which makes this the live edge
+  /// as far as the player can see it.
+  Duration _liveEdge = Duration.zero;
+  DateTime? _lastLiveJump;
+  double _volume = 1;
+  String? _decoder;
+  String? _errorMessage;
+  bool _disposed = false;
+
+  /// The native texture to paint, published by libmdk as it becomes available.
+  ///
+  /// This is a different notifier after every [open], because the inner
+  /// `mdk.Player` is replaced each time — anything watching it has to rebind,
+  /// which is what [openGeneration] is for.
+  ValueListenable<int?> get textureId => _player.textureId;
+
+  /// Increments on every [open]. Carried in the UI's state snapshot so a
+  /// player swap always registers as a change, even when nothing else about
+  /// the playback state differs.
+  int get openGeneration => _openGeneration;
+
+  PlaybackPhase get phase => _phase;
+  ResolvedVideo? get video => _video;
+
+  /// The quality currently playing.
+  VideoTrack? get track => _track;
+
+  /// The audio language currently playing.
+  AudioTrack? get audio => _audio;
+  Duration get position => _position;
+
+  /// Zero for a live stream, which has no length.
+  Duration get duration => _duration;
+
+  /// How much is buffered ahead of [position], for the scrubber to show.
+  ///
+  /// This is the forward half of [cacheWindow] — libmdk's packet read-ahead,
+  /// not a download of the rest of the video, so it is measured in seconds
+  /// and not in "most of the way along the bar". What sits behind the
+  /// playhead is cached too but is not counted here. Always zero while live.
+  Duration get buffered => _buffered;
+
+  /// Every region libmdk is currently holding.
+  ///
+  /// Reported by the packet cache `demux.buffer.ranges` switches on, so this
+  /// is empty until a video is playing with caching enabled — and stays empty
+  /// on a live stream, which is deliberately not cached. After seeking about
+  /// there is more than one, which is the whole reason the scrubber cannot
+  /// draw this as a single stretch.
+  List<CachedRange> get bufferedRanges => _bufferedRanges;
+
+  /// How much of the video to keep cached around the playhead, or null for no
+  /// ceiling. Applies to what is playing now as well as to the next video.
+  Duration? get cacheWindow => _cacheWindow;
+
+  set cacheWindow(Duration? value) {
+    if (value == _cacheWindow) return;
+    _cacheWindow = value;
+    _applyCachePolicy();
+  }
+
+  /// How much must be held before decoding starts. Applies to what is
+  /// playing now as well as to the next video.
+  Duration get startBuffer => _startBuffer;
+
+  set startBuffer(Duration value) {
+    if (value == _startBuffer) return;
+    _startBuffer = value;
+    _applyCachePolicy();
+  }
+
+  /// Playback speed, 1 being normal.
+  ///
+  /// Kept across a quality or audio change — those reopen the same video and
+  /// should not quietly reset it — but back to normal whenever a *different*
+  /// video is opened, which is what [open] does. Never applied to a live
+  /// stream: playing a broadcast fast runs into the live edge and playing it
+  /// slow falls behind until the jump-to-live fires.
+  double get playbackRate => _playbackRate;
+
+  set playbackRate(double value) {
+    if (value == _playbackRate || _isLive) return;
+    _playbackRate = value;
+    _player.playbackRate = value;
+    notifyListeners();
+  }
+
+  /// How far behind the live edge playback has drifted, or zero for a video.
+  Duration get liveLag {
+    if (!_isLive) return Duration.zero;
+    final lag = _liveEdge - _position;
+    return lag.isNegative ? Duration.zero : lag;
+  }
+
+  /// A broadcast in progress: nothing to scrub, and no end to run out.
+  ///
+  /// yt-dlp's answer, fixed for as long as the video is open. Deliberately
+  /// *not* `mdk.Player.isLive`: see [_startTicker].
+  bool get isLive => _isLive;
+  double get volume => _volume;
+
+  /// The decoder libmdk actually opened, e.g. `MFT`, `VAAPI`, `FFmpeg`.
+  String? get decoder => _decoder;
+
+  /// Display aspect ratio of the open stream, falling back to 16:9 until
+  /// libmdk has parsed the video's dimensions.
+  ///
+  /// Read from a field rather than from `mediaInfo` on demand: this is used
+  /// from a build method, and every `mediaInfo` access rebuilds the whole
+  /// stream graph across the FFI boundary. [_readMediaInfo] keeps it current.
+  double get aspectRatio => _aspectRatio ?? 16 / 9;
+
+  String? get errorMessage => _errorMessage;
+
+  bool get isPlaying => _phase == PlaybackPhase.playing;
+  bool get isBusy =>
+      _phase == PlaybackPhase.opening || _phase == PlaybackPhase.buffering;
+  bool get hasVideo => _video != null && _phase != PlaybackPhase.failed;
+
+  /// libmdk's log level, overridable for diagnosis:
+  /// `--dart-define=MDK_LOG=debug`.
+  ///
+  /// Warnings by default, because libmdk at `info` and above narrates every
+  /// packet. But when a stream refuses to open, the reason is *only* in
+  /// libmdk's own log — the app sees a single `MediaStatus.invalid` bit and
+  /// can say no more than "that stream could not be opened". Being able to
+  /// turn the volume up without editing code is worth the six lines.
+  static const _logLevelName = String.fromEnvironment(
+    'MDK_LOG',
+    defaultValue: 'warning',
+  );
+
+  static void _configureGlobals() {
+    if (_globalsConfigured) return;
+    mdk.setGlobalOption('logLevel', switch (_logLevelName) {
+      'off' => mdk.LogLevel.off,
+      'error' => mdk.LogLevel.error,
+      'info' => mdk.LogLevel.info,
+      'debug' => mdk.LogLevel.debug,
+      'all' => mdk.LogLevel.all,
+      _ => mdk.LogLevel.warning,
+    });
+    _globalsConfigured = true;
+  }
+
+  void _attach() {
+    _subscriptions
+      ..add(_player.onStateChanged.listen(_onStateChanged))
+      ..add(_player.onMediaStatus.listen(_onMediaStatus))
+      ..add(_player.onEvent.listen(_onEvent));
+    _player.volume = _volume;
+  }
+
+  /// Throws away the libmdk player and builds a fresh one.
+  ///
+  /// fvp's own `video_player` implementation creates a new `Player` per data
+  /// source, and reusing one across media does not work: fvp completes the
+  /// internal future that `updateTexture()` awaits only on the media-status
+  /// edge *not-loaded → loaded*. A second media on the same player never
+  /// crosses that edge, because the previous one left `loaded` set — so
+  /// `updateTexture()` waits forever, no texture id is ever published, and the
+  /// video area sits on a spinner.
+  Future<void> _recreatePlayer() async {
+    for (final subscription in _subscriptions) {
+      await subscription.cancel();
+    }
+    _subscriptions.clear();
+
+    final previous = _player;
+    previous.state = mdk.PlaybackState.stopped;
+    previous.dispose();
+
+    _player = mdk.Player();
+    _attach();
+  }
+
+  Future<void> open(
+    ResolvedVideo video, {
+    VideoTrack? track,
+    AudioTrack? audio,
+    Duration resumeAt = Duration.zero,
+    bool autoplay = true,
+  }) async {
+    final selected = track ?? video.defaultTrack;
+    // Falls back to the original language rather than the loudest or first
+    // track; see ResolvedVideo.audioFor.
+    final selectedAudio = audio ?? video.audioFor(selected);
+    // Switching quality twice in quick succession leaves the first open()
+    // awaiting a player that no longer exists; only the newest may report.
+    final generation = ++_openGeneration;
+    await _recreatePlayer();
+    if (_disposed || generation != _openGeneration) return;
+    final player = _player;
+    final previousId = _video?.id;
+    _video = video;
+    _track = selected;
+    _audio = selectedAudio;
+    _position = resumeAt;
+    _duration = video.duration ?? Duration.zero;
+    _buffered = Duration.zero;
+    _bufferedRanges = const [];
+    _aspectRatio = null;
+    _resumeAfterPrebuffer = false;
+    _prebufferDeadline = null;
+    _prebufferDrained = false;
+    // A quality or audio switch reopens the same video and keeps the speed;
+    // anything else is a new video, which starts at normal.
+    if (video.id != previousId) _playbackRate = 1;
+    _isLive = video.isLive;
+    _liveEdge = Duration.zero;
+    _lastLiveJump = null;
+    _decoder = null;
+    _errorMessage = null;
+    // Assigned rather than routed through _setPhase, which stays silent when
+    // the phase is unchanged: opening a second video while the first is still
+    // opening must still publish, or listeners keep the replaced player's
+    // texture notifier.
+    _phase = PlaybackPhase.opening;
+    notifyListeners();
+
+    player.videoDecoders =
+        _videoDecoders[Platform.operatingSystem] ?? _fallbackDecoders;
+
+    if (video.isLive) {
+      // A broadcast is watched for hours, and a connection that drops halfway
+      // through should not end it. These are the same two options fvp's own
+      // player sets on every network source.
+      player.setProperty('avio.reconnect', '1');
+      player.setProperty('avio.reconnect_delay_max', '7');
+      // Start decoding on arrival rather than probing first. The same three
+      // fvp sets for its own low-latency mode.
+      player.setProperty('avformat.fflags', '+nobuffer');
+      player.setProperty('avformat.fpsprobesize', '0');
+      player.setProperty('avformat.analyzeduration', '100000');
+    } else {
+      // Fetch the next segment on a second connection while the current one
+      // is still arriving.
+      //
+      // FFmpeg's HLS demuxer otherwise pulls segments one at a time, and one
+      // connection does not fill a link: measured on the same 103 MB of 4K
+      // segments, one gave 34.4 Mbps, two 45.4, eight 59.4 — the path itself
+      // is worth about 60. That is ordinary single-flow TCP rather than any
+      // throttling, since HLS segments are not rate-limited. A second
+      // connection is the whole of what FFmpeg offers here; going wider is
+      // what yt-dlp's own downloader does, not something the demuxer can do.
+      //
+      // The default is "auto", so this is as much about making the choice the
+      // same everywhere as about making it at all. Only for a video: at the
+      // live edge there is no next segment to prefetch, and the broadcast
+      // path is kept deliberately bare.
+      player.setProperty('avformat.http_multiple', '1');
+    }
+    // The player is new every open, so it starts on libmdk's defaults and the
+    // policy has to be reapplied rather than assumed to have survived. Same
+    // for the speed, which a quality switch would otherwise silently drop.
+    _applyCachePolicy();
+    if (!video.isLive && _playbackRate != 1) {
+      player.playbackRate = _playbackRate;
+    }
+
+    // Main media first, then the extra audio source — libmdk requires that
+    // order. The external track does not appear in `mediaInfo.audio`, which
+    // only describes the main media's container, so an empty audio list there
+    // says nothing about whether sound is playing.
+    player.media = selected.url.toString();
+    if (selectedAudio case final audio?) {
+      player.setMedia(audio.url.toString(), mdk.MediaType.audio);
+    }
+
+    // libmdk's documented way to start somewhere other than zero: prepare at
+    // the position, then set the state. Seeking after playback begins would
+    // show a frame from the start of the video first.
+    //
+    // A live stream is prepared without a position instead. Position zero
+    // there means the oldest segment YouTube still holds — up to an hour
+    // behind — where a viewer opening a broadcast expects the live edge, and
+    // that is where the HLS demuxer starts when nothing asks otherwise.
+    unawaited(
+      video.isLive
+          ? player.prepare()
+          : player.prepare(
+              position: resumeAt.inMilliseconds,
+              flags: _seekFlags,
+            ),
+    );
+    player.state = autoplay
+        ? mdk.PlaybackState.playing
+        : mdk.PlaybackState.paused;
+    _startTicker();
+
+    final id = await player.updateTexture();
+    if (_disposed || generation != _openGeneration) return;
+    if (id < 0 && _phase != PlaybackPhase.failed) {
+      _fail('Could not open a video texture for that stream.');
+    }
+  }
+
+  /// Decides what libmdk holds on to: a window around the playhead for a
+  /// video, and as little as possible for a broadcast.
+  ///
+  /// `min` is passed explicitly and always. libmdk documents a negative `min`
+  /// as "reset min, max and drop to their defaults", and the Dart binding
+  /// defaults it to -1 — so `setBufferRange(max: x)` on its own silently
+  /// throws the max away and restores the 4-second default.
+  void _applyCachePolicy() {
+    if (_isLive) {
+      // A broadcast wants the opposite of a cache. `drop: true` with an
+      // unbounded max is libmdk's documented low-latency setting: decode as
+      // soon as data arrives, keep at most one key frame, and never let delay
+      // accumulate. Retaining what has already aired would only add lag.
+      _player
+        ..setProperty('demux.buffer.ranges', '0')
+        ..setBufferRange(min: 0, max: 0, drop: true);
+      return;
+    }
+
+    // Half the window ahead of the playhead as a hard bound, and the packet
+    // cache behind it holding what has already played. Together they mean a
+    // seek in either direction usually lands in data already held. A max of
+    // zero is libmdk's spelling of "no limit", which is what an unlimited
+    // cache asks for.
+    final window = _cacheWindow;
+    final maxMs = window == null ? 0 : window.inMilliseconds ~/ 2;
+
+    // `min` is what libmdk waits for before it will decode anything, so on a
+    // fresh video it is the pause before the picture appears — and the same
+    // threshold again if playback later runs dry. Capped by the forward
+    // bound, since waiting for more than the player is allowed to hold would
+    // never be satisfied.
+    final wanted = _startBuffer.inMilliseconds;
+    final minMs = maxMs > 0 && wanted > maxMs ? maxMs : wanted;
+
+    _player
+      ..setProperty('demux.buffer.ranges', '$_cacheRanges')
+      ..setBufferRange(min: minMs, max: maxMs);
+  }
+
+  /// A snapshot of everything the stats overlay shows.
+  ///
+  /// Built on demand rather than folded into the state published every tick:
+  /// reading `mediaInfo` crosses into native and rebuilds the stream and
+  /// metadata lists each time, which is far too much work to do five times a
+  /// second for a panel that is almost always closed.
+  PlaybackStats? stats() {
+    final video = _video;
+    if (video == null) return null;
+    final info = _player.mediaInfo;
+    final videoCodec = info.video?.firstOrNull?.codec;
+    final audioCodec = info.audio?.firstOrNull?.codec;
+
+    return PlaybackStats(
+      videoId: video.id,
+      isLive: _isLive,
+      track: _track,
+      audio: _audio,
+      decoder: _decoder,
+      decodedWidth: videoCodec?.width,
+      decodedHeight: videoCodec?.height,
+      decodedFrameRate: videoCodec?.frameRate,
+      pixelFormat: videoCodec?.formatName,
+      container: info.format,
+      // libmdk reports bits per second and updates it as it plays.
+      measuredBitrateKbps: info.bitRate > 0 ? info.bitRate ~/ 1000 : null,
+      // The main media is the video-only stream, so this describes the
+      // attached audio track only when libmdk has parsed one.
+      audioChannels: audioCodec?.channels,
+      audioSampleRate: audioCodec?.sampleRate,
+      playbackRate: _playbackRate,
+      cachedRanges: _bufferedRanges,
+      buffered: _buffered,
+      position: _position,
+      duration: _duration,
+      liveLag: liveLag,
+      volume: _volume,
+      cacheWindow: _cacheWindow,
+    );
+  }
+
+  /// Jumps a broadcast back to the newest data read.
+  ///
+  /// Goes through the player directly rather than [seek], which refuses while
+  /// live — that guard exists to stop arrow keys wandering into a rolling
+  /// window, not to stop this.
+  void _jumpToLive() {
+    final now = DateTime.now();
+    final last = _lastLiveJump;
+    if (last != null && now.difference(last) < _liveJumpCooldown) return;
+    _lastLiveJump = now;
+    _position = _liveEdge;
+    unawaited(
+      _player.seek(position: _liveEdge.inMilliseconds, flags: _seekFlags),
+    );
+  }
+
+  /// Reopens the current video at a different quality, holding the viewer's
+  /// place, their audio language and whether they were playing.
+  Future<void> selectTrack(VideoTrack track) async {
+    final video = _video;
+    if (video == null || track.formatId == _track?.formatId) return;
+    await _reopen(video, track: track, audio: _audio);
+  }
+
+  /// Reopens the current video with a different audio language, holding the
+  /// viewer's place and quality.
+  Future<void> selectAudio(AudioTrack audio) async {
+    final video = _video;
+    if (video == null || audio.formatId == _audio?.formatId) return;
+    await _reopen(video, track: _track, audio: audio);
+  }
+
+  Future<void> _reopen(
+    ResolvedVideo video, {
+    VideoTrack? track,
+    AudioTrack? audio,
+  }) => open(
+    video,
+    track: track,
+    audio: audio,
+    resumeAt: _position,
+    autoplay: isPlaying || _phase == PlaybackPhase.buffering,
+  );
+
+  void play() {
+    if (_video == null) return;
+    // An explicit play outranks a pre-roll: the viewer asking to watch now is
+    // a better signal than the threshold they set once in settings.
+    _resumeAfterPrebuffer = false;
+    _prebufferDeadline = null;
+    // Cheap insurance rather than a second bug waiting to happen: if anything
+    // ever stops the ticker again, pressing play brings the clock back.
+    // [_startTicker] cancels any existing timer first.
+    _startTicker();
+    _player.state = mdk.PlaybackState.playing;
+  }
+
+  void pause() {
+    _resumeAfterPrebuffer = false;
+    _prebufferDeadline = null;
+    _player.state = mdk.PlaybackState.paused;
+  }
+
+  void togglePlayPause() => isPlaying ? pause() : play();
+
+  Future<void> seek(Duration position) async {
+    // A live stream reports no duration, so there is no scrubber and no
+    // target to clamp against; seeking into YouTube's rolling window is a
+    // separate feature, not something an arrow key should stumble into.
+    if (_video == null || _isLive) return;
+    final furthest = _duration > _endMargin
+        ? _duration - _endMargin
+        : _duration;
+    final clamped = _duration > Duration.zero && position > furthest
+        ? furthest
+        : (position.isNegative ? Duration.zero : position);
+
+    // Landing somewhere nothing is held means starting from an empty buffer,
+    // which is the same standing start a fresh video gets — so it gets the
+    // same pre-roll. Landing back inside a cached region does not: the data
+    // is already here, and making the viewer wait for it would be theatre.
+    if (_shouldPrebufferFor(clamped)) {
+      _resumeAfterPrebuffer = true;
+      _prebufferDeadline = DateTime.now().add(_prebufferTimeout);
+      _prebufferIdleTicks = 0;
+      _prebufferDrained = false;
+      _player.state = mdk.PlaybackState.paused;
+      _setPhase(PlaybackPhase.buffering);
+    }
+
+    // Update immediately so the scrubber tracks the drag rather than snapping
+    // back on the next tick.
+    _position = clamped;
+    notifyListeners();
+    await _player.seek(position: clamped.inMilliseconds, flags: _seekFlags);
+  }
+
+  /// Whether a seek to [target] should hold before resuming.
+  ///
+  /// Only when playback was actually running: seeking while paused already
+  /// leaves the viewer in charge of when it starts.
+  bool _shouldPrebufferFor(Duration target) {
+    if (_startBuffer <= Duration.zero) return false;
+    if (!isPlaying && _phase != PlaybackPhase.buffering) return false;
+    // Nothing to wait for near the end — the buffer can never reach the
+    // threshold because there is not that much video left.
+    if (_duration > Duration.zero && _duration - target <= _startBuffer) {
+      return false;
+    }
+    return !_isHeldAt(target);
+  }
+
+  /// Whether [at] sits inside a cached region with enough beyond it to play
+  /// from. A target one frame short of a region's end is cached in the
+  /// bookkeeping sense and useless in every other.
+  bool _isHeldAt(Duration at) => _bufferedRanges.any(
+    (range) => at >= range.start && range.end - at >= _startBuffer,
+  );
+
+  /// Lets playback go once the pre-roll has what it asked for, or once it has
+  /// waited long enough that continuing to wait is the worse answer.
+  void _releasePrebuffer() {
+    _resumeAfterPrebuffer = false;
+    _prebufferDeadline = null;
+    _prebufferIdleTicks = 0;
+    _prebufferDrained = false;
+    _player.state = mdk.PlaybackState.playing;
+  }
+
+  set volume(double value) {
+    _volume = value.clamp(0, 1);
+    _player.volume = _volume;
+    notifyListeners();
+  }
+
+  void stop() {
+    _player.state = mdk.PlaybackState.stopped;
+    _stopTicker();
+    _video = null;
+    _track = null;
+    _audio = null;
+    _position = Duration.zero;
+    _duration = Duration.zero;
+    _buffered = Duration.zero;
+    _bufferedRanges = const [];
+    _aspectRatio = null;
+    _resumeAfterPrebuffer = false;
+    _prebufferDeadline = null;
+    _prebufferDrained = false;
+    _playbackRate = 1;
+    _isLive = false;
+    _liveEdge = Duration.zero;
+    _lastLiveJump = null;
+    _setPhase(PlaybackPhase.idle);
+  }
+
+  void _startTicker() {
+    _ticker?.cancel();
+    _ticker = Timer.periodic(_tick, (_) {
+      if (_disposed) return;
+      // Liveness is not re-derived here. `mdk.Player.isLive` was consulted
+      // once and turned ordinary videos into broadcasts: most YouTube videos
+      // now play from an HLS playlist, since that is where the highest
+      // bitrates are, and libmdk decides live-or-not when the stream is
+      // prepared — which can be before the demuxer has read far enough to
+      // find the `#EXT-X-ENDLIST` sitting at the end of a 150 KB playlist. It
+      // guessed wrong intermittently, on a timing that depended on the
+      // connection. yt-dlp states `live_status` outright and every video here
+      // comes through it, so it is the only answer worth having.
+
+      // Asked for only while the answer can still change. A video's length
+      // and frame size are fixed once parsed; a broadcast's "duration" is the
+      // live edge and never stops moving. See [_readMediaInfo] for why this
+      // is worth guarding at all.
+      final infoChanged = (_isLive || !_mediaInfoSettled) && _readMediaInfo();
+
+      final position = Duration(milliseconds: _player.position);
+      // Packets held ahead of the playhead. Meaningless on a live stream,
+      // where the scrubber it feeds is not drawn at all.
+      final buffered = _isLive
+          ? Duration.zero
+          : Duration(milliseconds: _player.buffered());
+      // Mapped straight off libmdk's own type rather than held: DurationRange
+      // belongs to video_player_platform_interface, which reaches this project
+      // only as one of fvp's transitive dependencies and has no business in
+      // its API.
+      final ranges = _isLive
+          ? const <CachedRange>[]
+          : [
+              for (final range in _player.bufferedTimeRanges())
+                (start: range.start, end: range.end),
+            ];
+      // Checked before the early return below, which would otherwise skip it
+      // on a tick where the buffer had stopped growing — exactly when the
+      // stall and deadline checks need to fire.
+      if (_resumeAfterPrebuffer) {
+        // The refill only counts once the buffer has been seen empty.
+        //
+        // Arming the hold does not flush anything: the seek is issued right
+        // after and completes asynchronously, so for the first tick or two
+        // `buffered` still describes the position we just left — comfortably
+        // over the threshold. Releasing on that made the whole pre-roll a
+        // no-op in the ordinary case, which is why it never masked anything.
+        if (buffered < _startBuffer) _prebufferDrained = true;
+        _prebufferIdleTicks = buffered > _buffered
+            ? 0
+            : _prebufferIdleTicks + 1;
+        final deadline = _prebufferDeadline;
+        if ((_prebufferDrained && buffered >= _startBuffer) ||
+            // Not gated on the drain: a buffer that never empties is one this
+            // cannot reason about, and two seconds of no movement at all is
+            // long enough to stop guessing.
+            _prebufferIdleTicks >= _prebufferStallTicks ||
+            (deadline != null && DateTime.now().isAfter(deadline))) {
+          _releasePrebuffer();
+        }
+      }
+
+      final advanced = position != _position;
+      // infoChanged covers the stalled-broadcast case: the position stops
+      // moving while the live edge keeps advancing, which is precisely what
+      // the jump below exists to catch.
+      if (!advanced &&
+          !infoChanged &&
+          buffered == _buffered &&
+          listEquals(ranges, _bufferedRanges)) {
+        return;
+      }
+      if (advanced &&
+          (_phase == PlaybackPhase.buffering ||
+              _phase == PlaybackPhase.ended)) {
+        // Frames are flowing. Trust that over waiting for a status event that
+        // may never come — and over one that already came and was wrong: a
+        // video reporting `end` while its position advances has not ended.
+        _syncPhaseWithPlayerState();
+      }
+      _position = position;
+      _buffered = buffered;
+      _bufferedRanges = ranges;
+      // A broadcast that has lost ground is put back at the edge rather than
+      // left to play out an ever-growing delay.
+      if (_isLive && liveLag > maxLiveLag) _jumpToLive();
+      notifyListeners();
+    });
+  }
+
+  /// True once nothing [_readMediaInfo] fetches can still change.
+  bool get _mediaInfoSettled =>
+      _duration > Duration.zero && _aspectRatio != null;
+
+  /// Pulls length, live edge and frame shape out of libmdk in one go, and
+  /// reports whether any of them moved.
+  ///
+  /// Deliberately the only reader of `mediaInfo` on the hot path. Each access
+  /// makes fvp rebuild the entire graph across the FFI boundary — a
+  /// `MediaInfo`, a metadata map filled one entry per native call, and a
+  /// `StreamInfo` plus codec-parameter struct per stream. It used to run
+  /// twice per tick per tab: once here and once from the `aspectRatio` getter
+  /// inside a build method.
+  bool _readMediaInfo() {
+    final info = _player.mediaInfo;
+    var changed = false;
+
+    final reported = Duration(milliseconds: info.duration);
+    if (_isLive) {
+      // On a broadcast this field is how much has been read, not a length.
+      if (reported != _liveEdge) {
+        _liveEdge = reported;
+        changed = true;
+      }
+    } else if (reported > Duration.zero && reported != _duration) {
+      _duration = reported;
+      changed = true;
+    }
+
+    final codec = info.video?.firstOrNull?.codec;
+    if (codec != null && codec.width > 0 && codec.height > 0) {
+      // A pixel aspect ratio of zero would make the display ratio infinite
+      // and then zero, which AspectRatio asserts on. Square pixels are the
+      // right assumption when the container declines to say.
+      final par = codec.par > 0 ? codec.par : 1.0;
+      final ratio = codec.width / (codec.height / par);
+      if (ratio != _aspectRatio) {
+        _aspectRatio = ratio;
+        changed = true;
+      }
+    }
+
+    return changed;
+  }
+
+  void _stopTicker() {
+    _ticker?.cancel();
+    _ticker = null;
+  }
+
+  void _onStateChanged(
+    ({mdk.PlaybackState oldValue, mdk.PlaybackState newValue}) change,
+  ) {
+    if (_video == null) return;
+    switch (change.newValue) {
+      // libmdk exposes Running and Playing as separate names for the same
+      // "not paused, not stopped" state.
+      case mdk.PlaybackState.playing:
+      case mdk.PlaybackState.running:
+        _setPhase(PlaybackPhase.playing);
+      case mdk.PlaybackState.paused:
+        _setPhase(PlaybackPhase.paused);
+      case mdk.PlaybackState.stopped:
+      case mdk.PlaybackState.notRunning:
+        // open() stops the previous media before loading the next one; that
+        // teardown is not the end of anything the viewer is watching.
+        if (_phase != PlaybackPhase.failed &&
+            _phase != PlaybackPhase.opening) {
+          _setPhase(PlaybackPhase.ended);
+        }
+    }
+  }
+
+  void _onMediaStatus(
+    ({mdk.MediaStatus oldValue, mdk.MediaStatus newValue}) change,
+  ) {
+    final status = change.newValue;
+    if (status.test(mdk.MediaStatus.invalid)) {
+      _fail(
+        'That stream could not be opened. The link may have expired — try '
+        'loading the video again.',
+      );
+      return;
+    }
+    if (_phase == PlaybackPhase.failed) return;
+
+    if (status.test(mdk.MediaStatus.end)) {
+      // Phase only. Stopping the ticker here froze the position, the clock
+      // and the scrubber for good: `end` is one flag in a bitmask and HLS
+      // raises it transiently — at a discontinuity, or on a short segment —
+      // and nothing outside `open()` ever started the ticker again. Quality,
+      // volume and fullscreen kept working because none of them read the
+      // position, which is what made it look like half the bar had frozen.
+      // A ticker with nothing to report costs an early return.
+      _setPhase(PlaybackPhase.ended);
+      return;
+    }
+    if (status.test(mdk.MediaStatus.buffering) ||
+        status.test(mdk.MediaStatus.stalled)) {
+      _setPhase(PlaybackPhase.buffering);
+      return;
+    }
+    // Buffering has cleared. libmdk does not change PlaybackState across a
+    // seek, so no state-change event will arrive to take us out of
+    // [PlaybackPhase.buffering] — without this the spinner stays up and the
+    // transport button keeps showing "play" while the video is running.
+    _syncPhaseWithPlayerState();
+  }
+
+  void _syncPhaseWithPlayerState() {
+    switch (_player.state) {
+      case mdk.PlaybackState.playing:
+      case mdk.PlaybackState.running:
+        _setPhase(PlaybackPhase.playing);
+      case mdk.PlaybackState.paused:
+        _setPhase(PlaybackPhase.paused);
+      case mdk.PlaybackState.stopped:
+      case mdk.PlaybackState.notRunning:
+        break;
+    }
+  }
+
+  void _onEvent(mdk.MediaEvent event) {
+    // libmdk announces the decoder it settled on as it opens it — the only
+    // way to tell hardware decoding from a silent software fallback.
+    if (event.category == 'decoder.video' && event.detail.isNotEmpty) {
+      _decoder = event.detail;
+      notifyListeners();
+    }
+  }
+
+  void _fail(String message) {
+    _errorMessage = message;
+    _stopTicker();
+    _setPhase(PlaybackPhase.failed);
+  }
+
+  void _setPhase(PlaybackPhase phase) {
+    // Holding for a pre-roll is a pause as far as libmdk is concerned, but
+    // the viewer is waiting on data rather than on themselves — so it reads
+    // as buffering, spinner and all, not as a paused video.
+    if (_resumeAfterPrebuffer && phase == PlaybackPhase.paused) {
+      phase = PlaybackPhase.buffering;
+    }
+    if (_phase == phase) return;
+    _phase = phase;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _stopTicker();
+    for (final subscription in _subscriptions) {
+      subscription.cancel();
+    }
+    _player.state = mdk.PlaybackState.stopped;
+    _player.dispose();
+    super.dispose();
+  }
+}

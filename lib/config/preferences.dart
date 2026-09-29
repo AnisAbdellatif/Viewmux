@@ -1,0 +1,148 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../domain/models/preferences.dart';
+
+/// Keys written to disk. Named as a set so the cache can be told exactly what
+/// to hold — `SharedPreferencesWithCache` refuses reads outside its filter,
+/// which turns a typo into an error instead of a silent null.
+abstract final class PreferenceKeys {
+  static const maxHeight = 'playback.maxHeight';
+  static const defaultVolume = 'playback.defaultVolume';
+  static const audioLanguage = 'playback.audioLanguage';
+  static const cookieSource = 'playback.cookieSource';
+  static const cookieFile = 'playback.cookieFile';
+  static const cacheSeconds = 'playback.cacheSeconds';
+  static const startBufferMs = 'playback.startBufferMs';
+
+  static const all = {
+    maxHeight,
+    defaultVolume,
+    audioLanguage,
+    cookieSource,
+    cookieFile,
+    cacheSeconds,
+    startBufferMs,
+  };
+}
+
+/// Loaded in `main` before `runApp` and injected as an override, so reads here
+/// are synchronous and [PreferencesController.build] does not have to be async.
+final sharedPreferencesProvider = Provider<SharedPreferencesWithCache>(
+  (ref) => throw UnimplementedError(
+    'sharedPreferencesProvider must be overridden in ProviderScope',
+  ),
+);
+
+/// App-wide preferences, persisted.
+///
+/// Kept beside the composition root rather than under `ui/settings/` because
+/// the player and the provider that builds it both read this; having them
+/// import a settings *view's* controller would invert the layering.
+final class PreferencesController extends Notifier<Preferences> {
+  @override
+  Preferences build() {
+    final store = ref.watch(sharedPreferencesProvider);
+    return Preferences(
+      maxHeight: store.getInt(PreferenceKeys.maxHeight),
+      defaultVolume: store.getDouble(PreferenceKeys.defaultVolume) ?? 1,
+      audioLanguage: store.getString(PreferenceKeys.audioLanguage),
+      cookieSource: store.getString(PreferenceKeys.cookieSource),
+      cookieFile: store.getString(PreferenceKeys.cookieFile),
+      // Absent means nobody has chosen, so it takes the default; zero is a
+      // deliberate "no ceiling", which is also how libmdk itself spells it.
+      cacheWindow: switch (store.getInt(PreferenceKeys.cacheSeconds)) {
+        0 => null,
+        final seconds? => Duration(seconds: seconds),
+        _ => Preferences.defaultCacheWindow,
+      },
+      // Zero is a real choice here, so absent is the only thing that means
+      // "not set" — unlike cacheSeconds, where zero means unlimited.
+      startBuffer: switch (store.getInt(PreferenceKeys.startBufferMs)) {
+        final ms? => Duration(milliseconds: ms),
+        _ => Preferences.defaultStartBuffer,
+      },
+    );
+  }
+
+  /// Null means no cap: take the best stream the video offers.
+  void setMaxHeight(int? value) {
+    state = state.copyWith(maxHeight: value);
+    final store = ref.read(sharedPreferencesProvider);
+    // Absent, not zero — the key has to go away so "best available" survives a
+    // restart rather than reading back as a cap of 0.
+    if (value == null) {
+      store.remove(PreferenceKeys.maxHeight);
+    } else {
+      store.setInt(PreferenceKeys.maxHeight, value);
+    }
+  }
+
+  void setDefaultVolume(double value) {
+    final volume = value.clamp(0.0, 1.0);
+    state = state.copyWith(defaultVolume: volume);
+    ref
+        .read(sharedPreferencesProvider)
+        .setDouble(PreferenceKeys.defaultVolume, volume);
+  }
+
+  /// Null means the language the video was published in.
+  void setAudioLanguage(String? value) {
+    state = state.copyWith(audioLanguage: value);
+    final store = ref.read(sharedPreferencesProvider);
+    // Absent, not empty — so "original" survives a restart rather than reading
+    // back as a request for a language with no name.
+    if (value == null) {
+      store.remove(PreferenceKeys.audioLanguage);
+    } else {
+      store.setString(PreferenceKeys.audioLanguage, value);
+    }
+  }
+
+  /// Null means resolve streams anonymously.
+  void setCookieSource(String? value) {
+    state = state.copyWith(cookieSource: value);
+    _writeOrRemove(PreferenceKeys.cookieSource, value);
+  }
+
+  void setCookieFile(String? value) {
+    final path = (value == null || value.trim().isEmpty) ? null : value.trim();
+    state = state.copyWith(cookieFile: path);
+    _writeOrRemove(PreferenceKeys.cookieFile, path);
+  }
+
+  /// Unlike the others this reaches into tabs that are already playing —
+  /// `PlaybackController` watches it — because a cache size is a knob you turn
+  /// while watching something stutter, not one you set and then reopen a video
+  /// to test. Null caches without a ceiling.
+  void setCacheWindow(Duration? value) {
+    state = state.copyWith(cacheWindow: value);
+    ref
+        .read(sharedPreferencesProvider)
+        .setInt(PreferenceKeys.cacheSeconds, value?.inSeconds ?? 0);
+  }
+
+  /// Like the cache, this reaches into tabs that are already playing.
+  void setStartBuffer(Duration value) {
+    state = state.copyWith(startBuffer: value);
+    ref
+        .read(sharedPreferencesProvider)
+        .setInt(PreferenceKeys.startBufferMs, value.inMilliseconds);
+  }
+
+  /// Absent, not empty — so "unset" survives a restart rather than reading
+  /// back as a deliberate empty value.
+  void _writeOrRemove(String key, String? value) {
+    final store = ref.read(sharedPreferencesProvider);
+    if (value == null) {
+      store.remove(key);
+    } else {
+      store.setString(key, value);
+    }
+  }
+}
+
+final preferencesProvider =
+    NotifierProvider<PreferencesController, Preferences>(
+      PreferencesController.new,
+    );

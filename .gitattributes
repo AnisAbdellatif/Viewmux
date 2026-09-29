@@ -1,0 +1,18 @@
+# Normalise text to LF inside the repository, whatever the checkout platform.
+* text=auto
+
+# These are executed by a Linux shell. A CRLF line ending makes the shebang
+# fail with a bare `: command not found`, so they stay LF on every platform
+# including a Windows working copy — which is exactly where they get copied
+# from when building under WSL.
+*.sh text eol=lf
+*.desktop text eol=lf
+
+# Never apply text conversion to these. Git detects the ELF and PE binaries by
+# their NUL bytes anyway, but tool/yt-dlp has no extension to go on, and a
+# 39 MB executable silently mangled by newline translation is not a failure
+# anybody enjoys diagnosing.
+tool/yt-dlp binary
+tool/yt-dlp.exe binary
+*.png binary
+*.ico binary

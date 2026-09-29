@@ -1,0 +1,86 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../config/providers.dart';
+import '../../../playback/fvp_player.dart';
+import 'account_section.dart';
+import 'playback_preferences_section.dart';
+import 'settings_layout.dart';
+
+/// The settings tab.
+///
+/// Holds the preferences that exist so far, and below them the state the app
+/// depends on but cannot infer for you — whether yt-dlp was found, and which
+/// decoders this platform will be asked for — because when playback misbehaves
+/// those are the two things worth checking first.
+///
+/// Preferences here are persisted; the account's refresh token lives in the
+/// OS keychain, never in preferences.
+class SettingsView extends ConsumerWidget {
+  const SettingsView({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ytDlp = ref.watch(ytDlpServiceProvider);
+    final theme = Theme.of(context);
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+      children: [
+        Text('Settings', style: theme.textTheme.headlineSmall),
+        const SizedBox(height: 20),
+        const AccountSection(),
+        const PlaybackPreferencesSection(),
+        SettingsSection(
+          title: 'Stream resolver',
+          children: [
+            SettingsRow(
+              label: 'yt-dlp',
+              value: ytDlp.isAvailable ? 'Found' : 'Not found',
+              tone: ytDlp.isAvailable
+                  ? null
+                  : theme.colorScheme.error,
+            ),
+            if (ytDlp.executable case final path?)
+              SettingsRow(label: 'Path', value: path, monospace: true)
+            else
+              SettingsRow(
+                label: 'Fix',
+                value:
+                    'Install yt-dlp and put it on your PATH, or place the '
+                    'binary next to the app, then restart BetterYT.',
+              ),
+          ],
+        ),
+        SettingsSection(
+          title: 'Playback',
+          children: [
+            SettingsRow(
+              label: 'Decoder priority',
+              value: FvpPlayer.platformVideoDecoders.join('  →  '),
+              monospace: true,
+            ),
+            const SettingsRow(
+              label: 'Note',
+              value:
+                  'The decoder actually opened is shown under each video. '
+                  'FFmpeg there means software decoding.',
+            ),
+          ],
+        ),
+        SettingsSection(
+          title: 'About',
+          children: [
+            const SettingsRow(label: 'Player', value: 'fvp / libmdk'),
+            SettingsRow(label: 'Platform', value: Platform.operatingSystem),
+            SettingsRow(
+              label: 'OS version',
+              value: Platform.operatingSystemVersion,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
