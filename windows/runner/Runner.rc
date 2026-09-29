@@ -93,7 +93,7 @@ BEGIN
             VALUE "FileDescription", "BetterYT" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "better_yt" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 dev.betteryt. All rights reserved." "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Anis Abdellatif. MIT licensed." "\0"
             VALUE "OriginalFilename", "better_yt.exe" "\0"
             VALUE "ProductName", "BetterYT" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
