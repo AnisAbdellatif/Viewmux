@@ -23,6 +23,9 @@ class VideoSurface extends ConsumerWidget {
           phase: state.phase,
           error: state.errorMessage,
           aspectRatio: state.aspectRatio,
+          // A new open() swaps the texture without necessarily changing the
+          // phase or the ratio; without this the frame stays on the old one.
+          generation: state.generation,
         ),
       ),
     );

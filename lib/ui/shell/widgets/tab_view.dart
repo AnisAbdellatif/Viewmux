@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/models/feed_video.dart';
-import '../../../domain/models/resolved_video.dart';
 import '../../../domain/models/tab_route.dart';
 import '../../../domain/media_link.dart';
 import '../../home/widgets/home_view.dart';
@@ -24,17 +23,9 @@ class TabView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // A pasted link and a click in the feed both end at the same place, so
-    // rather than parsing an id out of the URL to navigate early, the tab
-    // follows whatever the loader resolves.
-    ref.listen(videoLoaderProvider(tabId), (previous, next) {
-      if (next case AsyncData(value: final ResolvedVideo video)) {
-        ref
-            .read(navigationProvider(tabId).notifier)
-            .go(WatchRoute(media: video.ref, title: video.title));
-      }
-    });
-
+    // A pasted link and a click in the feed both end at the same place:
+    // VideoLoader navigates to whatever it resolves, so the view does not
+    // parse an id out of the URL to navigate early.
     final navigation = ref.watch(navigationProvider(tabId));
     final loader = ref.watch(videoLoaderProvider(tabId));
     final fullscreen = ref.watch(fullscreenProvider);
@@ -131,7 +122,7 @@ class TabView extends ConsumerWidget {
   }
 
   /// Navigates first so the tab responds to the click immediately, then
-  /// resolves; the listener above is a no-op once we are already there.
+  /// resolves; the loader's own navigation is a no-op once we are there.
   void _open(WidgetRef ref, FeedVideo video) {
     ref
         .read(navigationProvider(tabId).notifier)

@@ -56,14 +56,32 @@ final class ManagedBrowserController extends Notifier<BrowserSetupState> {
     try {
       await ref
           .read(managedBrowserServiceProvider)
-          .install(
-            onProgress: (progress) =>
-                state = _snapshot(busy: true, progress: progress),
-          );
+          .install(onProgress: _onProgress);
       state = _snapshot();
     } on Object catch (error) {
       state = _snapshot(error: '$error');
     }
+  }
+
+  /// Called once per network chunk of a download well over 100 MB, which is
+  /// thousands of times. Only a whole-percent change is published, and without
+  /// a fresh [_snapshot]: that asks the disk whether the browser is installed,
+  /// which walks the entire install directory when an older copy is still
+  /// there — synchronously, on the UI isolate, per chunk.
+  void _onProgress(double? progress) {
+    final shown = state.progress;
+    if (progress != null &&
+        shown != null &&
+        (progress * 100).round() == (shown * 100).round()) {
+      return;
+    }
+    state = BrowserSetupState(
+      canInstall: state.canInstall,
+      installed: state.installed,
+      signedIn: state.signedIn,
+      busy: true,
+      progress: progress,
+    );
   }
 
   /// Opens YouTube in the managed profile. The window is the viewer's to close

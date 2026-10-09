@@ -1,0 +1,171 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../comments/controllers/comments_panel_controller.dart';
+import '../controllers/kick_chat_controller.dart';
+import 'chat_look.dart';
+import 'chat_message_list.dart';
+import 'chat_pin_banner.dart';
+import 'chat_user_card.dart';
+
+/// A Kick channel's live chat, in the column beside the video where YouTube
+/// videos show their comments.
+///
+/// Drawn natively from BetterChat's own chat logic, which runs headless in
+/// the tab's [KickChatController]. The chat belongs to the tab, so switching
+/// tabs or closing the column does not start it over; this widget only draws
+/// it.
+class KickChatPanel extends ConsumerStatefulWidget {
+  const KickChatPanel({required this.channel, required this.tabId, super.key});
+
+  /// The Kick channel slug, e.g. `xqc`.
+  final String channel;
+  final int tabId;
+
+  @override
+  ConsumerState<KickChatPanel> createState() => _KickChatPanelState();
+}
+
+class _KickChatPanelState extends ConsumerState<KickChatPanel> {
+  final _cardPortal = OverlayPortalController();
+
+  /// Where the open user card is anchored, in the overlay's coordinates.
+  Offset? _cardAt;
+
+  KickChatController get _chat =>
+      ref.read(kickChatProvider(widget.tabId).notifier);
+
+  @override
+  void initState() {
+    super.initState();
+    // Opening the column is the request, as it is for comments. After the
+    // frame, because opening moves the provider's state, and doing that while
+    // this widget builds would be a rebuild inside a build.
+    //
+    // A card left open when the tab was switched away has lost the spot it
+    // was anchored to, so it closes rather than reappearing somewhere else.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _chat
+        ..closeUserCard()
+        ..open(widget.channel);
+    });
+  }
+
+  void _openCard(String username, Offset global) {
+    final overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox?;
+    setState(() => _cardAt = overlay?.globalToLocal(global) ?? global);
+    _cardPortal.show();
+    _chat.openUserCard(username);
+  }
+
+  void _closeCard() {
+    _cardPortal.hide();
+    setState(() => _cardAt = null);
+    _chat.closeUserCard();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final chat = ref.watch(
+      kickChatProvider(widget.tabId).select(
+        (s) => (
+          failure: s.failure,
+          settings: s.settings,
+          verified: s.verified,
+          pin: s.pin,
+          pinCollapsed: s.pinCollapsed,
+        ),
+      ),
+    );
+    final look = ChatLook(
+      settings: chat.settings,
+      isVerified: (part) => part.verified || chat.verified.contains(part.key),
+      onUserTap: chat.settings.userCards ? _openCard : null,
+    );
+
+    final Widget body;
+    if (chat.failure case final failure?) {
+      body = Padding(
+        padding: const EdgeInsets.all(16),
+        child: Text(
+          failure,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.error,
+          ),
+        ),
+      );
+    } else {
+      body = ColoredBox(
+        color: look.background,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (chat.pin case final pin? when chat.settings.showPinned)
+              ChatPinBanner(
+                pin: pin,
+                collapsed: chat.pinCollapsed,
+                onCollapsed: _chat.setPinCollapsed,
+                look: look,
+              ),
+            Expanded(
+              child: ChatMessageList(tabId: widget.tabId, onUserTap: _openCard),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Material(
+      color: theme.colorScheme.surfaceContainerLow,
+      child: OverlayPortal(
+        controller: _cardPortal,
+        overlayChildBuilder: (context) => Consumer(
+          builder: (context, ref, _) {
+            final card = ref.watch(
+              kickChatProvider(widget.tabId).select((s) => s.userCard),
+            );
+            final at = _cardAt;
+            if (card == null || at == null) return const SizedBox.shrink();
+            return Positioned.fill(
+              child: ChatUserCardLayer(
+                card: card,
+                anchor: at,
+                look: look,
+                onClose: _closeCard,
+              ),
+            );
+          },
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text('Chat', style: theme.textTheme.titleSmall),
+                  ),
+                  IconButton(
+                    iconSize: 18,
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Hide chat',
+                    icon: const Icon(Icons.close),
+                    onPressed: ref
+                        .read(commentsPanelProvider(widget.tabId).notifier)
+                        .close,
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(child: body),
+          ],
+        ),
+      ),
+    );
+  }
+}

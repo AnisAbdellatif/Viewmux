@@ -28,8 +28,12 @@ final class AuthController extends AsyncNotifier<AccountProfile?> {
   }
 }
 
+/// Not retried automatically: a failed restore is a token refresh plus a
+/// `channels.list` call, and repeating it ten times over does not fix a
+/// missing channel or a locked keyring.
 final authProvider = AsyncNotifierProvider<AuthController, AccountProfile?>(
   AuthController.new,
+  retry: (_, _) => null,
 );
 
 /// Whether an OAuth client has been configured at all. Distinct from being

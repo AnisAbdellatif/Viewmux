@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -32,6 +33,28 @@ final class YtDlpService {
 
   /// Overrides discovery, e.g. `--dart-define=YTDLP_PATH=/opt/bin/yt-dlp`.
   static const _definedPath = String.fromEnvironment('YTDLP_PATH');
+
+  /// How long a single yt-dlp run may take before it is killed.
+  static const _deadline = Duration(seconds: 60);
+
+  /// [Process.run] with a deadline. yt-dlp can hang — a locked cookie
+  /// database, a stalled connection — and the loader waits on it with its
+  /// submit button disabled, so a hang would otherwise lock the tab for good.
+  static Future<ProcessResult> _run(
+    String binary,
+    List<String> arguments,
+  ) async {
+    final process = await Process.start(binary, arguments);
+    final stdout = process.stdout.transform(systemEncoding.decoder).join();
+    final stderr = process.stderr.transform(systemEncoding.decoder).join();
+    try {
+      final exitCode = await process.exitCode.timeout(_deadline);
+      return ProcessResult(process.pid, exitCode, await stdout, await stderr);
+    } on TimeoutException {
+      process.kill();
+      throw const YtDlpException('yt-dlp did not finish within a minute.');
+    }
+  }
 
   final String? _configuredExecutable;
   String? _cachedExecutable;
@@ -106,7 +129,7 @@ final class YtDlpService {
     // Every format in one call, so changing quality later is a local choice
     // rather than another process launch. yt-dlp's JSON field selection keeps
     // this to the handful of fields actually used.
-    final result = await Process.run(binary, [
+    final result = await _run(binary, [
       '--no-warnings',
       '--no-playlist',
       ...cookieArguments,
@@ -176,7 +199,7 @@ final class YtDlpService {
     final trimmed = query.trim();
     if (binary == null || trimmed.isEmpty) return const [];
 
-    final result = await Process.run(binary, [
+    final result = await _run(binary, [
       '--no-warnings',
       '--flat-playlist',
       '--dump-json',
@@ -195,8 +218,7 @@ final class YtDlpService {
       for (final line in const LineSplitter().convert(
         (result.stdout as String).trim(),
       ))
-        if (line.trim().isNotEmpty)
-          ?_searchResult(line),
+        if (line.trim().isNotEmpty) ?_searchResult(line),
     ];
   }
 
@@ -210,13 +232,6 @@ final class YtDlpService {
     final id = entry['id'] as String?;
     if (id == null || id.isEmpty) return null;
 
-    // Widest first, and take something in the middle: these are card
-    // thumbnails, not wallpapers.
-    final thumbnails = (entry['thumbnails'] as List<Object?>? ?? const [])
-        .cast<Map<String, Object?>>()
-        .where((t) => t['url'] is String)
-        .toList();
-
     return FeedVideo(
       id: id,
       title: entry['title'] as String? ?? 'Untitled',
@@ -225,9 +240,7 @@ final class YtDlpService {
           entry['channel'] as String? ??
           entry['uploader'] as String? ??
           'Unknown channel',
-      thumbnailUrl: thumbnails.isEmpty
-          ? null
-          : thumbnails.first['url'] as String?,
+      thumbnailUrl: _cardThumbnail(entry['thumbnails']),
       duration: switch (entry['duration']) {
         final num seconds when seconds > 0 => Duration(
           milliseconds: (seconds * 1000).round(),
@@ -238,6 +251,44 @@ final class YtDlpService {
       isLive: entry['live_status'] == 'is_live',
     );
   }
+
+  /// The narrowest thumbnail that still covers a card, or the widest there is
+  /// if none does.
+  ///
+  /// Every pixel past the card's width is decoded and held in the image cache
+  /// for nothing, so this is a memory choice as much as a bandwidth one. In
+  /// flat mode yt-dlp passes YouTube's list through unsorted — narrowest
+  /// first today, 360 then 720 wide — so taking the first entry happened to
+  /// be right; this no longer depends on that order. Entries without a width
+  /// are a last resort, in the order given.
+  String? _cardThumbnail(Object? thumbnails) {
+    final candidates = [
+      for (final t in (thumbnails as List<Object?>? ?? const []))
+        if (t case {'url': final String url})
+          (
+            url: url,
+            width: switch (t) {
+              {'width': final num width} => width.toInt(),
+              _ => null,
+            },
+          ),
+    ];
+    final sized = [
+      for (final c in candidates)
+        if (c.width case final width?) (url: c.url, width: width),
+    ]..sort((a, b) => a.width.compareTo(b.width));
+    if (sized.isEmpty) return candidates.firstOrNull?.url;
+    return sized
+        .firstWhere(
+          (c) => c.width >= _cardThumbnailWidth,
+          orElse: () => sized.last,
+        )
+        .url;
+  }
+
+  /// A card's width in `VideoGrid`, which keeps columns near 320 px and adds
+  /// one rather than stretching them.
+  static const _cardThumbnailWidth = 320;
 
   /// Playable video formats, best first, one entry per resolution/codec pair.
   ///
@@ -274,14 +325,13 @@ final class YtDlpService {
       }
     }
 
-    return best.values.toList()
-      ..sort((a, b) {
-        final byHeight = (b.height ?? 0).compareTo(a.height ?? 0);
-        if (byHeight != 0) return byHeight;
-        final byFps = (b.fps ?? 0).compareTo(a.fps ?? 0);
-        if (byFps != 0) return byFps;
-        return (b.bitrateKbps ?? 0).compareTo(a.bitrateKbps ?? 0);
-      });
+    return best.values.toList()..sort((a, b) {
+      final byHeight = (b.height ?? 0).compareTo(a.height ?? 0);
+      if (byHeight != 0) return byHeight;
+      final byFps = (b.fps ?? 0).compareTo(a.fps ?? 0);
+      if (byFps != 0) return byFps;
+      return (b.bitrateKbps ?? 0).compareTo(a.bitrateKbps ?? 0);
+    });
   }
 
   /// Selectable audio, one entry per language, original first.
@@ -329,18 +379,18 @@ final class YtDlpService {
         : plain;
 
     final candidates = chosen.map(
-          (f) => AudioTrack(
-            formatId: f['format_id']! as String,
-            url: Uri.parse(f['url']! as String),
-            codec: _codec(f, 'acodec'),
-            bitrateKbps: (f['tbr'] as num?)?.toDouble(),
-            language: f['language'] as String?,
-            // yt-dlp marks the published track with a preference of 10 and
-            // every dub with -1, which beats matching "original" in prose.
-            isOriginal: ((f['language_preference'] as num?)?.toInt() ?? 0) > 0,
-            note: f['format_note'] as String?,
-          ),
-        );
+      (f) => AudioTrack(
+        formatId: f['format_id']! as String,
+        url: Uri.parse(f['url']! as String),
+        codec: _codec(f, 'acodec'),
+        bitrateKbps: (f['tbr'] as num?)?.toDouble(),
+        language: f['language'] as String?,
+        // yt-dlp marks the published track with a preference of 10 and
+        // every dub with -1, which beats matching "original" in prose.
+        isOriginal: ((f['language_preference'] as num?)?.toInt() ?? 0) > 0,
+        note: f['format_note'] as String?,
+      ),
+    );
 
     final best = <String, AudioTrack>{};
     for (final track in candidates) {
@@ -355,11 +405,10 @@ final class YtDlpService {
       }
     }
 
-    return best.values.toList()
-      ..sort((a, b) {
-        if (a.isOriginal != b.isOriginal) return a.isOriginal ? -1 : 1;
-        return a.label.compareTo(b.label);
-      });
+    return best.values.toList()..sort((a, b) {
+      if (a.isOriginal != b.isOriginal) return a.isOriginal ? -1 : 1;
+      return a.label.compareTo(b.label);
+    });
   }
 
   /// Anything libmdk can open directly: a plain file or an HLS playlist.

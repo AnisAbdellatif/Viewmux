@@ -137,7 +137,10 @@ final class KickApiClient {
         ..set(HttpHeaders.userAgentHeader, _userAgent)
         ..set(HttpHeaders.acceptHeader, accept);
       final response = await request.close().timeout(_timeout);
-      final body = await response.transform(utf8.decoder).join();
+      final body = await response
+          .transform(utf8.decoder)
+          .join()
+          .timeout(_timeout);
       return switch (response.statusCode) {
         200 => body,
         404 when notFound => throw const KickException(

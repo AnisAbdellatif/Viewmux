@@ -326,13 +326,45 @@ final class FvpPlayer extends ChangeNotifier {
       await subscription.cancel();
     }
     _subscriptions.clear();
+    // dispose() has already discarded the player this was about to replace;
+    // a second discard would hand fvp the same native player twice, and a
+    // new one built now would belong to nobody.
+    if (_disposed) return;
 
-    final previous = _player;
-    previous.state = mdk.PlaybackState.stopped;
-    previous.dispose();
+    _discard(_player);
 
     _player = mdk.Player();
     _attach();
+  }
+
+  /// Media given to a player being discarded that never had any; see
+  /// [_discard]. Never loaded — the player is stopped and deleted first.
+  static const _discardedMedia = 'viewmux:discarded';
+
+  /// Stops [player] and has fvp free it: texture, native player and all.
+  ///
+  /// fvp's `dispose()` releases the texture and then awaits the video size —
+  /// the future `updateTexture()` waits on — before it deletes the native
+  /// player. That future settles only when media loads or fails, so a player
+  /// discarded before it had a picture waited forever: one still opening
+  /// when a second quality was picked or the tab was closed, and the empty
+  /// one every tab starts with. None of those was ever deleted, and each kept
+  /// its receive port open and everything its callbacks reach alive — this
+  /// wrapper and its video included, through `open()` awaiting the texture.
+  ///
+  /// Changing the media is fvp's only other way to settle that future, so
+  /// that is done once dispose is already waiting on it. The player is
+  /// stopped, so libmdk only records the URL, and it is deleted a microtask
+  /// later. Not done when there is a texture: the size was reported long
+  /// ago, and dispose reads the future only after releasing the texture, so
+  /// it would wait on the fresh one this would leave behind.
+  static void _discard(mdk.Player player) {
+    player.state = mdk.PlaybackState.stopped;
+    final hasTexture = (player.textureId.value ?? -1) >= 0;
+    player.dispose();
+    if (hasTexture) return;
+    // fvp settles the future only when the value changes.
+    player.media = player.media.isEmpty ? _discardedMedia : '';
   }
 
   Future<void> open(
@@ -971,8 +1003,7 @@ final class FvpPlayer extends ChangeNotifier {
     for (final subscription in _subscriptions) {
       subscription.cancel();
     }
-    _player.state = mdk.PlaybackState.stopped;
-    _player.dispose();
+    _discard(_player);
     super.dispose();
   }
 }

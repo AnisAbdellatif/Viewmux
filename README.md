@@ -95,8 +95,13 @@ drift apart.
 
 ### Building on Linux
 
-Windows needs nothing beyond Visual Studio and the Flutter SDK. Linux needs
-four things, and the first two will stop the build outright:
+Both platforms need **rustup** (Rust 1.95 or newer) on the `PATH`. The Kick
+chat runs in QuickJS through `fjs`, which is compiled from Rust source as part
+of the build — there are no prebuilt binaries for Linux or Windows. On Windows
+install it with the MSVC toolchain.
+
+Beyond that, Windows needs nothing but Visual Studio and the Flutter SDK.
+Linux needs four things, and the first two will stop the build outright:
 
 - **`libsecret-1-dev`** and a running secret service (gnome-keyring or
   KWallet). `flutter_secure_storage` is compiled into the Linux bundle and
@@ -424,6 +429,23 @@ Paste a channel link — `https://kick.com/<channel>` — and its live stream
 plays in the tab like any other broadcast. A bare channel name is searched on
 YouTube instead, since a name on its own could be either. Only live channels
 for now; Kick VOD and clip links are not recognised.
+
+**Chat.** A Kick channel shows a **Chat** pill where a YouTube video shows
+Comments, and it opens the channel's live chat in the same column beside the
+video. It is read-only, and it is [BetterChat](https://betterchat.tech)'s own
+chat logic — repeat counting, emote combos, badges, deletions and bans, subs,
+gifts, Kicks, rewards and hosts, the pinned message — running headless inside
+the app and drawn natively. The engine measures about 10 MB once and a
+megabyte or so per chat, against 200–300 MB for the web page this used to
+embed; emote images come on top. Scroll up to read and the chat holds
+still, with a pill counting what has arrived below; click a name for a user
+card. The chat keeps running while you switch tabs or close the column, and
+stops when the tab moves to something else or closes.
+
+BetterChat's scripts are vendored under `assets/betterchat/` by
+`tool/sync_betterchat.sh`, which records the commit they came from in
+`assets/betterchat/VERSION`. A core that speaks a different protocol version
+than this build draws is refused with an error in the chat column.
 
 Kick does not go through yt-dlp: Viewmux asks Kick's channel API for the
 stream and reads the quality ladder (source 1080p60 down to 160p) from its

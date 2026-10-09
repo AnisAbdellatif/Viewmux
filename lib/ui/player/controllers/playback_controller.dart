@@ -192,6 +192,20 @@ final class PlaybackController extends Notifier<PlaybackState> {
 
   void setVolume(double value) => _player.volume = value;
 
+  /// What unmuting goes back to. Only a mute records it: a slider dragged
+  /// down to silence passes through near-zero values nobody chose.
+  double _unmutedVolume = 1;
+
+  void toggleMute() {
+    final volume = _player.volume;
+    if (volume > 0) {
+      _unmutedVolume = volume;
+      _player.volume = 0;
+    } else {
+      _player.volume = _unmutedVolume;
+    }
+  }
+
   void setPlaybackRate(double value) => _player.playbackRate = value;
 
   /// Steps to the next or previous offered speed, for the keyboard.

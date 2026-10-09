@@ -23,7 +23,8 @@ import 'dart:math';
 /// It is not an open proxy. It serves only playlists registered through
 /// [wrap], under unguessable tokens, and listens on loopback only.
 final class LowLatencyHlsProxy {
-  LowLatencyHlsProxy({HttpClient? client}) : _client = client ?? HttpClient();
+  LowLatencyHlsProxy({HttpClient? client})
+    : _client = client ?? (HttpClient()..connectionTimeout = _timeout);
 
   final HttpClient _client;
 
@@ -96,22 +97,36 @@ final class LowLatencyHlsProxy {
       // error says what happened without inventing a playlist.
       response.statusCode = HttpStatus.badGateway;
     } finally {
-      await response.close();
+      // The player may already have hung up — a closed tab, a quality
+      // switch — and nothing awaits _serve to catch that.
+      try {
+        await response.close();
+      } on Exception {
+        // Nobody left to answer.
+      }
     }
   }
 
   Future<String> _fetch(Uri upstream) async {
     final request = await _client.getUrl(upstream).timeout(_timeout);
     request.headers.set(HttpHeaders.userAgentHeader, _userAgent);
-    final response = await request.close().timeout(_timeout);
-    final body = await response
-        .transform(utf8.decoder)
-        .join()
-        .timeout(_timeout);
-    if (response.statusCode != HttpStatus.ok) {
-      throw HttpException('HTTP ${response.statusCode}', uri: upstream);
+    try {
+      final response = await request.close().timeout(_timeout);
+      final body = await response
+          .transform(utf8.decoder)
+          .join()
+          .timeout(_timeout);
+      if (response.statusCode != HttpStatus.ok) {
+        throw HttpException('HTTP ${response.statusCode}', uri: upstream);
+      }
+      return body;
+    } on TimeoutException {
+      // `timeout` only stops the waiting. The request itself carries on and
+      // keeps its socket until the CDN answers, and FFmpeg asks again every
+      // segment — so through an outage they would pile up, one per reload.
+      request.abort();
+      rethrow;
     }
-    return body;
   }
 
   /// [playlist] with every `#EXT-X-PREFETCH` turned into a segment entry, and

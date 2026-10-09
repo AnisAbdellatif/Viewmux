@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../domain/models/media_ref.dart';
+import '../../chat/widgets/kick_chat_panel.dart';
 import '../../comments/controllers/comments_panel_controller.dart';
 import '../../comments/widgets/comments_panel.dart';
 import '../controllers/fullscreen_controller.dart';
@@ -49,19 +51,25 @@ class _WatchViewState extends ConsumerState<WatchView> {
   @override
   Widget build(BuildContext context) {
     final tabId = widget.tabId;
-    // Just the two things the page structure depends on. This subtree holds
-    // the comment list, and watching the whole snapshot rebuilt all of it on
+    // Just the things the page structure depends on. This subtree holds the
+    // comment list, and watching the whole snapshot rebuilt all of it on
     // every position tick.
     final page = ref.watch(
       playbackProvider(tabId).select(
-        (state) => (videoId: state.video?.id, isLive: state.isLive),
+        (state) => (
+          videoId: state.video?.id,
+          isLive: state.isLive,
+          site: state.video?.site,
+        ),
       ),
     );
     final fullscreen = ref.watch(fullscreenProvider);
-    // A broadcast has no comment column to open, so it never reserves the
-    // space for one.
+    // The column holds comments for a YouTube video and live chat for a Kick
+    // channel. A YouTube broadcast has neither — its chat is not something
+    // the Data API serves — so it never reserves the space.
+    final isKick = page.site == MediaSite.kick;
     final commentsOpen =
-        ref.watch(commentsPanelProvider(tabId)) && !page.isLive;
+        ref.watch(commentsPanelProvider(tabId)) && (isKick || !page.isLive);
     final controller = ref.read(playbackProvider(tabId).notifier);
 
     final stage = PlayerStage(
@@ -123,11 +131,17 @@ class _WatchViewState extends ConsumerState<WatchView> {
                         // Keyed so opening another video in this tab starts
                         // the column over rather than leaving the previous
                         // video's comments sitting there.
-                        child: CommentsPanel(
-                          key: ValueKey(id),
-                          videoId: id,
-                          tabId: tabId,
-                        ),
+                        child: isKick
+                            ? KickChatPanel(
+                                key: ValueKey(id),
+                                channel: id,
+                                tabId: tabId,
+                              )
+                            : CommentsPanel(
+                                key: ValueKey(id),
+                                videoId: id,
+                                tabId: tabId,
+                              ),
                       ),
                   ],
                 ),

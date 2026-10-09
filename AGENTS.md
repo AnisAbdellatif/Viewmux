@@ -46,6 +46,8 @@ lib/
   domain/media_link.dart        which site a pasted link belongs to
   data/services/                yt_dlp_service.dart, kick_api_client.dart,
                                 window_service.dart
+  data/services/chat_engine/    QuickJS (fjs) runtime + host bridge for the
+                                native Kick chat
   data/repositories/            video_repository.dart (session cache)
   ui/player/controllers/        Riverpod notifiers — the view-model layer
   ui/player/widgets/            views; minimal logic, no business rules
@@ -55,6 +57,7 @@ lib/
   ui/home/                      the empty-tab landing page
   ui/search/                    search results
   ui/comments/                  comments under a video
+  ui/chat/                      Kick live chat: reducer, controller, views
   ui/common/                    widgets both lists share
   config/providers.dart         composition root: service providers
 ```
@@ -657,6 +660,164 @@ preference cache is created, and never overwrites. Don't rename any of these
 again without the same kind of migration: the symptom is a viewer whose
 settings and 160 MB browser download silently vanish.
 
+## Kick chat
+
+Kick chat is BetterChat's own chat logic drawn natively. `ChatEngine`
+(`data/services/chat_engine/`) runs config.js, settings.js, kick.js and
+core.js — vendored under `assets/betterchat/` — headless in a QuickJS
+runtime; `KickChatRepository` loads them and opens a `BetterChatSession` per
+chat; `KickChatController` (one per tab) folds the core's op batches into a
+`KickChatState` with `reduceChatOps`; `ui/chat/widgets/` draws that. It
+replaced a BetterChat webview that cost 200–300 MB; WebKitGTK and WebView2
+left with it. A session here costs about 1.3 MB, plus 9–10 MB once per
+process for the library and its first runtime (measured in
+`test/chat_engine_memory_test.dart` with 100 KB of script). The contract with
+core.js is BetterChat's `docs/core-protocol.md`, and `site/app.js`'s
+`applyOp` is the reference for what each op means on screen; follow it rather
+than re-deriving. `start(options)` is
+`createChatSession({...options, host, onOps, onError})` then `start()`, and op
+batches come out on `ChatEngine.ops`.
+
+**The scripts are vendored, never edited here.** `tool/sync_betterchat.sh`
+copies them from a BetterChat checkout (`../BetterChat` by default) and
+writes `assets/betterchat/VERSION`: the commit, whether that checkout had
+uncommitted changes (`modified=true` means the commit alone does not name the
+files — it does today), a hash of the files, and the core's
+`CORE_PROTOCOL_VERSION`. It also copies BetterChat's golden scenarios into
+`test/fixtures/betterchat/`. Fix BetterChat and re-sync.
+
+**A core speaking another protocol is refused, not drawn.**
+`chatProtocolVersion` in `domain/models/kick_chat.dart` is the version the
+models, reducer and views are written against. `KickChatRepository.open`
+reads the running core's version and throws `ChatProtocolMismatch`, which
+the chat column shows as an error. The protocol only changes version when an
+old host would draw the new ops wrongly, so misrendering is the alternative.
+`test/kick_chat_assets_test.dart` fails on the same mismatch at sync time.
+To move to a new version: re-sync, update models, reducer and views to the
+new document, then the constant.
+
+**The reducer is tested against BetterChat's own op streams.**
+`test/kick_chat_reducer_test.dart` folds every `*.expected.json` through
+`reduceChatOps` and through a naive JSON mirror of the protocol, and checks
+them against each other after every batch — and, where a scenario logs the
+whole session, against each `trim`'s `keep`, the core's own count of the rows
+the host holds. A new BetterChat scenario is picked up by re-syncing.
+
+**The chat belongs to the tab, not to the panel.** Only the active tab is
+mounted, so a chat owned by `KickChatPanel` would start over from empty on
+every tab switch and every time the column was closed. `kickChatProvider`
+is a family keyed by tab id and deliberately not `autoDispose`. The panel
+only asks it to `open` the channel (after the frame, as comments load); the
+controller closes the session when the tab's video becomes anything other
+than that channel, and `TabsController.release` invalidates it with the
+tab's other providers. Don't move the session into a widget.
+
+**Dispose a session; never just drop it.** A `ChatEngine` holds Dart timers,
+an `HttpClient` and the Pusher socket, and they keep running — and keep
+feeding script code — until `dispose()`. `KickChatController._close` cancels
+the op subscription and awaits `dispose()`; every path that ends a chat goes
+through it, including `onDispose`. An `open` that finishes after its chat was
+closed disposes what it opened (`_generation`).
+
+**Scrolling up holds the chat, and held rows wait out of view.** The list is
+a reversed `ListView.builder`, so following costs nothing: offset zero is the
+newest row, and trims come off the far end. But in a reversed list every
+insert at the bottom pushes what is above it up, under the reader's eyes. So
+while held, `reduceChatOps` still appends rows to the state but counts the
+newest `heldBack` of them out of `visibleCount`, and they come in when the
+viewer returns to the bottom or presses the pill. The core is told through
+`setHeld` (it keeps twice the history meanwhile), and the pill's jump also
+calls `trim()`, as the web page does. Don't "fix" this by drawing held rows.
+
+**`verify` is a set, not a rewrite.** A `verify` op names a key and applies
+to every mention part on screen — rows, the pin, an open user card.
+`KickChatState.verified` collects the keys; a mention is drawn as one when
+`isVerified(part)` says so. Never test `part.verified` alone, or a name
+verified after its message arrived stays plain.
+
+**Chat images are decoded at the size they are drawn.** `ChatImage` passes
+`cacheHeight` (and `cacheWidth` for square boxes: badges, avatars) at the
+device pixel ratio. Kick's `fullsize` emotes decode at many times the pixels
+of a 20 px line otherwise, and the resized cache key is what makes one emote
+in a hundred rows one decoded image. Leave an emote's width null so it keeps
+its aspect ratio.
+
+**User cards are a Flutter overlay** (`OverlayPortal`), free to spill over
+the video now that nothing native sits on top of the column. Its anchor is
+view state, so a card left open across a tab switch is closed when the panel
+comes back rather than reappearing at a stale spot.
+
+**Settings are BetterChat's, sanitized by settings.js.** Every chat runs on
+`defaults.json` today. Per-user settings plug in at
+`KickChatRepository(userSettings:)`; hand settings.js the raw values and let
+`sanitize` judge them — don't validate them in Dart. The host's half
+(timestamps, user cards, pin visibility, font) becomes `ChatViewSettings`,
+and the font stack comes from settings.js's own `fontFamilyCss`.
+
+### The engine
+
+**fjs, not flutter_js.** fjs is QuickJS (rquickjs) through
+flutter_rust_bridge, with an async driver that pumps Promises and jobs by
+itself and a JS→Dart `fjs.bridge_call` that returns a Promise. It met every
+need, so flutter_js, the fallback, was not taken further. fjs's cost is a
+Rust build; see Build notes.
+
+**Every capability comes from Dart; fjs's builtins stay off except `url`.**
+fjs can provide `fetch`, timers, sockets, `fs`, `child_process`. Its fetch
+would bypass the allow-list and the User-Agent; its console writes to a
+stdout nobody reads. So `JsBuiltinOptions(url: true)` (URL/URLSearchParams
+only), and `host_prelude.dart` builds `host` — `fetch`, `WebSocket`,
+`setTimeout`, `clearTimeout`, `now` — on dart:io `HttpClient`, `WebSocket` and
+`Timer`. That puts every socket and timer in maps `dispose()` empties, sends
+Kick the same honest `Viewmux/1.0` as `KickApiClient`, and lets timer, fetch
+and socket events reach script code through one serialized evaluation queue.
+
+**The host functions must not be globals.** settings.js chooses how to load
+`defaults.json` by testing `typeof fetch`, and kick.js only falls back to
+global `fetch`/`WebSocket` when it is not handed its own. A global `fetch`
+sends settings.js down the browser path, fetching `/defaults.json` from
+nowhere. The host hands `useDefaults` the file instead:
+`callGlobal('BetterChatSettings', 'useDefaults', [json])`. `window` and
+`self` *are* aliased to `globalThis`: config.js assigns through `window`, and
+the UMD wrappers look for `self`.
+
+**The allow-list is enforced in `HttpClient.connectionFactory`, not only at
+the call.** `ChatHostPolicy` admits `kick.com`, `*.kick.com` and
+`ws-*.pusher.com`, TLS only. Checking the URL script code passed is not
+enough: `HttpClient` follows redirects by itself, and `WebSocket.connect`'s
+handshake is an ordinary GET that does too. Every connection the client opens
+goes through the factory, so a redirect off the list fails there
+(`test/chat_engine_test.dart` proves it). Loopback is admitted only by
+`ChatHostPolicy.allowingLoopback()`, for tests. Never let the engine fetch a
+URL it was not asked for by the bundled scripts — that would be an open proxy.
+
+**`WebSocket.connect(headers:)` adds, it does not set.** Passing a User-Agent
+there sent two (`Viewmux/1.0, Viewmux/1.0`), because the client already has
+one. Set it on the `HttpClient` only.
+
+**fjs fails the *next* evaluation with errors from detached JS.** An
+unhandled rejection or a throw in a callback is queued and thrown by whatever
+`eval` comes next — which would drop the events that eval was delivering.
+`_drainBackgroundErrors` empties the queue into the log first, before every
+evaluation. Handlers the prelude calls are also wrapped, so a throwing
+`onmessage` is a log line, not a dead socket.
+
+**QuickJS's `Error.stack` is only the frames.** The message is not in it, so
+the prelude reports `String(e) + stack`. Without that, a failed call read as
+a stack trace with no hint of what failed.
+
+**The op stream is single-subscription, so `dispose()` must not await its
+`close()`.** That future completes only once a listener has seen the done
+event; with nobody listening it never does, and dispose hung forever. It is
+single-subscription on purpose: ops emitted between `create` and the first
+listen are buffered, not lost.
+
+**Freed QuickJS memory mostly stays in the allocator.** RSS after disposing
+five engines is about where it was with five running. That is not a leak:
+150 sessions opened and closed in turn plateau at 14–19 MB over baseline,
+where a leak would have reached ~200 MB. Measure leaks by churn, not by the
+number after one dispose.
+
 ## Icons
 
 The two platforms work nothing alike, and the Linux half is easy to get wrong.
@@ -714,6 +875,23 @@ down; run it after touching the class.
   pinned at `^0.39.0`. Do not go back below it. `flutter_secure_storage` adds a real
   requirement there: it needs `libsecret-1-dev` to build (no longer jsoncpp: 3.x vendors nlohmann `json.hpp`),
   and a Secret Service provider (gnome-keyring, KWallet) running to work.
+- **fjs is built from Rust source on Linux and Windows; there are no
+  prebuilt binaries for either.** Its signed precompiled recipe lists Apple
+  targets only. cargokit builds locally whenever `rustup` is on the PATH
+  (Rust 1.95+, the crate's minimum; the first build here took about two
+  minutes). On Windows without rustup it tries the precompiled path and fails
+  with "Requested Rust target is not included in the signed build recipe" —
+  install rustup with the MSVC toolchain, nothing else: rquickjs ships
+  bindings for `x86_64-pc-windows-msvc`, so no libclang is needed. The output
+  is `libfjs.so`/`fjs.dll`, about 10 MB, every LLRT module compiled in
+  whether enabled or not. The Windows build is unverified so far.
+- **`flutter test` cannot load fjs by itself.** `flutter_tester` does not
+  bundle plugin libraries, so `test/support/fjs_library.dart` opens the newest
+  `libfjs.so`/`fjs.dll` a `flutter build` left under `build/`, or the path in
+  `FJS_LIBRARY`. Without one the chat engine tests skip with that reason
+  rather than fail. `flutter_rust_bridge` is a dev dependency only for
+  `ExternalLibrary`, pinned to the exact version fjs pins — bump them
+  together.
 - `prefer_initializing_formals` is disabled in `analysis_options.yaml`: Dart
   forbids named parameters starting with an underscore, so a privately-named
   injected field can never use an initializing formal. The lint is a false
@@ -729,6 +907,7 @@ down; run it after touching the class.
   patterns, `final class`, null-aware elements, records.
 - Don't add dependencies without asking. The tree is deliberately small:
   `fvp`, `flutter_riverpod`, `window_manager`, `shared_preferences`,
-  `flutter_secure_storage`, `crypto`.
+  `flutter_secure_storage`, `crypto`, `fjs` (the native Kick chat engine),
+  `flutter_svg` (the SVG badges BetterChat draws).
 - Report honestly. If something is unverified, say it is unverified rather than
   implying it works.

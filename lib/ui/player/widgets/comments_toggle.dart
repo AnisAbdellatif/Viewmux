@@ -3,15 +3,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../comments/controllers/comments_panel_controller.dart';
 
-/// Opens and closes the comments column, from the top-right of the picture.
+/// Opens and closes the column beside the video — comments on YouTube, live
+/// chat on Kick — from the top-right of the picture.
 ///
 /// Styled as a floating pill rather than as part of the transport bar: it
 /// changes the shape of the page rather than the state of playback, and the
 /// bar along the bottom is entirely about the latter.
 class CommentsToggle extends ConsumerWidget {
-  const CommentsToggle({required this.tabId, super.key});
+  const CommentsToggle({required this.tabId, required this.label, super.key});
 
   final int tabId;
+
+  /// `Comments` or `Chat`, for what the column holds on this site.
+  final String label;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -39,7 +43,7 @@ class CommentsToggle extends ConsumerWidget {
                 ),
                 const SizedBox(width: 7),
                 Text(
-                  'Comments',
+                  label,
                   style: theme.textTheme.labelMedium?.copyWith(
                     color: Colors.white,
                   ),

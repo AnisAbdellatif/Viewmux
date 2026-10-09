@@ -25,6 +25,11 @@ final class AuthRepository {
 
   AuthSession? _session;
 
+  /// Bumped whenever the signed-in identity changes. A refresh started under
+  /// one generation must not write its result into another, or a sign-out
+  /// that lands mid-refresh would be quietly undone.
+  int _generation = 0;
+
   bool get isConfigured => _oauth.isConfigured;
 
   /// Restores a previous sign-in, or returns null if there was none.
@@ -35,8 +40,11 @@ final class AuthRepository {
   Future<AccountProfile?> restore() async {
     final refreshToken = await _storage.read(_refreshTokenKey);
     if (refreshToken == null || refreshToken.isEmpty) return null;
+    final generation = _generation;
     try {
-      _session = await _oauth.refresh(refreshToken);
+      final session = await _oauth.refresh(refreshToken);
+      if (generation != _generation) return null;
+      _session = session;
       return await profile();
     } on AuthException {
       await signOut();
@@ -46,6 +54,7 @@ final class AuthRepository {
 
   Future<AccountProfile> signIn() async {
     final session = await _oauth.signIn();
+    _generation++;
     _session = session;
     if (session.refreshToken.isNotEmpty) {
       await _storage.write(_refreshTokenKey, session.refreshToken);
@@ -54,6 +63,7 @@ final class AuthRepository {
   }
 
   Future<void> signOut() async {
+    _generation++;
     _session = null;
     await _storage.delete(_refreshTokenKey);
   }
@@ -67,7 +77,11 @@ final class AuthRepository {
       throw const AuthException('Not signed in.');
     }
     if (!session.isExpired) return session;
+    final generation = _generation;
     final refreshed = await _oauth.refresh(session.refreshToken);
+    if (generation != _generation) {
+      throw const AuthException('Not signed in.');
+    }
     return _session = refreshed;
   }
 

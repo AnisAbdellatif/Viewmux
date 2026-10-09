@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../config/providers.dart';
 import '../../../domain/models/tab_route.dart';
+import '../../player/controllers/video_loader.dart';
 
 /// One tab's history, as a browser keeps it: a stack plus a cursor, where
 /// navigating from anywhere but the end discards what was ahead.
@@ -34,8 +35,7 @@ final class NavigationController extends Notifier<TabNavigation> {
   final int tabId;
 
   @override
-  TabNavigation build() =>
-      const TabNavigation(stack: [HomeRoute()], index: 0);
+  TabNavigation build() => const TabNavigation(stack: [HomeRoute()], index: 0);
 
   void go(TabRoute route) {
     if (route == state.current) return;
@@ -49,14 +49,30 @@ final class NavigationController extends Notifier<TabNavigation> {
     if (!state.canGoBack) return;
     final index = state.index - 1;
     state = TabNavigation(stack: state.stack, index: index);
-    _pauseIfLeavingWatch(state.stack[index]);
+    _arrive(state.stack[index]);
   }
 
   void forward() {
     if (!state.canGoForward) return;
     final index = state.index + 1;
     state = TabNavigation(stack: state.stack, index: index);
-    _pauseIfLeavingWatch(state.stack[index]);
+    _arrive(state.stack[index]);
+  }
+
+  /// Back and forward can land on a watch page for a video the player no
+  /// longer holds; the page shows whatever the player has, so without a
+  /// reload the route would name one video while another plays under it.
+  void _arrive(TabRoute destination) {
+    _pauseIfLeavingWatch(destination);
+    if (destination is! WatchRoute) return;
+    final loader = ref.read(videoLoaderProvider(tabId).notifier);
+    if (ref.read(videoLoaderProvider(tabId)).value?.ref == destination.media) {
+      // Already playing it; a resolve started since then is what the viewer
+      // just backed out of.
+      loader.cancel();
+      return;
+    }
+    loader.load(destination.media);
   }
 
   /// Navigating away from a video stops it. Tabs stream in parallel because a

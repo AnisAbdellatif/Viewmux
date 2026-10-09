@@ -77,6 +77,8 @@ class _Avatar extends ConsumerWidget {
   final String? avatarUrl;
   final String? channelName;
 
+  static const _radius = 12.0;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final url = switch ((avatarUrl, channelId)) {
@@ -86,12 +88,17 @@ class _Avatar extends ConsumerWidget {
       _ => null,
     };
     final initial = (channelName ?? '?').trim();
+    // Decoded at the size it is drawn. Kick's `profile_pic` is the
+    // `-fullsize` upload, and decoding that whole for a 24 px circle cost
+    // megabytes of image cache per channel.
+    final decodeWidth = (_radius * 2 * MediaQuery.devicePixelRatioOf(context))
+        .ceil();
 
     return CircleAvatar(
-      radius: 12,
+      radius: _radius,
       backgroundColor: Colors.white24,
       foregroundImage: switch (url) {
-        final source? => NetworkImage(source),
+        final source? => ResizeImage(NetworkImage(source), width: decodeWidth),
         _ => null,
       },
       child: Text(

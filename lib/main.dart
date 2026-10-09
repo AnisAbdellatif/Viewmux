@@ -13,6 +13,13 @@ import 'ui/shell/widgets/app_shell.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Flutter's default holds up to 100 MB of decoded images, sized for apps
+  // that show photos. Everything here is a 360 px search thumbnail (about
+  // 290 KB decoded) or a small avatar, so the default only fills up by
+  // keeping every result page from a long evening of searching. 32 MB is
+  // still about four pages of 25; anything older is fetched again on return.
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 32 << 20;
+
   // Two things have to exist before the first frame, so both are built here and
   // injected as overrides rather than created lazily by their providers:
   // window_manager needs its method channel up, and the preference cache has to

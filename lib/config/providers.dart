@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/repositories/auth_repository.dart';
 import '../data/repositories/channel_repository.dart';
 import '../data/repositories/comments_repository.dart';
+import '../data/repositories/kick_chat_repository.dart';
 import '../data/repositories/search_repository.dart';
 import '../data/repositories/video_repository.dart';
 import '../data/services/google_oauth_service.dart';
@@ -121,6 +122,13 @@ final searchRepositoryProvider = Provider<SearchRepository>(
 );
 
 final kickApiProvider = Provider<KickApiClient>((ref) => KickApiClient());
+
+/// BetterChat's chat core, read from the assets once and started afresh for
+/// every chat. Every chat runs on BetterChat's defaults until there are
+/// per-user chat settings to hand it (`userSettings`).
+final kickChatRepositoryProvider = Provider<KickChatRepository>(
+  (ref) => KickChatRepository(),
+);
 
 /// One loopback server for the whole app, started on first use.
 final lowLatencyHlsProxyProvider = Provider<LowLatencyHlsProxy>((ref) {

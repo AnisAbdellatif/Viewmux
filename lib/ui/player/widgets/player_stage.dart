@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../domain/models/media_ref.dart';
 import '../controllers/controls_controller.dart';
 import '../controllers/fullscreen_controller.dart';
 import '../controllers/playback_controller.dart';
@@ -101,13 +102,17 @@ class _PlayerStageState extends ConsumerState<PlayerStage> {
     final pinned = ref.watch(controlsPinnedProvider(widget.tabId));
     final show = _pointerActive || pinned || !playing;
     final stats = ref.watch(statsVisibleProvider(widget.tabId));
-    // Hidden rather than disabled on a broadcast, the same way the speed menu
-    // is: there is no comment column to open, and nothing there to explain.
-    // Hidden in fullscreen too, where the page has no room beside the video.
-    final live = ref.watch(
-      playbackProvider(widget.tabId).select((state) => state.isLive),
+    // Hidden rather than disabled on a YouTube broadcast, the same way the
+    // speed menu is: there is no comment column to open, and nothing there
+    // to explain. A Kick channel opens its live chat instead. Hidden in
+    // fullscreen too, where the page has no room beside the video.
+    final (:live, :kick) = ref.watch(
+      playbackProvider(widget.tabId).select(
+        (state) =>
+            (live: state.isLive, kick: state.video?.site == MediaSite.kick),
+      ),
     );
-    final canComment = !live && !ref.watch(fullscreenProvider);
+    final canComment = (kick || !live) && !ref.watch(fullscreenProvider);
 
     return MouseRegion(
       onEnter: (_) => _wake(),
@@ -161,7 +166,11 @@ class _PlayerStageState extends ConsumerState<PlayerStage> {
                       // everything going and the toggle sits flush right; a
                       // long title still ellipsises inside it.
                       Expanded(child: VideoTitleBar(tabId: widget.tabId)),
-                      if (canComment) CommentsToggle(tabId: widget.tabId),
+                      if (canComment)
+                        CommentsToggle(
+                          tabId: widget.tabId,
+                          label: kick ? 'Chat' : 'Comments',
+                        ),
                     ],
                   ),
                 ),

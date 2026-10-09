@@ -6,6 +6,8 @@ import '../../../config/preferences.dart';
 import '../../../config/providers.dart';
 import '../../../domain/models/media_ref.dart';
 import '../../../domain/models/resolved_video.dart';
+import '../../../domain/models/tab_route.dart';
+import '../../shell/controllers/navigation_controller.dart';
 import 'playback_controller.dart';
 
 /// Resolves a video or channel and hands the result to the player.
@@ -19,14 +21,45 @@ final class VideoLoader extends AsyncNotifier<ResolvedVideo?> {
 
   final int tabId;
 
+  /// Set once the tab is closed.
+  ///
+  /// `ref.mounted` cannot tell: `TabsController.release` invalidates the
+  /// providers of a tab nothing watches any more, which runs their disposers
+  /// but leaves the ref looking mounted, so reads through it still work —
+  /// and rebuild whatever they touch.
+  bool _released = false;
+
+  /// Bumped by every [load]. Only the newest request may touch the player or
+  /// publish a result: a click on another video mid-resolve used to be
+  /// dropped, and a hung resolve locked the tab out of loading anything.
+  int _request = 0;
+
   @override
-  FutureOr<ResolvedVideo?> build() => null;
+  FutureOr<ResolvedVideo?> build() {
+    // Riverpod keeps the notifier across a rebuild, so this is reset rather
+    // than set once.
+    _released = false;
+    ref.onDispose(() => _released = true);
+    return null;
+  }
+
+  /// Abandons a resolve in flight, keeping whatever is already loaded.
+  void cancel() {
+    if (!state.isLoading) return;
+    _request++;
+    state = AsyncValue.data(state.value);
+  }
 
   Future<void> load(MediaRef media) async {
-    if (state.isLoading) return;
+    final request = ++_request;
     state = const AsyncValue.loading();
-    state = await AsyncValue.guard(() async {
+    final result = await AsyncValue.guard(() async {
       final video = await ref.read(videoRepositoryProvider).resolve(media);
+      // Resolving takes a second or two, long enough to close the tab.
+      // Reading its player now would rebuild the providers release() has
+      // just freed: a fresh libmdk player, playing to a tab that no longer
+      // exists, that nothing would ever dispose.
+      if (_released || request != _request) return video;
       final preferences = ref.read(preferencesProvider);
       final track = video.trackWithin(preferences.maxHeight);
       await ref
@@ -38,6 +71,16 @@ final class VideoLoader extends AsyncNotifier<ResolvedVideo?> {
           );
       return video;
     });
+    if (_released || request != _request) return;
+    state = result;
+    // Navigating here rather than from a listener in the tab's view: the
+    // view exists only while the tab is on screen, so a video resolved in a
+    // background tab used to play with the tab still showing Home.
+    if (result case AsyncData(value: final video)) {
+      ref
+          .read(navigationProvider(tabId).notifier)
+          .go(WatchRoute(media: video.ref, title: video.title));
+    }
   }
 }
 

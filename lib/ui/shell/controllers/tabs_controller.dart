@@ -5,8 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../config/providers.dart';
 import '../../../domain/models/app_tab.dart';
+import '../../chat/controllers/kick_chat_controller.dart';
+import '../../comments/controllers/comments_panel_controller.dart';
 import '../../player/controllers/controls_controller.dart';
 import '../../player/controllers/playback_controller.dart';
+import '../../player/controllers/stats_controller.dart';
 import '../../player/controllers/video_loader.dart';
 import 'navigation_controller.dart';
 
@@ -124,16 +127,23 @@ final class TabsController extends Notifier<TabsState> {
   void _pause(int id) => ref.read(fvpPlayerProvider(id)).pause();
 
   /// Frees a closed player tab's state. libmdk holds native resources, so these
-  /// providers have to be invalidated explicitly; playback first, so it drops
-  /// its listener before the player it listens to goes away.
+  /// providers have to be invalidated explicitly — listeners before what they
+  /// listen to: the chat session before the playback it follows, playback
+  /// before the player. A provider invalidated while something still listens
+  /// is queued for a rebuild rather than simply freed.
   ///
   /// Called by the shell *after* the frame that removed the tab's view.
   /// Invalidating while those widgets are still subscribed would not free
   /// anything — Riverpod would simply rebuild the providers, handing the
   /// closed tab a brand new libmdk player that nothing would ever dispose.
+  /// The same goes for anything that reads them afterwards, which is why
+  /// `VideoLoader` checks before touching the player.
   void release(int id) {
     ref.invalidate(navigationProvider(id));
     ref.invalidate(controlsPinnedProvider(id));
+    ref.invalidate(commentsPanelProvider(id));
+    ref.invalidate(statsVisibleProvider(id));
+    ref.invalidate(kickChatProvider(id));
     ref.invalidate(playbackProvider(id));
     ref.invalidate(videoLoaderProvider(id));
     ref.invalidate(fvpPlayerProvider(id));

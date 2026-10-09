@@ -188,6 +188,7 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
         _VolumeControl(
           volume: playback.volume,
           onChanged: controller.setVolume,
+          onToggleMute: controller.toggleMute,
         ),
         IconButton(
           onPressed: ref.read(fullscreenProvider.notifier).toggle,
@@ -339,10 +340,15 @@ class _LiveBadge extends StatelessWidget {
 }
 
 class _VolumeControl extends StatelessWidget {
-  const _VolumeControl({required this.volume, required this.onChanged});
+  const _VolumeControl({
+    required this.volume,
+    required this.onChanged,
+    required this.onToggleMute,
+  });
 
   final double volume;
   final ValueChanged<double> onChanged;
+  final VoidCallback onToggleMute;
 
   @override
   Widget build(BuildContext context) {
@@ -352,7 +358,7 @@ class _VolumeControl extends StatelessWidget {
         IconButton(
           tooltip: muted ? 'Unmute' : 'Mute',
           icon: Icon(muted ? Icons.volume_off : Icons.volume_up),
-          onPressed: () => onChanged(muted ? 1 : 0),
+          onPressed: onToggleMute,
         ),
         // The slider is continuous, so its precision is however many pixels it
         // spans: a longer track is a finer one.

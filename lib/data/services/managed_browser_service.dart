@@ -92,12 +92,18 @@ final class ManagedBrowserService {
     }
     await profileDirectory.create(recursive: true);
     await _writeProfilePrefs();
-    await Process.start(binary, [
+    final browser = await Process.start(binary, [
       '-no-remote',
       '-profile',
       profileDirectory.path,
       'https://www.youtube.com/',
     ]);
+    // Read and thrown away. Nothing here wants Gecko's console chatter, but
+    // a pipe nobody reads fills up — 64 KB on Linux — and the browser then
+    // blocks on its next write, which can freeze it mid-sign-in. Dart's own
+    // docs require both streams drained for the same reason.
+    unawaited(browser.stdout.drain<void>());
+    unawaited(browser.stderr.drain<void>());
   }
 
   /// Preferences applied to the managed profile on every launch.

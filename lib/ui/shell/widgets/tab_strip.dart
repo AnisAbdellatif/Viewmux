@@ -77,10 +77,8 @@ class TabStrip extends ConsumerWidget {
                           // The lifted tab keeps the strip's own background
                           // rather than the default card, which would look
                           // like a different object mid-drag.
-                          proxyDecorator: (child, _, _) => Material(
-                            color: Colors.transparent,
-                            child: child,
-                          ),
+                          proxyDecorator: (child, _, _) =>
+                              Material(color: Colors.transparent, child: child),
                           itemCount: tabs.tabs.length,
                           itemBuilder: (context, index) {
                             final tab = tabs.tabs[index];
@@ -178,14 +176,19 @@ class _PlayerTab extends ConsumerWidget {
     final loading = ref.watch(
       videoLoaderProvider(id).select((state) => state.isLoading),
     );
+    // Only a tab on a watch page has a player worth asking about — watching
+    // playbackProvider builds one, and a tab on Home or search results would
+    // otherwise get a libmdk player it never uses. Leaving a watch page
+    // pauses the video, so nothing audible is missed.
+    final watching = route is WatchRoute;
     // Narrowed with select so a background tab ticking its position 5× a
     // second does not rebuild the whole strip.
-    final playing = ref.watch(
-      playbackProvider(id).select((state) => state.isPlaying),
-    );
-    final muted = ref.watch(
-      playbackProvider(id).select((state) => state.volume == 0),
-    );
+    final playing =
+        watching &&
+        ref.watch(playbackProvider(id).select((state) => state.isPlaying));
+    final muted =
+        watching &&
+        ref.watch(playbackProvider(id).select((state) => state.volume == 0));
 
     return _TabChip(
       id: id,
@@ -204,9 +207,7 @@ class _PlayerTab extends ConsumerWidget {
           ? _ChipButton(
               icon: muted ? Icons.volume_off : Icons.volume_up,
               tooltip: muted ? 'Unmute tab' : 'Mute tab',
-              onPressed: () => ref
-                  .read(playbackProvider(id).notifier)
-                  .setVolume(muted ? 1 : 0),
+              onPressed: ref.read(playbackProvider(id).notifier).toggleMute,
             )
           : null,
     );

@@ -287,7 +287,11 @@ final class GoogleOAuthService {
       _ => ('xdg-open', ['$url']),
     };
     try {
-      await Process.start(executable, arguments);
+      final launcher = await Process.start(executable, arguments);
+      // Drained, not read: an unread pipe keeps the process's resources
+      // pending and can block it on a write once full.
+      unawaited(launcher.stdout.drain<void>());
+      unawaited(launcher.stderr.drain<void>());
     } on ProcessException {
       throw AuthException(
         'Could not open a browser. Visit this URL to sign in:\n$url',
