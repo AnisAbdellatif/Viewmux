@@ -393,6 +393,22 @@ final class FvpPlayer extends ChangeNotifier {
       player.setProperty('avformat.fflags', '+nobuffer');
       player.setProperty('avformat.fpsprobesize', '0');
       player.setProperty('avformat.analyzeduration', '100000');
+      if (video.site == MediaSite.kick) {
+        // FFmpeg's HLS demuxer starts a live playlist three segments from
+        // the end (`live_start_index` -3), which on Kick's 2–4 second
+        // segments is up to twelve seconds of delay before anything else.
+        // Plain: start at the newest finished segment. Low latency: the
+        // playlist also lists the segments still being encoded (see
+        // LowLatencyHlsProxy), and -2 starts at the first of those — the one
+        // in progress now — keeping one entry back from the very last so the
+        // first read is not the one that has barely begun. YouTube is left on
+        // the default: its live segments are long and its edge is not the
+        // problem being solved here.
+        player.setProperty(
+          'avformat.live_start_index',
+          video.isLowLatency ? '-2' : '-1',
+        );
+      }
     } else {
       // Fetch the next segment on a second connection while the current one
       // is still arriving.
@@ -525,6 +541,7 @@ final class FvpPlayer extends ChangeNotifier {
     return PlaybackStats(
       videoId: video.id,
       isLive: _isLive,
+      isLowLatency: video.isLowLatency,
       track: _track,
       audio: _audio,
       decoder: _decoder,

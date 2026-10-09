@@ -1,6 +1,7 @@
 import '../../domain/models/media_ref.dart';
 import '../../domain/models/resolved_video.dart';
 import '../services/kick_api_client.dart';
+import '../services/low_latency_hls_proxy.dart';
 import '../services/yt_dlp_service.dart';
 
 /// Source of truth for resolved videos, whichever site they come from.
@@ -14,9 +15,14 @@ import '../services/yt_dlp_service.dart';
 /// minutes, and a channel can go offline at any moment; asking again costs
 /// two small requests.
 final class VideoRepository {
-  VideoRepository({required YtDlpService ytDlp, required KickApiClient kick})
-    : _ytDlp = ytDlp,
-      _kick = kick;
+  /// [lowLatency] is null when the viewer has turned Kick's low latency off.
+  VideoRepository({
+    required YtDlpService ytDlp,
+    required KickApiClient kick,
+    LowLatencyHlsProxy? lowLatency,
+  }) : _ytDlp = ytDlp,
+       _kick = kick,
+       _lowLatency = lowLatency;
 
   /// Comfortably inside googlevideo's expiry window.
   static const _cacheLifetime = Duration(hours: 2);
@@ -29,10 +35,11 @@ final class VideoRepository {
 
   final YtDlpService _ytDlp;
   final KickApiClient _kick;
+  final LowLatencyHlsProxy? _lowLatency;
   final _cache = <MediaRef, ResolvedVideo>{};
 
   Future<ResolvedVideo> resolve(MediaRef media) async {
-    if (media.site == MediaSite.kick) return _kick.resolve(media.id);
+    if (media.site == MediaSite.kick) return _resolveKick(media.id);
 
     final cached = _cache[media];
     if (cached != null && !_isStale(cached)) return cached;
@@ -41,6 +48,18 @@ final class VideoRepository {
     _cache[media] = resolved;
     _prune();
     return resolved;
+  }
+
+  /// Every variant goes through the proxy, not only the one that opens, so a
+  /// quality switch stays low-latency too.
+  Future<ResolvedVideo> _resolveKick(String slug) async {
+    final video = await _kick.resolve(slug);
+    final proxy = _lowLatency;
+    if (proxy == null) return video;
+    return video.withVideoTracks([
+      for (final track in video.videoTracks)
+        track.withUrl(await proxy.wrap(track.url)),
+    ], isLowLatency: true);
   }
 
   bool _isStale(ResolvedVideo video) =>

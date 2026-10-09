@@ -15,6 +15,7 @@ final class Preferences {
     this.cookieFile,
     this.cacheWindow = defaultCacheWindow,
     this.startBuffer = defaultStartBuffer,
+    this.kickLowLatency = true,
   });
 
   /// Tallest stream to auto-select when a video opens, or null for the best
@@ -76,6 +77,12 @@ final class Preferences {
   /// Ignored for live streams, which are kept at the edge and would only be
   /// pushed further behind by waiting.
   final Duration startBuffer;
+
+  /// Play Kick broadcasts a few seconds behind the streamer instead of ten or
+  /// more, by reading the segments still being encoded. On by default, since
+  /// that is how Kick's own player behaves; the price is less in hand when
+  /// the connection hiccups.
+  final bool kickLowLatency;
 
   /// Enough to be a real head start without the wait being noticeable.
   /// libmdk's own default is one second.
@@ -160,6 +167,7 @@ final class Preferences {
     Object? cookieFile = _keep,
     Object? cacheWindow = _keep,
     Duration? startBuffer,
+    bool? kickLowLatency,
   }) => Preferences(
     maxHeight: identical(maxHeight, _keep) ? this.maxHeight : maxHeight as int?,
     defaultVolume: defaultVolume ?? this.defaultVolume,
@@ -176,6 +184,7 @@ final class Preferences {
         ? this.cacheWindow
         : cacheWindow as Duration?,
     startBuffer: startBuffer ?? this.startBuffer,
+    kickLowLatency: kickLowLatency ?? this.kickLowLatency,
   );
 
   String get audioLanguageLabel => switch (audioLanguage) {
@@ -199,7 +208,8 @@ final class Preferences {
           cookieSource == other.cookieSource &&
           cookieFile == other.cookieFile &&
           cacheWindow == other.cacheWindow &&
-          startBuffer == other.startBuffer;
+          startBuffer == other.startBuffer &&
+          kickLowLatency == other.kickLowLatency;
 
   @override
   int get hashCode => Object.hash(
@@ -210,5 +220,6 @@ final class Preferences {
     cookieFile,
     cacheWindow,
     startBuffer,
+    kickLowLatency,
   );
 }

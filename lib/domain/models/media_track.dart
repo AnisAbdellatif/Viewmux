@@ -37,6 +37,20 @@ final class VideoTrack {
   /// when a stream misbehaves.
   final bool isAdaptive;
 
+  /// The same stream fetched from somewhere else — the low-latency proxy's
+  /// loopback URL for a Kick variant.
+  VideoTrack withUrl(Uri url) => VideoTrack(
+    formatId: formatId,
+    url: url,
+    codec: codec,
+    height: height,
+    fps: fps,
+    bitrateKbps: bitrateKbps,
+    hasAudio: hasAudio,
+    isAdaptive: isAdaptive,
+    note: note,
+  );
+
   /// `2160p60`, the way a viewer thinks about quality.
   String get label {
     if (height == null) return formatId;

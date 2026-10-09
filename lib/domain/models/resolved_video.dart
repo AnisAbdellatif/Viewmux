@@ -20,6 +20,7 @@ final class ResolvedVideo {
     this.avatarUrl,
     this.duration,
     this.isLive = false,
+    this.isLowLatency = false,
   });
 
   /// The site's own name for it: a YouTube video id, a Kick channel slug.
@@ -46,6 +47,11 @@ final class ResolvedVideo {
   /// YouTube publishes it only as HLS.
   final bool isLive;
 
+  /// Served through `LowLatencyHlsProxy`, which exposes segments still being
+  /// encoded. The player starts at the newest of them rather than three
+  /// finished segments back.
+  final bool isLowLatency;
+
   /// Selectable video streams, best first.
   final List<VideoTrack> videoTracks;
 
@@ -58,6 +64,26 @@ final class ResolvedVideo {
   final DateTime resolvedAt;
 
   MediaRef get ref => MediaRef(site, id);
+
+  /// This video with [tracks] in place of its own — the same streams reached
+  /// another way, not different streams.
+  ResolvedVideo withVideoTracks(
+    List<VideoTrack> tracks, {
+    required bool isLowLatency,
+  }) => ResolvedVideo(
+    id: id,
+    title: title,
+    videoTracks: tracks,
+    resolvedAt: resolvedAt,
+    audioTracks: audioTracks,
+    site: site,
+    uploader: uploader,
+    channelId: channelId,
+    avatarUrl: avatarUrl,
+    duration: duration,
+    isLive: isLive,
+    isLowLatency: isLowLatency,
+  );
 
   /// The page this was resolved from, for showing in the URL field the way a
   /// browser's address bar shows the current page.

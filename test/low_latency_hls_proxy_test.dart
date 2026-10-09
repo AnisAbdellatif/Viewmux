@@ -1,0 +1,137 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:viewmux/data/services/low_latency_hls_proxy.dart';
+
+/// The shape of a Kick (AWS IVS) variant playlist, trimmed: two finished
+/// segments, then the two still being encoded as `#EXT-X-PREFETCH`.
+const _ivsPlaylist = '''
+#EXTM3U
+#EXT-X-VERSION:3
+#EXT-X-TARGETDURATION:6
+#EXT-X-MEDIA-SEQUENCE:644
+#EXT-X-PROGRAM-DATE-TIME:2026-10-09T09:41:57.922Z
+#EXTINF:4.166,live
+https://cdn.example/v1/segment/a.ts?dna=1
+#EXT-X-PROGRAM-DATE-TIME:2026-10-09T09:42:02.088Z
+#EXTINF:4.167,live
+https://cdn.example/v1/segment/b.ts?dna=2
+#EXT-X-PREFETCH:https://cdn.example/v1/segment/c.ts?dna=3
+#EXT-X-PREFETCH:https://cdn.example/v1/segment/d.ts?dna=4
+''';
+
+void main() {
+  final base = Uri.parse('https://playlist.example/v1/playlist/x.m3u8');
+
+  group('rewritePrefetch', () {
+    test('turns each prefetch into a segment after the finished ones', () {
+      final lines = const LineSplitter().convert(
+        LowLatencyHlsProxy.rewritePrefetch(_ivsPlaylist, base: base),
+      );
+      final segments = lines
+          .where((l) => l.startsWith('https://cdn.example/'))
+          .toList();
+      expect(segments, [
+        'https://cdn.example/v1/segment/a.ts?dna=1',
+        'https://cdn.example/v1/segment/b.ts?dna=2',
+        'https://cdn.example/v1/segment/c.ts?dna=3',
+        'https://cdn.example/v1/segment/d.ts?dna=4',
+      ]);
+      expect(lines.where((l) => l.startsWith('#EXT-X-PREFETCH')), isEmpty);
+    });
+
+    test('gives a prefetched segment the last finished duration', () {
+      final lines = const LineSplitter().convert(
+        LowLatencyHlsProxy.rewritePrefetch(_ivsPlaylist, base: base),
+      );
+      final c = lines.indexOf('https://cdn.example/v1/segment/c.ts?dna=3');
+      expect(lines[c - 1], '#EXTINF:4.167,live');
+    });
+
+    test('keeps the media sequence, so numbering survives reloads', () {
+      expect(
+        LowLatencyHlsProxy.rewritePrefetch(_ivsPlaylist, base: base),
+        contains('#EXT-X-MEDIA-SEQUENCE:644'),
+      );
+    });
+
+    test('makes relative segment URIs absolute against the upstream', () {
+      const relative = '''
+#EXTM3U
+#EXTINF:2.000,live
+seg/1.ts
+#EXT-X-PREFETCH:seg/2.ts
+''';
+      final out = LowLatencyHlsProxy.rewritePrefetch(relative, base: base);
+      expect(out, contains('https://playlist.example/v1/playlist/seg/1.ts'));
+      expect(out, contains('https://playlist.example/v1/playlist/seg/2.ts'));
+    });
+
+    test('a prefetch discontinuity becomes a discontinuity', () {
+      const broken = '''
+#EXTM3U
+#EXTINF:2.000,live
+https://cdn.example/1.ts
+#EXT-X-PREFETCH-DISCONTINUITY
+#EXT-X-PREFETCH:https://cdn.example/2.ts
+''';
+      final out = LowLatencyHlsProxy.rewritePrefetch(broken, base: base);
+      expect(out, contains('#EXT-X-DISCONTINUITY\n'));
+      expect(out, isNot(contains('PREFETCH')));
+    });
+  });
+
+  group('proxy', () {
+    late HttpServer upstream;
+    late LowLatencyHlsProxy proxy;
+
+    setUp(() async {
+      upstream = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      upstream.listen((request) {
+        request.response
+          ..write(_ivsPlaylist)
+          ..close();
+      });
+      proxy = LowLatencyHlsProxy();
+    });
+
+    tearDown(() async {
+      await proxy.close();
+      await upstream.close(force: true);
+    });
+
+    Future<(int, String)> get(Uri uri) async {
+      final client = HttpClient();
+      try {
+        final response = await (await client.getUrl(uri)).close();
+        return (
+          response.statusCode,
+          await response.transform(utf8.decoder).join(),
+        );
+      } finally {
+        client.close(force: true);
+      }
+    }
+
+    test('serves a registered playlist rewritten, from loopback', () async {
+      final local = await proxy.wrap(
+        Uri.parse('http://127.0.0.1:${upstream.port}/variant.m3u8'),
+      );
+      expect(local.host, '127.0.0.1');
+
+      final (status, body) = await get(local);
+      expect(status, HttpStatus.ok);
+      expect(body, contains('https://cdn.example/v1/segment/d.ts?dna=4'));
+      expect(body, isNot(contains('#EXT-X-PREFETCH')));
+    });
+
+    test('refuses anything it was not asked to serve', () async {
+      final local = await proxy.wrap(
+        Uri.parse('http://127.0.0.1:${upstream.port}/variant.m3u8'),
+      );
+      final (status, _) = await get(local.replace(path: '/not-a-token.m3u8'));
+      expect(status, HttpStatus.notFound);
+    });
+  });
+}

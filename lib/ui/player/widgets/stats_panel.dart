@@ -184,7 +184,9 @@ class _StatsPanelState extends ConsumerState<StatsPanel> {
   }
 
   static String _delivery(PlaybackStats stats) {
-    if (stats.isLive) return 'HLS · live';
+    if (stats.isLive) {
+      return stats.isLowLatency ? 'HLS · live · low latency' : 'HLS · live';
+    }
     return switch (stats.track?.isAdaptive) {
       true => 'HLS',
       false => 'progressive file',

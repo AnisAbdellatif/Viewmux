@@ -18,6 +18,7 @@ final class PlaybackStats {
   const PlaybackStats({
     required this.videoId,
     required this.isLive,
+    this.isLowLatency = false,
     this.track,
     this.audio,
     this.decoder,
@@ -41,6 +42,9 @@ final class PlaybackStats {
 
   final String videoId;
   final bool isLive;
+
+  /// Reading segments still being encoded; see `LowLatencyHlsProxy`.
+  final bool isLowLatency;
 
   /// The formats yt-dlp picked. Their `formatId` is the itag, which is what
   /// YouTube's own panel shows in brackets after each codec.

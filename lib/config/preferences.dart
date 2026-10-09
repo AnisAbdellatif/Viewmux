@@ -14,6 +14,7 @@ abstract final class PreferenceKeys {
   static const cookieFile = 'playback.cookieFile';
   static const cacheSeconds = 'playback.cacheSeconds';
   static const startBufferMs = 'playback.startBufferMs';
+  static const kickLowLatency = 'playback.kickLowLatency';
 
   static const all = {
     maxHeight,
@@ -23,6 +24,7 @@ abstract final class PreferenceKeys {
     cookieFile,
     cacheSeconds,
     startBufferMs,
+    kickLowLatency,
   };
 }
 
@@ -62,6 +64,7 @@ final class PreferencesController extends Notifier<Preferences> {
         final ms? => Duration(milliseconds: ms),
         _ => Preferences.defaultStartBuffer,
       },
+      kickLowLatency: store.getBool(PreferenceKeys.kickLowLatency) ?? true,
     );
   }
 
@@ -128,6 +131,15 @@ final class PreferencesController extends Notifier<Preferences> {
     ref
         .read(sharedPreferencesProvider)
         .setInt(PreferenceKeys.startBufferMs, value.inMilliseconds);
+  }
+
+  /// Applies to the next Kick channel opened, like the other preferences
+  /// that change what a stream *is* rather than how it is buffered.
+  void setKickLowLatency(bool value) {
+    state = state.copyWith(kickLowLatency: value);
+    ref
+        .read(sharedPreferencesProvider)
+        .setBool(PreferenceKeys.kickLowLatency, value);
   }
 
   /// Absent, not empty — so "unset" survives a restart rather than reading

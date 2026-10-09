@@ -16,6 +16,7 @@ import '../data/repositories/search_repository.dart';
 import '../data/repositories/video_repository.dart';
 import '../data/services/google_oauth_service.dart';
 import '../data/services/kick_api_client.dart';
+import '../data/services/low_latency_hls_proxy.dart';
 import '../data/services/managed_browser_service.dart';
 import '../data/services/secure_storage_service.dart';
 import '../data/services/window_service.dart';
@@ -121,10 +122,28 @@ final searchRepositoryProvider = Provider<SearchRepository>(
 
 final kickApiProvider = Provider<KickApiClient>((ref) => KickApiClient());
 
+/// One loopback server for the whole app, started on first use.
+final lowLatencyHlsProxyProvider = Provider<LowLatencyHlsProxy>((ref) {
+  final proxy = LowLatencyHlsProxy();
+  ref.onDispose(proxy.close);
+  return proxy;
+});
+
+/// Watches the low-latency choice so it applies to the next Kick channel
+/// opened. Toggling it rebuilds the repository, which also drops the YouTube
+/// cache — a re-resolve, not a failure, and the toggle is rarely touched.
 final videoRepositoryProvider = Provider<VideoRepository>(
   (ref) => VideoRepository(
     ytDlp: ref.watch(ytDlpServiceProvider),
     kick: ref.watch(kickApiProvider),
+    lowLatency:
+        ref.watch(
+          preferencesProvider.select(
+            (preferences) => preferences.kickLowLatency,
+          ),
+        )
+        ? ref.watch(lowLatencyHlsProxyProvider)
+        : null,
   ),
 );
 

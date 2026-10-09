@@ -15,6 +15,7 @@ void main() {
     cookieFile: '/tmp/cookies.txt',
     cacheWindow: Duration(minutes: 2),
     startBuffer: Duration(seconds: 3),
+    kickLowLatency: false,
   );
 
   test('an empty copy changes nothing', () {
@@ -37,6 +38,7 @@ void main() {
       full.copyWith(startBuffer: Duration.zero).startBuffer,
       Duration.zero,
     );
+    expect(full.copyWith(kickLowLatency: true).kickLowLatency, isTrue);
   });
 
   test('null is a value, not an omission', () {
@@ -59,6 +61,7 @@ void main() {
     expect(cleared.cacheWindow, const Duration(minutes: 2));
     expect(cleared.defaultVolume, 0.5);
     expect(cleared.startBuffer, const Duration(seconds: 3));
+    expect(cleared.kickLowLatency, isFalse);
   });
 
   test('equality and hashCode cover every field', () {
@@ -72,6 +75,7 @@ void main() {
       full.copyWith(cookieFile: null),
       full.copyWith(cacheWindow: null),
       full.copyWith(startBuffer: Duration.zero),
+      full.copyWith(kickLowLatency: true),
     ];
     for (final variant in variants) {
       expect(variant, isNot(full));

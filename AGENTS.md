@@ -617,11 +617,35 @@ drop (what `lowLatency: 1` leaves), and a 10-second live-lag jump instead of
 5, because a healthy Kick stream already sits four to six seconds behind
 what it has read. Both branch on `ResolvedVideo.site` in `FvpPlayer`.
 
+**Kick low latency is a playlist proxy, and only the playlist goes through
+it.** AWS IVS lists in-progress segments as `#EXT-X-PREFETCH`; FFmpeg's HLS
+demuxer ignores the tag. `LowLatencyHlsProxy` serves libmdk a loopback URL
+whose playlist has each prefetch rewritten into an `#EXTINF` entry (the last
+finished duration, URIs made absolute), and `FvpPlayer` sets
+`avformat.live_start_index` to `-2` so playback starts on the segment being
+encoded now (`-1`, the newest finished segment, when low latency is off).
+Measured against a live channel with FFmpeg: through the proxy, 8 s of video
+took 8.6 s to read — real-time pace, i.e. at the edge — against 5.5 s on the
+plain path, which was reading backlog. Things that must stay true:
+
+- `VideoRepository` wraps *every* variant at resolve time, so a quality
+  switch keeps the proxy. Registered playlists are never pruned for the same
+  reason: an idle variant is the one a later quality switch asks for.
+- The proxy serves registered tokens only and binds loopback only. Never let
+  it fetch a URL taken from the request — that would be an open proxy.
+- Segments are never proxied. If you ever need to, that is a different design
+  with very different costs; the playlist is a few kilobytes a reload.
+- Media sequence numbers are left alone. Prefetched segments take the numbers
+  after the last finished one, which is what they are numbered once finished,
+  so FFmpeg's reload bookkeeping lines up.
+
 **Adding a site** (Twitch, most likely): add a `MediaSite` value, teach
 `MediaLink` its links and `MediaRef.pageUrl` its pages, and add a branch in
 `VideoRepository.resolve`. yt-dlp already resolves Twitch, so it may need no
 new service. Twitch is served from AWS IVS like Kick, so start from Kick's live
-buffer policy, not YouTube's.
+buffer policy, not YouTube's, and route its playlists through
+`LowLatencyHlsProxy`, which already understands Twitch's
+`#EXT-X-PREFETCH-DISCONTINUITY` as well.
 
 **The app was called BetterYT until October 2026.** The rename changed every
 place data is keyed on the name: the application id (now

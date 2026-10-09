@@ -430,9 +430,21 @@ stream and reads the quality ladder (source 1080p60 down to 160p) from its
 playlist, so Kick plays even when yt-dlp is missing. Every Kick rendition
 carries its own audio, so there is no audio menu. An offline channel says so.
 
-Kick broadcasts are buffered differently from YouTube ones: Kick's two-second
-segments starve a player that holds less than a few seconds, so a Kick stream
-runs a few seconds further behind the live edge than a YouTube broadcast does.
+Kick broadcasts are buffered differently from YouTube ones: Kick's segments
+starve a player that holds less than a few seconds, so libmdk keeps a few in
+hand rather than dropping everything but the newest frame.
+
+**Low latency** (Settings → Low latency (Kick), on by default) plays a
+broadcast a few seconds behind the streamer, as Kick's own player does. Kick
+lists the segments it is still encoding at the end of each playlist as
+`#EXT-X-PREFETCH`, and FFmpeg ignores that tag — on its own it starts three
+finished segments back and never reads ahead of the last finished one, which
+is ten seconds or more behind. Viewmux runs a tiny playlist proxy on
+127.0.0.1 that rewrites those lines into ordinary segments, then starts on
+the one being encoded right now. Only the playlist passes through the proxy;
+video still comes straight from Kick's CDN. Stats for nerds shows
+`HLS · live · low latency` when it is in effect. Turn it off if a stream
+stutters on a weak connection: the plain path keeps more in hand.
 
 ### Playback speed
 

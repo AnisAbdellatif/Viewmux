@@ -125,6 +125,18 @@ class PlaybackPreferencesSection extends ConsumerWidget {
           ),
         ),
         SettingsField(
+          label: 'Low latency (Kick)',
+          hint: 'Plays Kick broadcasts a few seconds behind the streamer, as '
+              "Kick's own player does, by reading segments while they are "
+              'still being made. Off, a broadcast runs ten seconds or more '
+              'behind but has more in hand when the connection hiccups. '
+              'Applies to the next channel you open.',
+          child: Switch(
+            value: prefs.kickLowLatency,
+            onChanged: controller.setKickLowLatency,
+          ),
+        ),
+        SettingsField(
           label: 'Default volume',
           hint: 'Where a newly opened tab starts. Tabs already open keep '
               'whatever they are set to.',
