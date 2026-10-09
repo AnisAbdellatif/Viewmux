@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Installs BetterYT's desktop entry and icons for the current user.
+# Installs Viewmux's desktop entry and icons for the current user.
 #
 # Flutter's Linux build produces a relocatable bundle rather than something
 # installed into the system, so the desktop entry has to point at wherever
@@ -12,8 +12,8 @@
 # ~/.local/share, which every desktop environment reads.
 set -eu
 
-app_id='com.example.better_yt'
-binary='better_yt'
+app_id='io.github.anisabdellatif.Viewmux'
+binary='viewmux'
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 project=$(CDPATH= cd -- "$here/../.." && pwd)
@@ -59,4 +59,4 @@ if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database "$apps_dir" >/dev/null 2>&1 || true
 fi
 
-echo "Done. BetterYT should appear in your launcher."
+echo "Done. Viewmux should appear in your launcher."

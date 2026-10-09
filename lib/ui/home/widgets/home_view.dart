@@ -30,11 +30,11 @@ class HomeView extends ConsumerWidget {
                 color: theme.colorScheme.onSurfaceVariant,
               ),
               const SizedBox(height: 16),
-              Text('BetterYT', style: theme.textTheme.headlineSmall),
+              Text('Viewmux', style: theme.textTheme.headlineSmall),
               const SizedBox(height: 8),
               Text(
-                'Paste a YouTube link in the field above to watch it, or type '
-                'anything else to search.',
+                'Paste a YouTube video or Kick channel link in the field '
+                'above to watch it, or type anything else to search YouTube.',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
@@ -43,8 +43,8 @@ class HomeView extends ConsumerWidget {
               if (!canResolve) ...[
                 const SizedBox(height: 20),
                 Text(
-                  'yt-dlp was not found, so nothing will play until it is on '
-                  'your PATH or beside the app.',
+                  'yt-dlp was not found, so YouTube will not play until it is '
+                  'on your PATH or beside the app. Kick channels still do.',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.error,

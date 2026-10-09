@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../domain/models/feed_video.dart';
 import '../../../domain/models/resolved_video.dart';
 import '../../../domain/models/tab_route.dart';
-import '../../../domain/youtube_link.dart';
+import '../../../domain/media_link.dart';
 import '../../home/widgets/home_view.dart';
 import '../../player/controllers/fullscreen_controller.dart';
 import '../../player/controllers/video_loader.dart';
@@ -31,7 +31,7 @@ class TabView extends ConsumerWidget {
       if (next case AsyncData(value: final ResolvedVideo video)) {
         ref
             .read(navigationProvider(tabId).notifier)
-            .go(WatchRoute(videoId: video.id, title: video.title));
+            .go(WatchRoute(media: video.ref, title: video.title));
       }
     });
 
@@ -96,8 +96,9 @@ class TabView extends ConsumerWidget {
               const _Banner(
                 icon: Icons.extension_off_outlined,
                 message:
-                    'yt-dlp was not found. Install it and put it on your '
-                    'PATH, then restart BetterYT.',
+                    'yt-dlp was not found, so YouTube will not play. Install '
+                    'it and put it on your PATH, then restart Viewmux. Kick '
+                    'channels play without it.',
               )
             else if (loader.hasError)
               _Banner(icon: Icons.error_outline, message: '${loader.error}'),
@@ -120,8 +121,8 @@ class TabView extends ConsumerWidget {
   /// A link opens; anything else is searched for. Deciding here rather than
   /// making the viewer choose is the whole point of one field.
   void _submit(WidgetRef ref, String input) {
-    if (YoutubeLink.isVideoLink(input)) {
-      ref.read(videoLoaderProvider(tabId).notifier).load(input);
+    if (MediaLink.parse(input) case final media?) {
+      ref.read(videoLoaderProvider(tabId).notifier).load(media);
       return;
     }
     final query = input.trim();
@@ -134,8 +135,8 @@ class TabView extends ConsumerWidget {
   void _open(WidgetRef ref, FeedVideo video) {
     ref
         .read(navigationProvider(tabId).notifier)
-        .go(WatchRoute(videoId: video.id, title: video.title));
-    ref.read(videoLoaderProvider(tabId).notifier).load(video.watchUrl);
+        .go(WatchRoute(media: video.ref, title: video.title));
+    ref.read(videoLoaderProvider(tabId).notifier).load(video.ref);
   }
 }
 

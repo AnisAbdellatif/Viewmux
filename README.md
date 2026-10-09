@@ -1,7 +1,11 @@
-# BetterYT
+# Viewmux
 
-Paste a YouTube link, watch it. A desktop player built on **fvp** (libmdk),
-targeting Windows and Linux.
+Paste a YouTube or Kick link, watch it. A desktop player built on **fvp**
+(libmdk), targeting Windows and Linux.
+
+Formerly **BetterYT**. A Viewmux build carries over what an older one left
+behind on first launch — settings on Windows and the managed browser with its
+signed-in profile — but not a Google sign-in, which needs doing again.
 
 ## Why the low-level fvp API
 
@@ -101,23 +105,51 @@ four things, and the first two will stop the build outright:
   `clang cmake ninja-build pkg-config` that any Flutter Linux build wants.
 - **Network access on the first build.** fvp does not vendor libmdk: its
   `cmake/deps.cmake` calls `file(DOWNLOAD ...)` at configure time to fetch the
-  mdk SDK. An offline or proxied machine fails here. Point `FVP_DEPS_URL` at a
-  mirror if you need to.
+  mdk SDK. An offline or proxied machine fails here. Which SDK is fixed in
+  `linux/CMakeLists.txt` (`FVP_DEPS_URL` + `FVP_DEPS_SHA256`, a GitHub
+  release) rather than left to fvp's default of that day's nightly; edit those
+  two lines to use a mirror.
 - **A hardware-decode stack** for the decoders `FvpPlayer` asks for on Linux —
   VAAPI, CUDA or VDPAU. Without one it falls back to `FFmpeg`, which means
   software decoding; stats for nerds will say so.
 
-On Debian/Ubuntu:
+#### Everything in one command (Debian/Ubuntu)
 
+Install the [Flutter SDK](https://docs.flutter.dev/install) first, then:
+
+```bash
+sudo apt update && sudo apt install -y curl git unzip xz-utils zip libglu1-mesa clang cmake ninja-build pkg-config libgtk-3-dev libstdc++-12-dev libsecret-1-dev gnome-keyring libpulse0 liblz4-1 libgbm1 libgl1
 ```
-sudo apt install clang cmake ninja-build pkg-config libgtk-3-dev                  libsecret-1-dev yt-dlp
-```
+
+What each group is for:
+
+| Packages | Why |
+| --- | --- |
+| `curl git unzip xz-utils zip libglu1-mesa` | What the Flutter SDK itself needs on Linux. |
+| `clang cmake ninja-build pkg-config libgtk-3-dev libstdc++-12-dev` | Flutter's Linux desktop toolchain, exactly as [Flutter's Linux setup](https://docs.flutter.dev/platform-integration/linux/setup) lists it. |
+| `libsecret-1-dev` | Build-time: `flutter_secure_storage` links against libsecret. Without it CMake stops with `libsecret-1>=0.18.4` not found. |
+| `gnome-keyring` | Run-time: the secret service libsecret talks to. KWallet works too on KDE. |
+| `libpulse0 liblz4-1 libgbm1 libgl1` | Run-time libraries libmdk links against. Any desktop install already has them; they are listed so a minimal one does too. libmdk's own FFmpeg and `libc++` ship inside the bundle. |
+
+Deliberately **not** in that list:
+
+- **`yt-dlp`.** The distro package is months stale and silently loses every
+  HLS format, 4K included (see Requirements above). Use the copy checked in
+  at `tool/yt-dlp`.
+- **GPU video drivers**, which depend on your hardware. They are what turns
+  the decoder line in stats for nerds from `FFmpeg` into `VAAPI` or `CUDA`:
+  - Intel: `sudo apt install -y intel-media-va-driver`
+  - AMD: nothing extra on Ubuntu 26.04, where Mesa ships VA-API. On older
+    releases, `sudo apt install -y mesa-va-drivers`.
+  - NVIDIA: the proprietary driver (`ubuntu-drivers install`) provides CUDA.
+
+  `vainfo` (`sudo apt install -y vainfo`) shows whether VA-API works.
 
 Two Linux differences at runtime. The app icon is **not** compiled in the way
 it is on Windows — run `sh linux/packaging/install.sh` once after building, or
 you get the stock GTK icon. And **Settings → Browser cookies** cannot set up a
 LibreWolf for you: the portable build LibreWolf publishes is Windows-only, so
-install LibreWolf or Firefox from your package manager and BetterYT will find
+install LibreWolf or Firefox from your package manager and Viewmux will find
 it.
 
 ### Signing in (optional)
@@ -194,7 +226,7 @@ playing, and both persist across restarts.
 Secrets do not belong in those preferences — they are plain text on disk — so
 `SecureStorageService` wraps the OS keychain (Credential Manager on Windows,
 libsecret on Linux) for credentials later. It is wired up but unused so far.
-On Linux it needs `libsecret-1-dev` and `libjsoncpp-dev` to build.
+On Linux it needs `libsecret-1-dev` to build; see Building on Linux.
 
 ### Search
 
@@ -273,7 +305,7 @@ stutters, take the lower-bitrate row before dropping a resolution.
 Settings can point yt-dlp at a browser's YouTube cookies, which is what unlocks
 member-only formats such as 1080p Premium. Off by default: it reads that
 browser's cookie store and sends your session with every stream request.
-The recommended option is **BetterYT's browser**: Settings downloads
+The recommended option is **Viewmux's browser**: Settings downloads
 LibreWolf's portable build (~160 MB) into your app data, unpacks it without
 installing anything system-wide, and opens YouTube in a profile that belongs to
 this app. Sign in there once and yt-dlp reads cookies from that profile only —
@@ -385,6 +417,22 @@ What is *not* here yet: seeking inside the DVR window. YouTube keeps roughly
 the last hour of a broadcast and its own player lets you scrub back through it.
 Arrow keys and the scrubber are inert on a live stream rather than half-working
 against a window that shifts under them.
+
+### Kick
+
+Paste a channel link — `https://kick.com/<channel>` — and its live stream
+plays in the tab like any other broadcast. A bare channel name is searched on
+YouTube instead, since a name on its own could be either. Only live channels
+for now; Kick VOD and clip links are not recognised.
+
+Kick does not go through yt-dlp: Viewmux asks Kick's channel API for the
+stream and reads the quality ladder (source 1080p60 down to 160p) from its
+playlist, so Kick plays even when yt-dlp is missing. Every Kick rendition
+carries its own audio, so there is no audio menu. An offline channel says so.
+
+Kick broadcasts are buffered differently from YouTube ones: Kick's two-second
+segments starve a player that holds less than a few seconds, so a Kick stream
+runs a few seconds further behind the live edge than a YouTube broadcast does.
 
 ### Playback speed
 

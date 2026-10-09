@@ -118,8 +118,8 @@ final class Preferences {
     final d => '${d.inMinutes} minutes',
   };
 
-  /// The browser BetterYT downloads and manages itself.
-  static const managedBrowser = 'betteryt-browser';
+  /// The browser Viewmux downloads and manages itself.
+  static const managedBrowser = 'viewmux-browser';
 
   /// A cookies.txt the viewer exported themselves.
   static const cookieFileSource = 'cookie-file';

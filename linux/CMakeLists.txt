@@ -4,10 +4,10 @@ project(runner LANGUAGES CXX)
 
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
-set(BINARY_NAME "better_yt")
+set(BINARY_NAME "viewmux")
 # The unique GTK application identifier for this application. See:
 # https://wiki.gnome.org/HowDoI/ChooseApplicationID
-set(APPLICATION_ID "com.example.better_yt")
+set(APPLICATION_ID "io.github.anisabdellatif.Viewmux")
 
 # Explicitly opt in to modern CMake behaviors to avoid warnings with recent
 # versions of CMake.
@@ -46,6 +46,34 @@ function(APPLY_STANDARD_SETTINGS TARGET)
   target_compile_definitions(${TARGET} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:NDEBUG>")
 endfunction()
 
+# By default, "installing" just makes a relocatable bundle in the build
+# directory.
+#
+# Moved up from the Installation section, ahead of everything that can fail
+# to configure. CMake caches its default /usr/local prefix as soon as a
+# configure starts, and "initialized to default" is only true on that first
+# run. A first configure that died before reaching this block — a missing
+# libsecret-1-dev, say — left /usr/local cached, and every later build then
+# tried to install the app there and failed with "Permission denied".
+set(BUILD_BUNDLE_DIR "${PROJECT_BINARY_DIR}/bundle")
+if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
+  set(CMAKE_INSTALL_PREFIX "${BUILD_BUNDLE_DIR}" CACHE PATH "..." FORCE)
+endif()
+
+# Pin the libmdk SDK fvp downloads at configure time to a release, by URL and
+# checksum. Left alone, fvp fetches whatever the *nightly* build is that day,
+# and the 2026-10-08 nightly shipped an FFmpeg with no TLS: every https URL —
+# all of YouTube and Kick — failed with "https or dtls protocol not found" and
+# the app could only say "that stream could not be opened". A pin also makes
+# two builds of the same commit the same program.
+#
+# To move to a newer SDK: take the release's mdk-sdk-linux-x64.tar.xz from
+# https://github.com/wang-bin/mdk-sdk/releases, confirm its FFmpeg still has
+# TLS (`strings mdk-sdk/lib/amd64/libffmpeg.so.* | grep wolfSSL_CTX` must
+# print something), then update both lines.
+set(FVP_DEPS_URL "https://github.com/wang-bin/mdk-sdk/releases/download/v0.39.0")
+set(FVP_DEPS_SHA256 "0394c7443060f29bb420aa0ec8b278ec5ef61d3e84d1d3877c41c967c614980a")
+
 # Flutter library and tool build rules.
 set(FLUTTER_MANAGED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/flutter")
 add_subdirectory(${FLUTTER_MANAGED_DIR})
@@ -76,12 +104,8 @@ include(flutter/generated_plugins.cmake)
 
 
 # === Installation ===
-# By default, "installing" just makes a relocatable bundle in the build
-# directory.
-set(BUILD_BUNDLE_DIR "${PROJECT_BINARY_DIR}/bundle")
-if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
-  set(CMAKE_INSTALL_PREFIX "${BUILD_BUNDLE_DIR}" CACHE PATH "..." FORCE)
-endif()
+# The bundle directory and install prefix are set near the top of this file;
+# see the note there.
 
 # Start with a clean build bundle directory every time.
 install(CODE "

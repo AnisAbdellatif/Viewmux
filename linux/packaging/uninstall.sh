@@ -2,7 +2,7 @@
 # Removes what install.sh added. Leaves the build bundle alone.
 set -eu
 
-app_id='com.example.better_yt'
+app_id='io.github.anisabdellatif.Viewmux'
 data_home=${XDG_DATA_HOME:-$HOME/.local/share}
 icon_root="$data_home/icons/hicolor"
 apps_dir="$data_home/applications"
@@ -17,4 +17,4 @@ if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database "$apps_dir" >/dev/null 2>&1 || true
 fi
 
-echo "Removed BetterYT's desktop entry and icons."
+echo "Removed Viewmux's desktop entry and icons."

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-/// A browser that belongs to BetterYT, used only as a place to sign in to
+/// A browser that belongs to Viewmux, used only as a place to sign in to
 /// YouTube so yt-dlp has cookies to read.
 ///
 /// **LibreWolf**, not Chrome or Brave: Chromium browsers encrypt their cookie
@@ -34,7 +34,7 @@ final class ManagedBrowserService {
         Platform.environment['LOCALAPPDATA'] ??
         Platform.environment['XDG_DATA_HOME'] ??
         '${Platform.environment['HOME']}/.local/share';
-    return Directory('$base/BetterYT');
+    return Directory('$base/Viewmux');
   }
 
   Directory get profileDirectory => Directory('${home.path}/browser-profile');
@@ -117,7 +117,7 @@ final class ManagedBrowserService {
   Future<void> _writeProfilePrefs() async {
     final file = File('${profileDirectory.path}/user.js');
     await file.writeAsString('''
-// Written by BetterYT on every launch. Edits here will be overwritten.
+// Written by Viewmux on every launch. Edits here will be overwritten.
 user_pref("security.enterprise_roots.enabled", true);
 ''');
   }

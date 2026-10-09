@@ -1,14 +1,22 @@
+import '../../domain/models/media_ref.dart';
 import '../../domain/models/resolved_video.dart';
+import '../services/kick_api_client.dart';
 import '../services/yt_dlp_service.dart';
 
-/// Source of truth for resolved videos.
+/// Source of truth for resolved videos, whichever site they come from.
 ///
-/// Caches within a session so re-opening the same link is instant, but only
-/// while the signed URLs are still good — googlevideo links expire after a few
-/// hours and a stale one fails deep inside the player, where the error is much
-/// harder to explain.
+/// YouTube videos are cached within a session so re-opening the same link is
+/// instant, but only while the signed URLs are still good — googlevideo links
+/// expire after a few hours and a stale one fails deep inside the player,
+/// where the error is much harder to explain.
+///
+/// Kick channels are never cached. The master playlist's token lasts ten
+/// minutes, and a channel can go offline at any moment; asking again costs
+/// two small requests.
 final class VideoRepository {
-  VideoRepository({required YtDlpService ytDlp}) : _ytDlp = ytDlp;
+  VideoRepository({required YtDlpService ytDlp, required KickApiClient kick})
+    : _ytDlp = ytDlp,
+      _kick = kick;
 
   /// Comfortably inside googlevideo's expiry window.
   static const _cacheLifetime = Duration(hours: 2);
@@ -20,15 +28,17 @@ final class VideoRepository {
   static const _maxEntries = 32;
 
   final YtDlpService _ytDlp;
-  final _cache = <String, ResolvedVideo>{};
+  final KickApiClient _kick;
+  final _cache = <MediaRef, ResolvedVideo>{};
 
-  Future<ResolvedVideo> resolve(String input) async {
-    final key = input.trim();
-    final cached = _cache[key];
+  Future<ResolvedVideo> resolve(MediaRef media) async {
+    if (media.site == MediaSite.kick) return _kick.resolve(media.id);
+
+    final cached = _cache[media];
     if (cached != null && !_isStale(cached)) return cached;
 
-    final resolved = await _ytDlp.resolve(key);
-    _cache[key] = resolved;
+    final resolved = await _ytDlp.resolve(media.pageUrl);
+    _cache[media] = resolved;
     _prune();
     return resolved;
   }

@@ -1,4 +1,4 @@
-import 'package:better_yt/domain/models/preferences.dart';
+import 'package:viewmux/domain/models/preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// `Preferences.copyWith` has to tell "not passed" from "set to null", which

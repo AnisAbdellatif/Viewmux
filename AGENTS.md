@@ -29,9 +29,10 @@ These are not negotiable and override anything else in this file.
 
 ## What this is
 
-A desktop YouTube player: paste a link into the field at the top, it plays
-below. Built on **fvp** (libmdk). Windows and Linux only — other platforms are
-deliberately out of scope for now.
+A desktop player for YouTube and Kick: paste a link into the field at the top,
+it plays below. Built on **fvp** (libmdk). Windows and Linux only — other
+platforms are deliberately out of scope for now. Twitch is the likely next
+site; see "Adding a site" below.
 
 ## Architecture
 
@@ -42,7 +43,9 @@ the state layer. Keep the layering intact.
 lib/
   playback/fvp_player.dart      libmdk wrapped as a ChangeNotifier
   domain/models/                ResolvedVideo, VideoTrack, AudioTrack
-  data/services/                yt_dlp_service.dart, window_service.dart
+  domain/media_link.dart        which site a pasted link belongs to
+  data/services/                yt_dlp_service.dart, kick_api_client.dart,
+                                window_service.dart
   data/repositories/            video_repository.dart (session cache)
   ui/player/controllers/        Riverpod notifiers — the view-model layer
   ui/player/widgets/            views; minimal logic, no business rules
@@ -504,7 +507,7 @@ is now only the fallback test for audio; do not collapse them.
 `ManagedBrowserService` downloads **LibreWolf's portable zip** on demand into
 the user's app data (never vendored — a browser is far too large for the repo,
 and redistributing one raises questions downloading does not), unpacks it with
-`Expand-Archive`, and runs it against a profile that belongs to BetterYT.
+`Expand-Archive`, and runs it against a profile that belongs to Viewmux.
 
 Gecko, not Chromium: Chromium browsers encrypt their cookie store so nothing
 else can read it, and lock it while running. LibreWolf rather than Firefox
@@ -574,6 +577,62 @@ the strip.
 **Closing a tab still pauses it immediately.** `release` runs a frame later, so
 without the pause its audio would outlive the close.
 
+## Sites
+
+**Everything playable is a `MediaRef`: a `MediaSite` and the site's own id.**
+A YouTube video id, a Kick channel slug. `WatchRoute`, the loader and
+`VideoRepository` all take one, and `ResolvedVideo.site` carries it into the
+player. Never route on the shape of an id — an eleven-character Kick slug is a
+valid YouTube id.
+
+**`MediaLink.parse` is the one place a link is recognised.** YouTube first,
+so a bare eleven-character id keeps meaning YouTube. A bare word never means
+Kick: a slug is indistinguishable from a search term, so Kick needs the full
+`kick.com/<channel>` link. Kick VOD and clip links are deliberately *not*
+recognised rather than quietly opening the live channel.
+
+**Kick resolves through its own API, not yt-dlp.** `KickApiClient` reads
+`/api/v2/channels/<slug>` for `playback_url`, then fetches that HLS master and
+turns its variants into muxed `VideoTrack`s (`hasAudio: true`, nothing to
+attach). Kick plays with yt-dlp missing, and the banner says so.
+
+**Don't spoof a browser User-Agent for Kick.** Its Cloudflare rules compare
+the claimed browser with the TLS fingerprint: a Dart client claiming to be
+Chrome gets a 403, while an honest `Viewmux/1.0` is let through.
+
+**Give the player a variant playlist, never the master.** FFmpeg's HLS demuxer
+downloads the segments of *every* variant in a master playlist it is handed.
+
+**Kick resolutions are never cached.** The master playlist's token expires ten
+minutes after it is issued, and a channel can go offline at any time.
+`VideoRepository` caches YouTube only.
+
+**A Kick broadcast must not get YouTube's live buffer policy.** YouTube live
+runs `setBufferRange(min: 0, max: 0, drop: true)`, which libmdk documents as
+"keep at most one key frame". Kick's 2-second segments arrive whole, and the
+kick_player prototype measured that dropping — even fvp's gentler
+`lowLatency: 2`, a 1-second cap with drop — starves between segments: the
+picture stutters and the audio cuts. Kick gets `min: 0, max: 4000` with no
+drop (what `lowLatency: 1` leaves), and a 10-second live-lag jump instead of
+5, because a healthy Kick stream already sits four to six seconds behind
+what it has read. Both branch on `ResolvedVideo.site` in `FvpPlayer`.
+
+**Adding a site** (Twitch, most likely): add a `MediaSite` value, teach
+`MediaLink` its links and `MediaRef.pageUrl` its pages, and add a branch in
+`VideoRepository.resolve`. yt-dlp already resolves Twitch, so it may need no
+new service. Twitch is served from AWS IVS like Kick, so start from Kick's live
+buffer policy, not YouTube's.
+
+**The app was called BetterYT until October 2026.** The rename changed every
+place data is keyed on the name: the application id (now
+`io.github.anisabdellatif.Viewmux`), Windows' `CompanyName`/`ProductName`
+(which name the preferences folder), the managed browser's folder, and the
+`viewmux-browser` sentinel stored in preferences. `LegacyDataMigration` moves
+the old preferences file and browser folder across once, before the
+preference cache is created, and never overwrites. Don't rename any of these
+again without the same kind of migration: the symptom is a viewer whose
+settings and 160 MB browser download silently vanish.
+
 ## Icons
 
 The two platforms work nothing alike, and the Linux half is easy to get wrong.
@@ -608,9 +667,28 @@ down; run it after touching the class.
   up well before Windows' own long-path limit and misreports it as
   `No CMAKE_CXX_COMPILER could be found`, which sends you hunting for a Visual
   Studio problem that does not exist.
-- **Linux has never been compiled.** The scaffolding was generated on Windows.
-  Treat a first Linux build as unproven. `flutter_secure_storage` adds a real
-  requirement there: it needs `libsecret-1-dev` and `libjsoncpp-dev` to build,
+- **The Linux libmdk SDK is pinned, and must stay pinned.** fvp downloads
+  the SDK at configure time and, unpinned, takes *that day's nightly*. The
+  2026-10-08 nightly shipped an FFmpeg built without TLS (no wolfSSL), so every
+  https URL failed — "https or dtls protocol not found" in libmdk's log,
+  "That stream could not be opened" in the app, for YouTube and Kick alike.
+  `linux/CMakeLists.txt` sets `FVP_DEPS_URL`/`FVP_DEPS_SHA256` to a GitHub
+  release. When bumping it, check `strings libffmpeg.so.* | grep
+  wolfSSL_CTX` on the new SDK first. Windows is not pinned.
+- **libmdk's log only reaches the console through `mdk.setLogHandler`.**
+  fvp's native plugin captures it and drops it in Dart without a handler, so
+  `MDK_LOG=debug` printed nothing until `_configureGlobals` installed one.
+  When a stream will not open, run with `--dart-define=MDK_LOG=debug` and read
+  the `mdk` lines — the reason is never anywhere else.
+- **Linux was first compiled on 2026-10-09** (Ubuntu 26.04). The scaffolding
+  was generated on Windows; the two items above are what that first build
+  turned up. One Linux trap is already known from
+  the kick_player prototype: under Impeller (Linux's default since Flutter
+  3.47) fvp before 0.39.0 left `GL_SCISSOR_TEST` on while rendering the video,
+  so a video larger than the window drew only its top-left corner. 0.39.0
+  fixed it upstream ("linux: disable scissor test"), which is why `fvp` is
+  pinned at `^0.39.0`. Do not go back below it. `flutter_secure_storage` adds a real
+  requirement there: it needs `libsecret-1-dev` to build (no longer jsoncpp: 3.x vendors nlohmann `json.hpp`),
   and a Secret Service provider (gnome-keyring, KWallet) running to work.
 - `prefer_initializing_formals` is disabled in `analysis_options.yaml`: Dart
   forbids named parameters starting with an underscore, so a privately-named

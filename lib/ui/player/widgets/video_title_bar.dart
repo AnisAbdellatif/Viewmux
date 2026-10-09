@@ -33,7 +33,11 @@ class VideoTitleBar extends ConsumerWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _Avatar(channelId: video.channelId, channelName: channel),
+          _Avatar(
+            channelId: video.channelId,
+            avatarUrl: video.avatarUrl,
+            channelName: channel,
+          ),
           const SizedBox(width: 9),
           Flexible(
             child: Text(
@@ -59,18 +63,25 @@ class VideoTitleBar extends ConsumerWidget {
 
 /// The channel's picture, or its initial until — or unless — one arrives.
 ///
-/// Signed-out playback never gets one, since `channels.list` needs the API,
-/// so the fallback is the normal case rather than an error state.
+/// Kick hands its picture over with the stream. YouTube's needs
+/// `channels.list`, which signed-out playback never gets, so on YouTube the
+/// fallback is the normal case rather than an error state.
 class _Avatar extends ConsumerWidget {
-  const _Avatar({required this.channelId, required this.channelName});
+  const _Avatar({
+    required this.channelId,
+    required this.avatarUrl,
+    required this.channelName,
+  });
 
   final String? channelId;
+  final String? avatarUrl;
   final String? channelName;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final url = switch (channelId) {
-      final id? when id.isNotEmpty =>
+    final url = switch ((avatarUrl, channelId)) {
+      (final known?, _) => known,
+      (_, final id?) when id.isNotEmpty =>
         ref.watch(channelAvatarProvider(id)).value,
       _ => null,
     };

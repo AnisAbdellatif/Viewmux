@@ -1,16 +1,16 @@
 [Desktop Entry]
 Type=Application
-Name=BetterYT
+Name=Viewmux
 GenericName=Video Player
-Comment=Desktop YouTube client
+Comment=Desktop player for YouTube and Kick
 # Rewritten to an absolute path by install.sh; a bare name only works if the
 # binary is on PATH, which a relocatable Flutter bundle is not.
-Exec=better_yt %U
-Icon=com.example.better_yt
+Exec=viewmux %U
+Icon=io.github.anisabdellatif.Viewmux
 Terminal=false
 Categories=AudioVideo;Video;Player;Network;
-Keywords=YouTube;video;stream;player;
+Keywords=YouTube;Kick;video;stream;live;player;
 # X11 window managers match a window to its launcher by WM_CLASS, which GTK
 # takes from the binary name rather than from the application id. Without
 # this the dock shows a second, iconless entry while the app is running.
-StartupWMClass=better_yt
+StartupWMClass=viewmux

@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "dev.betteryt" "\0"
-            VALUE "FileDescription", "BetterYT" "\0"
+            VALUE "CompanyName", "io.github.anisabdellatif" "\0"
+            VALUE "FileDescription", "Viewmux" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "better_yt" "\0"
+            VALUE "InternalName", "viewmux" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 Anis Abdellatif. MIT licensed." "\0"
-            VALUE "OriginalFilename", "better_yt.exe" "\0"
-            VALUE "ProductName", "BetterYT" "\0"
+            VALUE "OriginalFilename", "viewmux.exe" "\0"
+            VALUE "ProductName", "Viewmux" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

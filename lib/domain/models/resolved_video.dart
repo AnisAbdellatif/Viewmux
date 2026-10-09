@@ -1,9 +1,12 @@
+import 'media_ref.dart';
 import 'media_track.dart';
 
-/// A YouTube video resolved to stream URLs that a player can open directly.
+/// A video or broadcast resolved to stream URLs that a player can open
+/// directly.
 ///
-/// Every selectable quality and audio track is resolved in one yt-dlp call, so
-/// switching either during playback is instant and does not re-shell out.
+/// Every selectable quality and audio track is resolved up front — one yt-dlp
+/// call for YouTube, the channel API and its playlist for Kick — so switching
+/// either during playback is a local choice rather than another request.
 final class ResolvedVideo {
   const ResolvedVideo({
     required this.id,
@@ -11,14 +14,19 @@ final class ResolvedVideo {
     required this.videoTracks,
     required this.resolvedAt,
     this.audioTracks = const [],
+    this.site = MediaSite.youtube,
     this.uploader,
     this.channelId,
+    this.avatarUrl,
     this.duration,
     this.isLive = false,
   });
 
+  /// The site's own name for it: a YouTube video id, a Kick channel slug.
   final String id;
   final String title;
+
+  final MediaSite site;
 
   /// The channel's display name, as yt-dlp reports it.
   final String? uploader;
@@ -26,6 +34,10 @@ final class ResolvedVideo {
   /// The channel's id, which yt-dlp gives but its picture is not — that needs
   /// `channels.list`. See `ChannelRepository`.
   final String? channelId;
+
+  /// The channel's picture, when the site hands it over with the stream.
+  /// Kick does; YouTube does not, which is what [channelId] is for.
+  final String? avatarUrl;
 
   /// Absent for a live stream, which has no length to report yet.
   final Duration? duration;
@@ -45,9 +57,11 @@ final class ResolvedVideo {
   /// re-resolves rather than replaying a stale link.
   final DateTime resolvedAt;
 
+  MediaRef get ref => MediaRef(site, id);
+
   /// The page this was resolved from, for showing in the URL field the way a
   /// browser's address bar shows the current page.
-  String get watchUrl => 'https://www.youtube.com/watch?v=$id';
+  String get watchUrl => ref.pageUrl;
 
   /// Highest resolution available, which is what playback starts on.
   VideoTrack get defaultTrack => videoTracks.first;

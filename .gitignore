@@ -51,7 +51,7 @@ app.*.map.json
 oauth_client.json
 
 # Scratch copies of the Linux build made under WSL, if one is ever placed here.
-/betteryt-build/
+/viewmux-build/
 
 # yt-dlp binaries under tool/ ARE committed on purpose — both platforms need a
 # pinned version and a distro package is not a substitute. See the README.

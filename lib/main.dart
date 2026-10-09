@@ -4,7 +4,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'config/preferences.dart';
 import 'config/providers.dart';
+import 'data/services/legacy_data_migration.dart';
+import 'data/services/managed_browser_service.dart';
 import 'data/services/window_service.dart';
+import 'domain/models/preferences.dart';
 import 'ui/shell/widgets/app_shell.dart';
 
 Future<void> main() async {
@@ -14,6 +17,13 @@ Future<void> main() async {
   // injected as overrides rather than created lazily by their providers:
   // window_manager needs its method channel up, and the preference cache has to
   // be warm so settings can be read synchronously.
+  // Before the preference cache is created, since on Windows it moves the
+  // file that cache is about to read.
+  LegacyDataMigration.run(
+    managedBrowserHome: ManagedBrowserService().home,
+    browserSentinel: Preferences.managedBrowser,
+  );
+
   final windowService = WindowService();
   await windowService.initialize();
 
@@ -29,18 +39,18 @@ Future<void> main() async {
         windowServiceProvider.overrideWithValue(windowService),
         sharedPreferencesProvider.overrideWithValue(preferences),
       ],
-      child: const BetterYtApp(),
+      child: const ViewmuxApp(),
     ),
   );
 }
 
-class BetterYtApp extends StatelessWidget {
-  const BetterYtApp({super.key});
+class ViewmuxApp extends StatelessWidget {
+  const ViewmuxApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'BetterYT',
+      title: 'Viewmux',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorSchemeSeed: const Color(0xFFCC2B36),

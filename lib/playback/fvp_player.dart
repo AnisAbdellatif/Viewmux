@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:fvp/mdk.dart' as mdk;
 
+import '../domain/models/media_ref.dart';
 import '../domain/models/media_track.dart';
 import '../domain/models/preferences.dart';
 import '../domain/models/resolved_video.dart';
@@ -77,7 +78,6 @@ final class FvpPlayer extends ChangeNotifier {
   /// seconds short is what every player does anyway.
   static const _endMargin = Duration(seconds: 2);
 
-
   /// How far a broadcast may drift behind the newest data read before the
   /// player jumps back to the live edge.
   ///
@@ -85,6 +85,17 @@ final class FvpPlayer extends ChangeNotifier {
   /// so this is a backstop for the case where playback loses ground anyway —
   /// a long stall, or a machine that could not keep up for a while.
   static const maxLiveLag = Duration(seconds: 5);
+
+  /// The same backstop for a Kick broadcast, which is allowed to hold a few
+  /// seconds rather than one key frame; see [_applyCachePolicy]. With up to
+  /// [_kickLiveBufferMax] read ahead and 2-second segments arriving whole,
+  /// a healthy stream already sits four to six seconds behind what it has
+  /// read — so five would jump constantly on a stream that is fine.
+  static const _kickMaxLiveLag = Duration(seconds: 10);
+
+  /// What a Kick broadcast may hold ahead of the picture. libmdk's own
+  /// default, and what fvp's `lowLatency: 1` leaves in place.
+  static const _kickLiveBufferMax = Duration(seconds: 4);
 
   /// Two jumps cannot happen closer together than this, so a jump that fails
   /// to recover cannot turn into a loop of jumps.
@@ -281,6 +292,15 @@ final class FvpPlayer extends ChangeNotifier {
       'all' => mdk.LogLevel.all,
       _ => mdk.LogLevel.warning,
     });
+    // The level alone prints nothing. fvp's native plugin takes over libmdk's
+    // log and forwards it to Dart, where it is dropped unless a handler is
+    // installed — so without this `MDK_LOG=debug` was silent, and the one
+    // place a refused stream explains itself never reached the console. fvp's
+    // own `video_player` shim installs the same kind of handler.
+    mdk.setLogHandler(
+      (level, message) =>
+          debugPrint('mdk ${level.name}: ${message.trimRight()}'),
+    );
     _globalsConfigured = true;
   }
 
@@ -444,6 +464,19 @@ final class FvpPlayer extends ChangeNotifier {
   /// defaults it to -1 — so `setBufferRange(max: x)` on its own silently
   /// throws the max away and restores the 4-second default.
   void _applyCachePolicy() {
+    if (_isLive && _video?.site == MediaSite.kick) {
+      // Kick needs a real buffer, not the drop-everything setting below. Its
+      // segments are 2 seconds long and arrive whole, so a player that keeps
+      // at most a key frame — or even caps at one second and drops the excess
+      // (fvp's `lowLatency: 2`) — starves between segments: the picture
+      // stutters and the audio cuts. Measured in the kick_player prototype;
+      // `min: 0` with libmdk's default ceiling and no dropping played clean.
+      // Twitch is served from the same AWS IVS stack and will want the same.
+      _player
+        ..setProperty('demux.buffer.ranges', '0')
+        ..setBufferRange(min: 0, max: _kickLiveBufferMax.inMilliseconds);
+      return;
+    }
     if (_isLive) {
       // A broadcast wants the opposite of a cache. `drop: true` with an
       // unbounded max is libmdk's documented low-latency setting: decode as
@@ -522,6 +555,9 @@ final class FvpPlayer extends ChangeNotifier {
   /// Goes through the player directly rather than [seek], which refuses while
   /// live — that guard exists to stop arrow keys wandering into a rolling
   /// window, not to stop this.
+  Duration get _liveLagLimit =>
+      _video?.site == MediaSite.kick ? _kickMaxLiveLag : maxLiveLag;
+
   void _jumpToLive() {
     final now = DateTime.now();
     final last = _lastLiveJump;
@@ -758,7 +794,7 @@ final class FvpPlayer extends ChangeNotifier {
       _bufferedRanges = ranges;
       // A broadcast that has lost ground is put back at the edge rather than
       // left to play out an ever-growing delay.
-      if (_isLive && liveLag > maxLiveLag) _jumpToLive();
+      if (_isLive && liveLag > _liveLagLimit) _jumpToLive();
       notifyListeners();
     });
   }
@@ -829,8 +865,7 @@ final class FvpPlayer extends ChangeNotifier {
       case mdk.PlaybackState.notRunning:
         // open() stops the previous media before loading the next one; that
         // teardown is not the end of anything the viewer is watching.
-        if (_phase != PlaybackPhase.failed &&
-            _phase != PlaybackPhase.opening) {
+        if (_phase != PlaybackPhase.failed && _phase != PlaybackPhase.opening) {
           _setPhase(PlaybackPhase.ended);
         }
     }

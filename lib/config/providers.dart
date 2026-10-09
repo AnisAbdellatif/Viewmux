@@ -15,6 +15,7 @@ import '../data/repositories/comments_repository.dart';
 import '../data/repositories/search_repository.dart';
 import '../data/repositories/video_repository.dart';
 import '../data/services/google_oauth_service.dart';
+import '../data/services/kick_api_client.dart';
 import '../data/services/managed_browser_service.dart';
 import '../data/services/secure_storage_service.dart';
 import '../data/services/window_service.dart';
@@ -114,14 +115,17 @@ final channelAvatarProvider = FutureProvider.family<String?, String>(
   (ref, channelId) => ref.watch(channelRepositoryProvider).avatarUrl(channelId),
 );
 
-
 final searchRepositoryProvider = Provider<SearchRepository>(
   (ref) => SearchRepository(ytDlp: ref.watch(ytDlpServiceProvider)),
 );
 
+final kickApiProvider = Provider<KickApiClient>((ref) => KickApiClient());
 
 final videoRepositoryProvider = Provider<VideoRepository>(
-  (ref) => VideoRepository(ytDlp: ref.watch(ytDlpServiceProvider)),
+  (ref) => VideoRepository(
+    ytDlp: ref.watch(ytDlpServiceProvider),
+    kick: ref.watch(kickApiProvider),
+  ),
 );
 
 /// One player per tab. libmdk holds native resources, so a tab that is closed

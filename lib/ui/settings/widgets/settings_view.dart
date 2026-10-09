@@ -49,7 +49,7 @@ class SettingsView extends ConsumerWidget {
                 label: 'Fix',
                 value:
                     'Install yt-dlp and put it on your PATH, or place the '
-                    'binary next to the app, then restart BetterYT.',
+                    'binary next to the app, then restart Viewmux.',
               ),
           ],
         ),

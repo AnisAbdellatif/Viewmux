@@ -1,3 +1,5 @@
+import 'media_ref.dart';
+
 /// Where a tab currently is.
 ///
 /// Sealed so the view switch is exhaustive: adding a route without handling it
@@ -31,23 +33,22 @@ final class SearchRoute extends TabRoute {
   int get hashCode => Object.hash(SearchRoute, query);
 }
 
-/// A video playing in this tab.
+/// A video or broadcast playing in this tab.
 final class WatchRoute extends TabRoute {
-  const WatchRoute({required this.videoId, this.title});
+  const WatchRoute({required this.media, this.title});
 
-  final String videoId;
+  final MediaRef media;
 
   /// Known ahead of playback when the viewer came from the feed, so the tab
   /// can be labelled before the stream has even resolved.
   final String? title;
 
-  String get watchUrl => 'https://www.youtube.com/watch?v=$videoId';
+  String get watchUrl => media.pageUrl;
 
   @override
   bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is WatchRoute && videoId == other.videoId;
+      identical(this, other) || other is WatchRoute && media == other.media;
 
   @override
-  int get hashCode => Object.hash(WatchRoute, videoId);
+  int get hashCode => Object.hash(WatchRoute, media);
 }

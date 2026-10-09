@@ -307,11 +307,11 @@ final class GoogleOAuthService {
 
   String _closingPage(bool success) =>
       '<!doctype html><meta charset="utf-8">'
-      '<title>BetterYT</title>'
+      '<title>Viewmux</title>'
       '<body style="font-family:system-ui;background:#101317;color:#e8ecf1;'
       'display:flex;align-items:center;justify-content:center;height:100vh">'
       '<div style="text-align:center">'
       '<h2>${success ? 'Signed in' : 'Sign-in failed'}</h2>'
-      '<p>You can close this tab and return to BetterYT.</p>'
+      '<p>You can close this tab and return to Viewmux.</p>'
       '</div></body>';
 }

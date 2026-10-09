@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../controllers/managed_browser_controller.dart';
 import 'settings_layout.dart';
 
-/// Setting up the browser BetterYT signs into on your behalf.
+/// Setting up the browser Viewmux signs into on your behalf.
 class ManagedBrowserPanel extends ConsumerWidget {
   const ManagedBrowserPanel({super.key});
 
@@ -20,7 +20,7 @@ class ManagedBrowserPanel extends ConsumerWidget {
         // there is nothing to download and the button below is not offered.
         BrowserSetupState(canInstall: false, installed: false) =>
           'Install LibreWolf or Firefox with your package manager and '
-              'BetterYT will find it — /usr/bin/librewolf, /usr/bin/firefox '
+              'Viewmux will find it — /usr/bin/librewolf, /usr/bin/firefox '
               'and /usr/local/bin/firefox are checked. Automatic setup is '
               'Windows-only, because the portable build is.',
         BrowserSetupState(installed: false) =>
@@ -28,10 +28,10 @@ class ManagedBrowserPanel extends ConsumerWidget {
               'into your app data. Nothing is installed system-wide and your '
               'own browsers are left alone.',
         BrowserSetupState(signedIn: false) =>
-          'Opens YouTube in a profile that belongs to BetterYT. Sign in '
+          'Opens YouTube in a profile that belongs to Viewmux. Sign in '
               'there, then close the window and press Recheck.',
         _ =>
-          'Signed in. BetterYT reads cookies from this profile only. Remove '
+          'Signed in. Viewmux reads cookies from this profile only. Remove '
               'it to sign out.',
       },
       child: Column(

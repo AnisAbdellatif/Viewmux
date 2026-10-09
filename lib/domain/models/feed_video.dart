@@ -1,3 +1,5 @@
+import 'media_ref.dart';
+
 /// A video as it appears in a list — the feed now, search results later.
 final class FeedVideo {
   const FeedVideo({
@@ -52,7 +54,10 @@ final class FeedVideo {
   /// list it came from.
   final bool isLive;
 
-  String get watchUrl => 'https://www.youtube.com/watch?v=$id';
+  /// Search runs through yt-dlp's YouTube search, so every result is one.
+  MediaRef get ref => MediaRef.youtube(id);
+
+  String get watchUrl => ref.pageUrl;
 
   Map<String, Object?> toJson() => {
     'id': id,
