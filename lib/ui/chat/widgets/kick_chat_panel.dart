@@ -18,7 +18,7 @@ import 'chat_user_card.dart';
 class KickChatPanel extends ConsumerStatefulWidget {
   const KickChatPanel({required this.channel, required this.tabId, super.key});
 
-  /// The Kick channel slug, e.g. `xqc`.
+  /// The Kick channel slug, e.g. `somechannel`.
   final String channel;
   final int tabId;
 
