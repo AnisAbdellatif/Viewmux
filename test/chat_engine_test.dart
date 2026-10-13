@@ -22,11 +22,45 @@ globalThis.BetterChatCore = {
 Future<ChatEngine> engine(
   List<String> scripts, {
   ChatHostPolicy policy = const ChatHostPolicy.allowingLoopback(),
+  KickFeedConnector connectFeed = FakeFeed.unused,
 }) => ChatEngine.create(
   scripts: scripts,
   policy: policy,
   requestTimeout: const Duration(seconds: 3),
+  connectFeed: connectFeed,
 );
+
+/// Stands in for kicksdk's `connectChat`: the test calls [onEvent] and
+/// [onState] itself.
+final class FakeFeed {
+  KickFeedTarget? target;
+  void Function(Map<String, dynamic> event)? onEvent;
+  void Function(bool connected, List<String> subscribed)? onState;
+  var closes = 0;
+
+  /// For engines whose scripts never open the feed: no test reaches Kick.
+  static KickFeedConnection unused(
+    KickFeedTarget target, {
+    required void Function(Map<String, dynamic> event) onEvent,
+    required void Function(bool connected, List<String> subscribed) onState,
+    required void Function(String reason) onDrop,
+  }) => throw StateError('This test does not expect the Kick feed');
+
+  KickFeedConnection connect(
+    KickFeedTarget target, {
+    required void Function(Map<String, dynamic> event) onEvent,
+    required void Function(bool connected, List<String> subscribed) onState,
+    required void Function(String reason) onDrop,
+  }) {
+    this.target = target;
+    this.onEvent = onEvent;
+    this.onState = onState;
+    return (
+      chatFeed: 'chatrooms.${target.chatroomId}.v2',
+      close: () => closes++,
+    );
+  }
+}
 
 /// Every op the engine emits, flattened out of their batches.
 List<Object?> collect(ChatEngine chat) {
@@ -272,6 +306,105 @@ void main() {
       await chat.start({});
       await until(() => ops.length == 2);
       expect(ops, ['error', 1006]);
+    });
+
+    group('a WebSocket to the Kick feed', () {
+      // Opens the feed and reports everything it says, as ops. Answers
+      // relay:subscribed with a ping, and the pong by closing.
+      final feedCore = core('''
+        start() {
+          const ws = new host.WebSocket(o.url);
+          ws.onopen = () => emit(['open']);
+          ws.onerror = () => emit(['error']);
+          ws.onmessage = (e) => {
+            const frame = JSON.parse(e.data);
+            emit([frame]);
+            if (frame.event === 'relay:subscribed') {
+              ws.send(JSON.stringify({ event: 'relay:ping' }));
+            }
+            if (frame.event === 'relay:pong') ws.close();
+          };
+          ws.onclose = (e) => emit([{ closed: e.code, state: ws.readyState }]);
+        }
+      ''');
+
+      test('is kicksdk\'s feed in relay frames, not a socket', () async {
+        final feed = FakeFeed();
+        final chat = await engine([feedCore], connectFeed: feed.connect);
+        addTearDown(chat.dispose);
+        final ops = collect(chat);
+        await chat.start({'url': '$kickFeedUrl?chatroom=668&channel=4'});
+        await until(() => ops.length == 2, reason: 'open and connected');
+        expect(feed.target, (chatroomId: 668, channelId: 4));
+
+        feed.onEvent!({
+          'channel': 'chatrooms.668.v2',
+          'name': r'App\Events\ChatMessageEvent',
+          'data': '{"id":"m-1","content":"hi"}',
+          'event': {'type': 'chat_message'},
+        });
+        feed.onState!(true, ['chatrooms.668.v2', 'chatrooms.668']);
+        await until(() => ops.length == 6, reason: 'the close');
+        expect(ops, [
+          'open',
+          {'event': 'relay:connected'},
+          {
+            'event': r'App\Events\ChatMessageEvent',
+            'channel': 'chatrooms.668.v2',
+            'data': '{"id":"m-1","content":"hi"}',
+          },
+          {'event': 'relay:subscribed'},
+          {'event': 'relay:pong'},
+          // close() without a code, as FeedRelay calls it: a browser says
+          // 1005. Reported, because FeedRelay reconnects from onclose.
+          {'closed': 1005, 'state': 3},
+        ]);
+        expect(feed.closes, 1);
+
+        // kicksdk reporting after the close reaches nobody.
+        feed.onState!(false, const []);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(ops, hasLength(6));
+      });
+
+      test('a malformed feed URL fails like a refused socket', () async {
+        final feed = FakeFeed();
+        final chat = await engine([feedCore], connectFeed: feed.connect);
+        addTearDown(chat.dispose);
+        final ops = collect(chat);
+        await chat.start({'url': '$kickFeedUrl?channel=4'});
+        await until(() => ops.length == 2);
+        expect(ops, [
+          'error',
+          {'closed': 1006, 'state': 3},
+        ]);
+        expect(feed.target, isNull);
+      });
+
+      test('a connector that throws fails like a refused socket', () async {
+        final chat = await engine([feedCore]);
+        addTearDown(chat.dispose);
+        final ops = collect(chat);
+        await chat.start({'url': '$kickFeedUrl?chatroom=668'});
+        await until(() => ops.length == 2);
+        expect(ops, [
+          'error',
+          {'closed': 1006, 'state': 3},
+        ]);
+      });
+
+      test('dispose lets go of kicksdk\'s connection', () async {
+        final feed = FakeFeed();
+        final chat = await engine([feedCore], connectFeed: feed.connect);
+        final ops = collect(chat);
+        await chat.start({'url': '$kickFeedUrl?chatroom=668'});
+        await until(() => ops.length == 2);
+        expect(feed.target, (chatroomId: 668, channelId: null));
+        await chat.dispose();
+        expect(feed.closes, 1);
+        await chat.dispose();
+        expect(feed.closes, 1);
+      });
     });
 
     test('calls resolve with the core\'s result, or reject', () async {

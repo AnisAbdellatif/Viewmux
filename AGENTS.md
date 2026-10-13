@@ -47,7 +47,8 @@ lib/
   data/services/                yt_dlp_service.dart, kick_api_client.dart,
                                 window_service.dart
   data/services/chat_engine/    QuickJS (fjs) runtime + host bridge for the
-                                native Kick chat
+                                native Kick chat; kick_feed.dart bridges
+                                kicksdk's chat feed into it
   data/repositories/            video_repository.dart (session cache)
   ui/player/controllers/        Riverpod notifiers — the view-model layer
   ui/player/widgets/            views; minimal logic, no business rules
@@ -678,6 +679,40 @@ than re-deriving. `start(options)` is
 `createChatSession({...options, host, onOps, onError})` then `start()`, and op
 batches come out on `ChatEngine.ops`.
 
+**Kick's chat feed is kicksdk, behind a sentinel URL.** On 2026-10-13 Kick
+moved its realtime chat from Pusher to Centrifugo, whose server refuses a
+WebSocket whose Origin is not `https://kick.com`. BetterChat's kick.js
+answered with `FeedRelay`: it opens `realtimeUrl?chatroom=<id>&channel=<id>`
+and speaks a small relay protocol, JSON text frames — `relay:connected`,
+`relay:subscribed` (Kick confirmed the chat feed), `relay:unsubscribed`
+(Kick dropped and is being remade), `relay:ping`/`relay:pong`, and
+`{event, channel, data}` per Kick event. BetterChat's server
+(`betterchat/relay.py`) and the KickPlus extension (app.js,
+`ParentFeedSocket`) both speak it. Viewmux speaks it in process:
+`KickChatRepository` sets `realtimeUrl` to `kickFeedUrl` (`kicksdk:feed`, not
+a network address), and when the core opens a socket there `ChatEngine` opens
+none. It calls kicksdk's `connectChat` (`package:kicksdk/io.dart`), which
+fetches the server and a guest token, connects over dart:io with the Origin
+Kick wants, runs the Centrifugo session and reconnects with backoff;
+`KickFeedFrames` turns its callbacks into relay frames delivered as
+`wsOpen`/`wsMessage`, answers the core's `relay:ping` itself, and the core's
+`close()` closes the connection and is reported back as `wsClosed` (FeedRelay
+reconnects from `onclose`). Things that must stay true:
+
+- `relay:subscribed` means kicksdk lists the chat feed — the first of
+  `Realtime.chatChannels`, `chatrooms.<id>.v2` — as subscribed, and is sent
+  only on a change. Kick dropping is `relay:unsubscribed`, never a socket
+  close: the core's socket stays open across kicksdk's reconnects.
+- `data` is passed on as kicksdk got it from Kick (usually a JSON string);
+  FeedRelay parses it. kicksdk's typed `event` is not used — the core
+  normalizes Kick's payloads itself.
+- `KickFeedFrames` stays pure (no I/O), so `test/kick_feed_test.dart` can
+  feed it by hand; `ChatEngine.create(connectFeed:)` and
+  `KickChatRepository(connectFeed:)` take a fake in tests, so nothing there
+  reaches Kick. Any other socket URL keeps the dart:io path.
+- The core's op stream did not change with the transport: the reducer,
+  models and `chatProtocolVersion` (1) are as they were.
+
 **The scripts are vendored, never edited here.** `tool/sync_betterchat.sh`
 copies them from a BetterChat checkout (`../BetterChat` by default) and
 writes `assets/betterchat/VERSION`: the commit, whether that checkout had
@@ -713,11 +748,12 @@ than that channel, and `TabsController.release` invalidates it with the
 tab's other providers. Don't move the session into a widget.
 
 **Dispose a session; never just drop it.** A `ChatEngine` holds Dart timers,
-an `HttpClient` and the Pusher socket, and they keep running — and keep
-feeding script code — until `dispose()`. `KickChatController._close` cancels
-the op subscription and awaits `dispose()`; every path that ends a chat goes
-through it, including `onDispose`. An `open` that finishes after its chat was
-closed disposes what it opened (`_generation`).
+an `HttpClient` and kicksdk's connection to Kick's chat feed, and they keep
+running — and keep feeding script code — until `dispose()`.
+`KickChatController._close` cancels the op subscription and awaits
+`dispose()`; every path that ends a chat goes through it, including
+`onDispose`. An `open` that finishes after its chat was closed disposes what
+it opened (`_generation`).
 
 **Scrolling up holds the chat, and held rows wait out of view.** The list is
 a reversed `ListView.builder`, so following costs nothing: offset zero is the
@@ -768,9 +804,11 @@ would bypass the allow-list and the User-Agent; its console writes to a
 stdout nobody reads. So `JsBuiltinOptions(url: true)` (URL/URLSearchParams
 only), and `host_prelude.dart` builds `host` — `fetch`, `WebSocket`,
 `setTimeout`, `clearTimeout`, `now` — on dart:io `HttpClient`, `WebSocket` and
-`Timer`. That puts every socket and timer in maps `dispose()` empties, sends
-Kick the same honest `Viewmux/1.0` as `KickApiClient`, and lets timer, fetch
-and socket events reach script code through one serialized evaluation queue.
+`Timer` (and kicksdk, for a `WebSocket` to `kickFeedUrl`). That puts every
+socket and timer in maps `dispose()` empties, sends Kick's REST API the same
+honest `Viewmux/1.0` as `KickApiClient` (kicksdk sets its own headers on its
+own requests), and lets timer, fetch and socket events reach script code
+through one serialized evaluation queue.
 
 **The host functions must not be globals.** settings.js chooses how to load
 `defaults.json` by testing `typeof fetch`, and kick.js only falls back to
@@ -782,14 +820,21 @@ nowhere. The host hands `useDefaults` the file instead:
 the UMD wrappers look for `self`.
 
 **The allow-list is enforced in `HttpClient.connectionFactory`, not only at
-the call.** `ChatHostPolicy` admits `kick.com`, `*.kick.com` and
-`ws-*.pusher.com`, TLS only. Checking the URL script code passed is not
-enough: `HttpClient` follows redirects by itself, and `WebSocket.connect`'s
+the call.** `ChatHostPolicy` admits `kick.com` and `*.kick.com`, TLS only
+(`ws-*.pusher.com` went with Pusher). Checking the URL script code passed is
+not enough: `HttpClient` follows redirects by itself, and `WebSocket.connect`'s
 handshake is an ordinary GET that does too. Every connection the client opens
 goes through the factory, so a redirect off the list fails there
 (`test/chat_engine_test.dart` proves it). Loopback is admitted only by
 `ChatHostPolicy.allowingLoopback()`, for tests. Never let the engine fetch a
 URL it was not asked for by the bundled scripts — that would be an open proxy.
+
+**kicksdk's connections do not go through the policy, and need not.** A
+socket to `kickFeedUrl` is not checked against `ChatHostPolicy`: script code
+names only a chatroom (and channel) id, and kicksdk reaches Kick's realtime
+API and Centrifugo server with its own `HttpClient` and `WebSocket`, never the
+engine's. Don't route a URL from script code into kicksdk; the ids are all it
+should take.
 
 **`WebSocket.connect(headers:)` adds, it does not set.** Passing a User-Agent
 there sent two (`Viewmux/1.0, Viewmux/1.0`), because the client already has
@@ -885,6 +930,20 @@ down; run it after touching the class.
   bindings for `x86_64-pc-windows-msvc`, so no libclang is needed. The output
   is `libfjs.so`/`fjs.dll`, about 10 MB, every LLRT module compiled in
   whether enabled or not. The Windows build is unverified so far.
+- **kicksdk's native library comes from a build hook, precompiled.** Unlike
+  fjs it is a Dart build hook (`hook/build.dart`, code assets), not a
+  cargokit plugin: on the first build it downloads `kicksdk_ffi` for the
+  target (Linux and Windows, x64 and arm64) from the kicksdk GitHub release
+  matching the package version, and refuses a file whose SHA-256 does not
+  match the checksums shipped in the package. Rust is needed only for its
+  fallback — no precompiled library for the target, or the download failing —
+  when it builds from the Rust sources in the package. To force that, or to
+  point the download at a mirror, set `hooks: user_defines: kicksdk:
+  build_from_source: true` / `binary_base_url:` in `pubspec.yaml`. Hooks run
+  under `flutter test` too, so tests that touch kicksdk need no
+  `FJS_LIBRARY`-style workaround (none of the current ones call it: they
+  fake the connector). Adding it moved `code_assets` to 2.x and `hooks` to
+  2.2 in the lock.
 - **`flutter test` cannot load fjs by itself.** `flutter_tester` does not
   bundle plugin libraries, so `test/support/fjs_library.dart` opens the newest
   `libfjs.so`/`fjs.dll` a `flutter build` left under `build/`, or the path in
@@ -908,6 +967,7 @@ down; run it after touching the class.
 - Don't add dependencies without asking. The tree is deliberately small:
   `fvp`, `flutter_riverpod`, `window_manager`, `shared_preferences`,
   `flutter_secure_storage`, `crypto`, `fjs` (the native Kick chat engine),
-  `flutter_svg` (the SVG badges BetterChat draws).
+  `kicksdk` (Kick's chat feed under it), `flutter_svg` (the SVG badges
+  BetterChat draws).
 - Report honestly. If something is unverified, say it is unverified rather than
   implying it works.

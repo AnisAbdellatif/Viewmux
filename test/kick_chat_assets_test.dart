@@ -11,6 +11,26 @@ import 'package:viewmux/ui/chat/controllers/kick_chat_state.dart';
 
 import 'support/fjs_library.dart';
 
+/// Kick's feed as the test drives it: kicksdk's `connectChat` callbacks,
+/// called by hand. Nothing reaches Kick.
+final class _FakeFeed {
+  KickFeedTarget? target;
+  void Function(Map<String, dynamic> event)? onEvent;
+  void Function(bool connected, List<String> subscribed)? onState;
+
+  KickFeedConnection connect(
+    KickFeedTarget target, {
+    required void Function(Map<String, dynamic> event) onEvent,
+    required void Function(bool connected, List<String> subscribed) onState,
+    required void Function(String reason) onDrop,
+  }) {
+    this.target = target;
+    this.onEvent = onEvent;
+    this.onState = onState;
+    return (chatFeed: 'chatrooms.${target.chatroomId}.v2', close: () {});
+  }
+}
+
 /// The vendored BetterChat core, as the app loads it.
 
 const _fixtures = 'test/fixtures/betterchat';
@@ -51,11 +71,13 @@ void main() {
     setUpAll(loadFjs);
 
     late HttpServer kick;
+    late _FakeFeed feed;
     // The pin in Kick's fixture ran out in September 2026; with a real clock
     // the core would rightly report no pin. Moved a year out, it stays.
     const pinExpires = '2099-01-01T00:00:00.000000Z';
 
     setUp(() async {
+      feed = _FakeFeed();
       kick = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       kick.listen((request) async {
         final fixture = switch (request.uri.path) {
@@ -85,14 +107,10 @@ void main() {
     KickChatRepository repository() => KickChatRepository(
       assets: _DiskAssets(),
       policy: const ChatHostPolicy.allowingLoopback(),
-      configOverrides: {
-        'kickApiBase': 'http://127.0.0.1:${kick.port}/api/v2',
-        // kick.js builds `wss://ws-<cluster>.pusher.com/...`; this cluster
-        // turns the host into ws-denied.invalid, which the policy refuses
-        // without touching the network. The test is about joining, which
-        // is all REST.
-        'pusherCluster': 'denied.invalid#',
-      },
+      configOverrides: {'kickApiBase': 'http://127.0.0.1:${kick.port}/api/v2'},
+      // The feed is the app's own (realtimeUrl is kickFeedUrl), with a fake
+      // standing in for kicksdk underneath.
+      connectFeed: feed.connect,
     );
 
     test('opens with BetterChat\'s defaults, sanitized', () async {
@@ -101,7 +119,8 @@ void main() {
       expect(session.settings['historyLimit'], 100);
       expect(session.settings['deletedMessages'], 'gray');
       expect(session.viewSettings.fontFamilies, contains('monospace'));
-      expect(session.config['pusherAppKey'], isA<String>());
+      expect(session.config['realtimeUrl'], kickFeedUrl);
+      expect(session.config.keys, isNot(contains('pusherAppKey')));
     });
 
     test('joins the way the golden join scenario says', () async {
@@ -111,11 +130,19 @@ void main() {
       session.ops.listen(batches.add);
 
       await session.start('xqc');
-      final deadline = DateTime.now().add(const Duration(seconds: 10));
-      while (!batches.any((b) => b.any((op) => (op! as Map)['op'] == 'pin'))) {
-        if (DateTime.now().isAfter(deadline)) fail('No pin after $batches');
-        await Future<void>.delayed(const Duration(milliseconds: 20));
+      Future<void> batchCount(int n) async {
+        final deadline = DateTime.now().add(const Duration(seconds: 10));
+        while (batches.length < n) {
+          if (DateTime.now().isAfter(deadline)) fail('Not $n in $batches');
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
       }
+
+      // The fourth batch is the socket opening: waiting for Kick.
+      await batchCount(4);
+      expect(feed.target, (chatroomId: 668, channelId: 668));
+      feed.onState!(true, const ['chatrooms.668.v2', 'chatrooms.668']);
+      await batchCount(5);
 
       final golden =
           (jsonDecode(
@@ -125,16 +152,37 @@ void main() {
               .cast<Map<String, Object?>>()
               .map((entry) => entry['ops'])
               .whereType<List<Object?>>()
-              .take(3)
               .toList();
-      for (final op in golden.last.cast<Map<String, Object?>>()) {
+      for (final op in golden[2].cast<Map<String, Object?>>()) {
         if (op['op'] == 'pin') {
           (op['pin']! as Map<String, Object?>)['expiresAt'] = pinExpires;
         }
       }
-      // The joining line and status, the channel, then the backfill and
-      // the pin: op for op what BetterChat's own test recorded.
-      expect(batches.take(3).toList(), golden);
+      // The joining line and status, the channel, the backfill and the pin,
+      // the socket open, then Kick's confirmation through relay:subscribed:
+      // op for op what BetterChat's own test recorded.
+      expect(batches.toList(), golden);
+
+      // A message from the feed, as kicksdk hands it over.
+      feed.onEvent!({
+        'channel': 'chatrooms.668.v2',
+        'name': r'App\Events\ChatMessageEvent',
+        'data': jsonEncode({
+          'id': 'm-live',
+          'chatroom_id': 668,
+          'content': 'hi all',
+          'type': 'message',
+          'created_at': '2026-10-13T18:00:06+00:00',
+          'sender': {
+            'id': 1002,
+            'username': 'bob_42',
+            'slug': 'bob-42',
+            'identity': {'color': '#93EBFF', 'badges': <Object?>[]},
+          },
+        }),
+        'event': {'type': 'chat_message'},
+      });
+      await batchCount(golden.length + 1);
 
       var state = const KickChatState();
       for (final batch in batches) {
@@ -142,7 +190,14 @@ void main() {
       }
       expect(state.channelInfo?.slug, 'xqc');
       expect(state.pin?.username, 'ModMike');
-      expect(state.rows.whereType<ChatMessage>(), hasLength(3));
+      // Subscribed, to a channel that is not live.
+      expect(state.status?.state, ChatConnection.offline);
+      final messages = state.rows.whereType<ChatMessage>();
+      expect(messages, hasLength(4));
+      expect(
+        (messages.last.username, messages.last.text),
+        ('bob_42', 'hi all'),
+      );
       expect(state.verified, contains('bob_42'));
     });
 

@@ -10,8 +10,10 @@ import 'package:flutter/services.dart';
 
 import 'chat_host_policy.dart';
 import 'host_prelude.dart';
+import 'kick_feed.dart';
 
 export 'chat_host_policy.dart';
+export 'kick_feed.dart';
 
 /// A line of output from chat script code: its `console`, uncaught errors in
 /// its callbacks, and requests the host refused.
@@ -36,6 +38,10 @@ final class ChatEngineException implements Exception {
 /// User-Agent as `KickApiClient`, and dies with the engine. What the core
 /// wants drawn arrives on [ops].
 ///
+/// The one socket that is not a socket is Kick's chat feed: a `WebSocket` to
+/// [kickFeedUrl] is served by kicksdk through a [KickFeedConnector], speaking
+/// BetterChat's relay frames (see `kick_feed.dart`).
+///
 /// The core is BetterChat's core.js: a global (`BetterChatCore`) whose
 /// `createChatSession({slug, settings, config, overlay, host, onOps})` makes
 /// the one session this runtime holds. [start] creates and starts it; the
@@ -46,7 +52,7 @@ final class ChatEngineException implements Exception {
 /// fjs's own timers and fetch are deliberately not enabled; see AGENTS.md
 /// ("Kick chat engine") for why every capability comes from Dart.
 final class ChatEngine {
-  ChatEngine._(this._engine, this._policy, this._timeout) {
+  ChatEngine._(this._engine, this._policy, this._timeout, this._connectFeed) {
     _http
       ..userAgent = _userAgent
       ..connectionTimeout = _timeout
@@ -98,6 +104,7 @@ final class ChatEngine {
   final JsEngine _engine;
   final ChatHostPolicy _policy;
   final Duration _timeout;
+  final KickFeedConnector _connectFeed;
   final _http = HttpClient();
 
   final _ops = StreamController<List<Object?>>();
@@ -105,7 +112,7 @@ final class ChatEngine {
 
   final _timers = <int, Timer>{};
   final _fetches = <int, _PendingFetch>{};
-  final _sockets = <int, _HostSocket>{};
+  final _sockets = <int, _Socket>{};
   final _calls = <int, Completer<Object?>>{};
   var _nextCall = 1;
 
@@ -146,12 +153,14 @@ final class ChatEngine {
   ///
   /// [memoryLimitBytes] caps the QuickJS heap; past it, script code gets an
   /// out-of-memory exception rather than the process growing without bound.
+  /// [connectFeed] serves sockets to [kickFeedUrl]; tests pass a fake.
   static Future<ChatEngine> create({
     required List<String> scripts,
     String coreGlobal = 'BetterChatCore',
     ChatHostPolicy policy = const ChatHostPolicy(),
     Duration requestTimeout = const Duration(seconds: 15),
     int memoryLimitBytes = 64 << 20,
+    KickFeedConnector connectFeed = connectKicksdkFeed,
   }) async {
     await ensureLibrary();
     final engine = await JsEngine.create(
@@ -163,7 +172,7 @@ final class ChatEngine {
         info: 'viewmux-chat',
       ),
     );
-    final chat = ChatEngine._(engine, policy, requestTimeout);
+    final chat = ChatEngine._(engine, policy, requestTimeout, connectFeed);
     try {
       await engine.init(bridge: chat._onBridge);
       await chat._evaluate(
@@ -378,9 +387,7 @@ final class ChatEngine {
       case ['ws', final int id, final String url]:
         unawaited(_connect(id, url));
       case ['wsSend', final int id, final String data]:
-        if (_sockets[id] case _HostSocket(:final socket?, closed: false)) {
-          socket.add(data);
-        }
+        _sockets[id]?.send(data);
       case ['wsClose', final int id, final int? code, final String? reason]:
         _sockets[id]?.close(code, reason);
       case ['reply', final int id, true, final String json]:
@@ -472,7 +479,21 @@ final class ChatEngine {
   // --- WebSocket -----------------------------------------------------------
 
   Future<void> _connect(int id, String url) async {
-    final slot = _sockets[id] = _HostSocket();
+    final KickFeedTarget? feed;
+    try {
+      feed = parseKickFeedUrl(url);
+    } on FormatException catch (e) {
+      _log('warn', e.message);
+      _deliver(['wsError', id, e.message]);
+      _deliver(['wsClosed', id, 1006, '']);
+      return;
+    }
+    if (feed != null) {
+      _connectFeedSocket(id, feed);
+      return;
+    }
+
+    final slot = _sockets[id] = _IoSocket();
     try {
       final uri = Uri.parse(url);
       _policy.checkSocket(uri);
@@ -524,21 +545,93 @@ final class ChatEngine {
       _deliver(['wsClosed', id, 1006, '']);
     }
   }
+
+  /// A socket to [kickFeedUrl]: kicksdk holds Kick's connection (and remakes
+  /// it when it drops), and [KickFeedFrames] tells the core about it in relay
+  /// frames. The socket itself never closes from this side; Kick dropping is
+  /// `relay:unsubscribed`, as it is from BetterChat's relay. Not checked
+  /// against [ChatHostPolicy]: script code names only a chatroom, and
+  /// kicksdk's connections never touch this engine's `HttpClient`.
+  void _connectFeedSocket(int id, KickFeedTarget target) {
+    final slot = _FeedSocket(
+      onClosed: (code, reason) {
+        _sockets.remove(id);
+        _deliver(['wsClosed', id, code, reason]);
+      },
+    );
+    _sockets[id] = slot;
+    // kicksdk calls these from its own socket's listener: a throw here would
+    // land in the zone, not in script code, so it is logged instead.
+    void guarded(String what, void Function() deliver) {
+      try {
+        deliver();
+      } on Object catch (e) {
+        _log('error', 'Kick feed $what: $e');
+      }
+    }
+
+    try {
+      final connection = _connectFeed(
+        target,
+        onEvent: (e) => guarded('event', () => slot.frames?.event(e)),
+        onState: (connected, subscribed) =>
+            guarded('state', () => slot.frames?.state(connected, subscribed)),
+        onDrop: (reason) {
+          if (!slot.closed) _log('info', 'Kick feed dropped: $reason');
+        },
+      );
+      slot.connection = connection;
+      slot.frames = KickFeedFrames(
+        chatFeed: connection.chatFeed,
+        onFrame: (frame) => _deliver(['wsMessage', id, frame]),
+      );
+    } on Object catch (e) {
+      // No native library, say. Reported like a refused socket, so the core
+      // retries with backoff.
+      _log('error', 'Kick feed: $e');
+      _sockets.remove(id);
+      _deliver(['wsError', id, '$e']);
+      _deliver(['wsClosed', id, 1006, '']);
+      return;
+    }
+    _deliver(['wsOpen', id]);
+    slot.frames!.open();
+  }
 }
 
 final class _PendingFetch {
   HttpClientRequest? request;
 }
 
-final class _HostSocket {
+/// One `host.WebSocket` script code opened.
+sealed class _Socket {
+  var closed = false;
+
+  /// Script code sent a text frame.
+  void send(String data);
+
+  /// Script code closed it.
+  void close(int? code, String? reason);
+
+  /// The engine is going away; nothing more is delivered.
+  void dispose();
+}
+
+/// A real dart:io WebSocket.
+final class _IoSocket extends _Socket {
   WebSocket? socket;
   StreamSubscription<Object?>? subscription;
-  var closed = false;
   int? closeCode;
   String? closeReason;
 
-  /// Script code closed it. Before the handshake finishes this only records
-  /// the wish; `_connect` acts on it once there is a socket.
+  @override
+  void send(String data) {
+    if (!closed) socket?.add(data);
+  }
+
+  /// Before the handshake finishes this only records the wish; `_connect`
+  /// acts on it once there is a socket.
+  @override
   void close(int? code, String? reason) {
     if (closed) return;
     closed = true;
@@ -550,9 +643,47 @@ final class _HostSocket {
     socket?.close(closeCode, closeReason);
   }
 
+  @override
   void dispose() {
     unawaited(subscription?.cancel());
     socket?.close();
     closed = true;
+  }
+}
+
+/// Kick's chat feed through kicksdk, standing in for a socket to the relay.
+final class _FeedSocket extends _Socket {
+  _FeedSocket({required this.onClosed});
+
+  /// Reports the close to script code, as a socket's `onclose` would.
+  final void Function(int code, String reason) onClosed;
+
+  KickFeedConnection? connection;
+  KickFeedFrames? frames;
+
+  @override
+  void send(String data) {
+    if (!closed) frames?.receive(data);
+  }
+
+  /// FeedRelay closes the socket when it stops, and when its keepalive goes
+  /// unanswered — and then waits for `onclose` to reconnect, so the close is
+  /// reported back just as a socket's would be.
+  @override
+  void close(int? code, String? reason) {
+    if (closed) return;
+    _release();
+    onClosed(code ?? 1005, reason ?? '');
+  }
+
+  @override
+  void dispose() {
+    if (!closed) _release();
+  }
+
+  void _release() {
+    closed = true;
+    frames?.close();
+    connection?.close();
   }
 }

@@ -30,10 +30,12 @@ final class KickChatRepository {
     ChatHostPolicy policy = const ChatHostPolicy(),
     Map<String, Object?> userSettings = const {},
     Map<String, Object?> configOverrides = const {},
+    KickFeedConnector connectFeed = connectKicksdkFeed,
   }) : _assets = assets,
        _policy = policy,
        _userSettings = userSettings,
-       _configOverrides = configOverrides;
+       _configOverrides = configOverrides,
+       _connectFeed = connectFeed;
 
   static const _defaultsAsset = 'assets/betterchat/defaults.json';
   static const _versionAsset = 'assets/betterchat/VERSION';
@@ -46,9 +48,12 @@ final class KickChatRepository {
   /// settings plug in.
   final Map<String, Object?> _userSettings;
 
-  /// Laid over config.js's values. Tests point Kick's API at a loopback
-  /// server with it; the app passes nothing.
+  /// Laid over config.js's values and the chat feed. Tests point Kick's API
+  /// at a loopback server with it; the app passes nothing.
   final Map<String, Object?> _configOverrides;
+
+  /// Kick's chat feed: kicksdk in the app, a fake in tests.
+  final KickFeedConnector _connectFeed;
 
   Future<_Bundle>? _bundle;
 
@@ -65,6 +70,7 @@ final class KickChatRepository {
     final engine = await ChatEngine.create(
       scripts: bundle.scripts,
       policy: _policy,
+      connectFeed: _connectFeed,
     );
     try {
       final protocol = await engine.globalValue(
@@ -102,6 +108,9 @@ final class KickChatRepository {
         ),
         config: {
           if (config is Map<String, Object?>) ...config,
+          // config.js leaves the feed null for the web page to fill in with
+          // its own relay. Here it is kicksdk, in process (kick_feed.dart).
+          'realtimeUrl': kickFeedUrl,
           ..._configOverrides,
         },
       );
@@ -166,7 +175,7 @@ final class BetterChatSession {
   /// The host's half of [settings], for drawing.
   final ChatViewSettings viewSettings;
 
-  /// config.js's values: Kick's API base and its public Pusher key.
+  /// config.js's values: Kick's API base, and the chat feed — [kickFeedUrl].
   final Map<String, Object?> config;
 
   /// Op batches, in order. Single-subscription, and buffered until listened

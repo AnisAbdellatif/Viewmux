@@ -100,6 +100,13 @@ chat runs in QuickJS through `fjs`, which is compiled from Rust source as part
 of the build — there are no prebuilt binaries for Linux or Windows. On Windows
 install it with the MSVC toolchain.
 
+The chat's connection to Kick comes from
+[kicksdk](https://pub.dev/packages/kicksdk), whose native library is
+downloaded precompiled by its build hook on the first build (Linux and
+Windows, x64 and arm64, checked against the SHA-256 published with the
+package). Rust is only its fallback, when there is no precompiled library for
+the target or the download fails.
+
 Beyond that, Windows needs nothing but Visual Studio and the Flutter SDK.
 Linux needs four things, and the first two will stop the build outright:
 
@@ -446,6 +453,14 @@ BetterChat's scripts are vendored under `assets/betterchat/` by
 `tool/sync_betterchat.sh`, which records the commit they came from in
 `assets/betterchat/VERSION`. A core that speaks a different protocol version
 than this build draws is refused with an error in the chat column.
+
+Kick moved its live chat from Pusher to Centrifugo on 2026-10-13, and its new
+server only accepts connections that say they come from kick.com. Viewmux
+holds that connection itself, through
+[kicksdk](https://github.com/AnisAbdellatif/kicksdk)'s `connectChat` over
+dart:io — guest token, `Origin: https://kick.com`, reconnecting with backoff
+— and hands BetterChat's core the feed in the frames of BetterChat's own
+relay. Nothing goes through betterchat.tech.
 
 Kick does not go through yt-dlp: Viewmux asks Kick's channel API for the
 stream and reads the quality ladder (source 1080p60 down to 160p) from its
