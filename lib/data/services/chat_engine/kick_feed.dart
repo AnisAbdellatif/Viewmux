@@ -25,6 +25,8 @@ import 'dart:convert';
 
 import 'package:kicksdk/io.dart' as kicksdk;
 
+export 'package:kicksdk/io.dart' show ChatDrop;
+
 /// The `realtimeUrl` that means "Kick's feed, through kicksdk". Not a network
 /// address: nothing ever resolves or connects to it. FeedRelay appends
 /// `?chatroom=<id>&channel=<id>` to it.
@@ -64,12 +66,20 @@ KickFeedTarget? parseKickFeedUrl(String url) {
 typedef KickFeedConnection = ({String chatFeed, void Function() close});
 
 /// Opens Kick's feed for [target]. The callbacks are kicksdk's `connectChat`
-/// ones; none may be called before this returns.
+/// ones; none may be called before this returns, and none after the
+/// connection's `close`.
+///
+/// `onDropInfo` gets every connection lost or not made, with the wait before
+/// the next attempt: the feed never gives up on its own, so a terminal close
+/// (Kick refusing this client) is a wait of minutes, not an end. `onError`
+/// gets what the feed carried on through: a callback that threw, a token
+/// refresh that failed.
 typedef KickFeedConnector = KickFeedConnection Function(
   KickFeedTarget target, {
   required void Function(Map<String, dynamic> event) onEvent,
   required void Function(bool connected, List<String> subscribed) onState,
-  required void Function(String reason) onDrop,
+  required void Function(kicksdk.ChatDrop drop) onDropInfo,
+  required void Function(Object error, StackTrace stack) onError,
 });
 
 /// The app's [KickFeedConnector]: kicksdk's `connectChat` over dart:io.
@@ -79,11 +89,17 @@ typedef KickFeedConnector = KickFeedConnection Function(
 /// with backoff — none of it through the chat engine's `HttpClient`, so none
 /// of it through `ChatHostPolicy`. What reaches the core is only what kicksdk
 /// parsed out of Kick's feed for the one chatroom the core named.
+///
+/// It reconnects until closed, whatever Kick says: 1 s doubling to 30 s for
+/// an ordinary drop, and 5, 10, 20, then 30 minutes as a new guest client
+/// after terminal closes in a row (docs/KICK.md §6.1 in kicksdk). kicksdk's
+/// own defaults are taken for the request timeout (10 s) and the backoff.
 KickFeedConnection connectKicksdkFeed(
   KickFeedTarget target, {
   required void Function(Map<String, dynamic> event) onEvent,
   required void Function(bool connected, List<String> subscribed) onState,
-  required void Function(String reason) onDrop,
+  required void Function(kicksdk.ChatDrop drop) onDropInfo,
+  required void Function(Object error, StackTrace stack) onError,
 }) {
   // kicksdk knows which feeds Kick's own page joins for a chat; the chat
   // feed (`chatrooms.<id>.v2`) comes first.
@@ -97,7 +113,9 @@ KickFeedConnection connectKicksdkFeed(
     channels: feeds,
     onEvent: onEvent,
     onState: onState,
-    onDrop: onDrop,
+    onDropInfo: onDropInfo,
+    // Without it kicksdk prints these to stderr, which nobody reads.
+    onError: onError,
   );
   return (chatFeed: feeds.first, close: chat.close);
 }
@@ -106,7 +124,9 @@ KickFeedConnection connectKicksdkFeed(
 /// core's keepalive. Pure: no I/O, so it can be fed fake events in a test.
 ///
 /// Frames go to [onFrame] as JSON text, in order, and stop for good at
-/// [close] — kicksdk may still report a failed request in flight after it.
+/// [close]. kicksdk calls nothing back after its own `close` (from 0.2.0), so
+/// this only makes sure of it here: once the core has been told its socket
+/// closed, no frame may follow on it.
 final class KickFeedFrames {
   KickFeedFrames({required this.chatFeed, required this.onFrame});
 

@@ -49,6 +49,13 @@ void main() {
     });
   });
 
+  test('kicksdk\'s connectChat is the app\'s connector', () {
+    // Compile-time, mostly: the callbacks ChatEngine hands over are the ones
+    // connectKicksdkFeed passes to kicksdk. Never called, so nothing connects.
+    const KickFeedConnector connector = connectKicksdkFeed;
+    expect(connector, isNotNull);
+  });
+
   group('KickFeedFrames', () {
     const chatFeed = 'chatrooms.668.v2';
     late List<String> sent;

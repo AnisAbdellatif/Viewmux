@@ -22,7 +22,8 @@ final class _FakeFeed {
     KickFeedTarget target, {
     required void Function(Map<String, dynamic> event) onEvent,
     required void Function(bool connected, List<String> subscribed) onState,
-    required void Function(String reason) onDrop,
+    required void Function(ChatDrop drop) onDropInfo,
+    required void Function(Object error, StackTrace stack) onError,
   }) {
     this.target = target;
     this.onEvent = onEvent;

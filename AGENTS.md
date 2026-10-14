@@ -699,6 +699,16 @@ Kick wants, runs the Centrifugo session and reconnects with backoff;
 `close()` closes the connection and is reported back as `wsClosed` (FeedRelay
 reconnects from `onclose`). Things that must stay true:
 
+- kicksdk (0.2.0 on) never stops on its own; only `close()` does. An
+  ordinary drop is retried after 1 s doubling to 30 s; a terminal close
+  (Kick refused the token or the connection, or closed with a code meaning
+  it would refuse the same client again) after 5, 10, 20, then 30 minutes,
+  as a new guest client (kicksdk's docs/KICK.md §6.1). The core only sees
+  `relay:unsubscribed` meanwhile. `onDropInfo` logs each drop through the
+  engine's log (a terminal one as a warning, with the wait), and `onError`
+  routes what kicksdk carried on through — a callback that threw, a failed
+  token refresh — there too instead of to stderr. Nothing is called back
+  after `close()`.
 - `relay:subscribed` means kicksdk lists the chat feed — the first of
   `Realtime.chatChannels`, `chatrooms.<id>.v2` — as subscribed, and is sent
   only on a change. Kick dropping is `relay:unsubscribed`, never a socket
@@ -935,9 +945,10 @@ down; run it after touching the class.
   cargokit plugin: on the first build it downloads `kicksdk_ffi` for the
   target (Linux and Windows, x64 and arm64) from the kicksdk GitHub release
   matching the package version, and refuses a file whose SHA-256 does not
-  match the checksums shipped in the package. Rust is needed only for its
-  fallback — no precompiled library for the target, or the download failing —
-  when it builds from the Rust sources in the package. To force that, or to
+  match the checksums shipped in the package (a mismatch fails the build).
+  Rust is needed only for its fallback — no precompiled library for the
+  target, or the download failing on the network — when it builds from the
+  Rust sources vendored in the package. To force that, or to
   point the download at a mirror, set `hooks: user_defines: kicksdk:
   build_from_source: true` / `binary_base_url:` in `pubspec.yaml`. Hooks run
   under `flutter test` too, so tests that touch kicksdk need no

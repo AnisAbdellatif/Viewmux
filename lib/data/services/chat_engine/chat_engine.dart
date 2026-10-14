@@ -560,8 +560,8 @@ final class ChatEngine {
       },
     );
     _sockets[id] = slot;
-    // kicksdk calls these from its own socket's listener: a throw here would
-    // land in the zone, not in script code, so it is logged instead.
+    // kicksdk would hand a throw from these to onError as well; catching it
+    // here says which callback it was.
     void guarded(String what, void Function() deliver) {
       try {
         deliver();
@@ -576,9 +576,12 @@ final class ChatEngine {
         onEvent: (e) => guarded('event', () => slot.frames?.event(e)),
         onState: (connected, subscribed) =>
             guarded('state', () => slot.frames?.state(connected, subscribed)),
-        onDrop: (reason) {
-          if (!slot.closed) _log('info', 'Kick feed dropped: $reason');
-        },
+        // kicksdk reconnects by itself, so a drop is only worth a line — a
+        // warning when Kick refused this client and the next try is minutes
+        // away (as a new guest), since the chat sits silent until then.
+        onDropInfo: (drop) =>
+            _log(drop.terminal ? 'warn' : 'info', 'Kick feed dropped: $drop'),
+        onError: (error, _) => _log('error', 'Kick feed: $error'),
       );
       slot.connection = connection;
       slot.frames = KickFeedFrames(

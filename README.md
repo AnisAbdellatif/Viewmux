@@ -459,8 +459,9 @@ server only accepts connections that say they come from kick.com. Viewmux
 holds that connection itself, through
 [kicksdk](https://github.com/AnisAbdellatif/kicksdk)'s `connectChat` over
 dart:io — guest token, `Origin: https://kick.com`, reconnecting with backoff
-— and hands BetterChat's core the feed in the frames of BetterChat's own
-relay. Nothing goes through betterchat.tech.
+and never giving up on its own (when Kick refuses the client it waits five
+minutes or more and comes back as a new guest) — and hands BetterChat's core
+the feed in the frames of BetterChat's own relay. Nothing goes through betterchat.tech.
 
 Kick does not go through yt-dlp: Viewmux asks Kick's channel API for the
 stream and reads the quality ladder (source 1080p60 down to 160p) from its

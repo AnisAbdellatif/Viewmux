@@ -30,12 +30,14 @@ Future<ChatEngine> engine(
   connectFeed: connectFeed,
 );
 
-/// Stands in for kicksdk's `connectChat`: the test calls [onEvent] and
-/// [onState] itself.
+/// Stands in for kicksdk's `connectChat`: the test calls its callbacks
+/// itself.
 final class FakeFeed {
   KickFeedTarget? target;
   void Function(Map<String, dynamic> event)? onEvent;
   void Function(bool connected, List<String> subscribed)? onState;
+  void Function(ChatDrop drop)? onDropInfo;
+  void Function(Object error, StackTrace stack)? onError;
   var closes = 0;
 
   /// For engines whose scripts never open the feed: no test reaches Kick.
@@ -43,18 +45,22 @@ final class FakeFeed {
     KickFeedTarget target, {
     required void Function(Map<String, dynamic> event) onEvent,
     required void Function(bool connected, List<String> subscribed) onState,
-    required void Function(String reason) onDrop,
+    required void Function(ChatDrop drop) onDropInfo,
+    required void Function(Object error, StackTrace stack) onError,
   }) => throw StateError('This test does not expect the Kick feed');
 
   KickFeedConnection connect(
     KickFeedTarget target, {
     required void Function(Map<String, dynamic> event) onEvent,
     required void Function(bool connected, List<String> subscribed) onState,
-    required void Function(String reason) onDrop,
+    required void Function(ChatDrop drop) onDropInfo,
+    required void Function(Object error, StackTrace stack) onError,
   }) {
     this.target = target;
     this.onEvent = onEvent;
     this.onState = onState;
+    this.onDropInfo = onDropInfo;
+    this.onError = onError;
     return (
       chatFeed: 'chatrooms.${target.chatroomId}.v2',
       close: () => closes++,
@@ -365,6 +371,41 @@ void main() {
         feed.onState!(false, const []);
         await Future<void>.delayed(const Duration(milliseconds: 50));
         expect(ops, hasLength(6));
+      });
+
+      test('drops and kicksdk\'s errors are log lines, not frames', () async {
+        final feed = FakeFeed();
+        final chat = await engine([feedCore], connectFeed: feed.connect);
+        addTearDown(chat.dispose);
+        final ops = collect(chat);
+        final logs = <ChatEngineLog>[];
+        chat.logs.listen(logs.add);
+        await chat.start({'url': '$kickFeedUrl?chatroom=668'});
+        await until(() => ops.length == 2, reason: 'open and connected');
+
+        feed.onDropInfo!(
+          const ChatDrop('socket closed', retryIn: Duration(seconds: 2)),
+        );
+        // Kick refused this client: kicksdk waits minutes, then comes back as
+        // a new one. The chat is silent meanwhile, so it is worth a warning.
+        feed.onDropInfo!(
+          const ChatDrop(
+            'Kick disconnected: 3501 banned',
+            code: 3501,
+            terminal: true,
+            retryIn: Duration(minutes: 5),
+          ),
+        );
+        feed.onError!(StateError('token refresh failed'), StackTrace.current);
+        await until(() => logs.length == 3, reason: 'three log lines');
+        expect(logs.map((l) => l.level), ['info', 'warn', 'error']);
+        expect(logs[0].message, contains('socket closed'));
+        expect(logs[1].message, allOf(contains('3501'), contains('terminal')));
+        expect(logs[2].message, contains('token refresh failed'));
+        // The core hears nothing of it: the drop's relay:unsubscribed comes
+        // from onState, and the socket stays open.
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(ops, hasLength(2));
       });
 
       test('a malformed feed URL fails like a refused socket', () async {
