@@ -14,6 +14,7 @@ import '../../../domain/models/kick_account.dart';
 import '../../../domain/models/kick_follow.dart';
 import '../../../domain/models/media_ref.dart';
 import '../../auth/widgets/kick_session_warning_dialog.dart';
+import '../../common/widgets/kick_sidebar.dart';
 import '../../player/controllers/video_loader.dart';
 
 const _page = Color(0xff090b0f);
@@ -33,20 +34,6 @@ String _formatViewers(int count) {
     return '${formatted}K viewers';
   }
   return '$count viewers';
-}
-
-String _formatShortViewers(int count) {
-  if (count >= 1000000) {
-    final m = count / 1000000;
-    final formatted = m.toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '');
-    return '${formatted}M';
-  }
-  if (count >= 1000) {
-    final k = count / 1000;
-    final formatted = k.toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '');
-    return '${formatted}K';
-  }
-  return '$count';
 }
 
 /// Kick provider home page: header, navigation sidebar, followed live streams,
@@ -230,18 +217,24 @@ class KickHomeView extends ConsumerWidget {
                         ),
                       ),
                     ),
-                    if (box.maxWidth >= 600) const KickAccountButton(),
-                    Tooltip(
-                      message: kickAuth.value != null
-                          ? 'Connected as @${kickAuth.value?.username ?? 'Kick User'}'
-                          : 'Kick accounts are not connected',
-                      child: Icon(
-                        kickAuth.value != null
-                            ? Icons.account_circle
-                            : Icons.account_circle_outlined,
-                        color: kickAuth.value != null ? _green : Colors.white70,
+                    // The button carries the account's own avatar; the bare icon
+                    // only stands in for it when there is no room for the button.
+                    if (box.maxWidth >= 600)
+                      const KickAccountButton()
+                    else
+                      Tooltip(
+                        message: kickAuth.value != null
+                            ? 'Connected as @${kickAuth.value?.username ?? 'Kick User'}'
+                            : 'Kick accounts are not connected',
+                        child: Icon(
+                          kickAuth.value != null
+                              ? Icons.account_circle
+                              : Icons.account_circle_outlined,
+                          color: kickAuth.value != null
+                              ? _green
+                              : Colors.white70,
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
@@ -252,7 +245,7 @@ class KickHomeView extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (desktop)
-                      _Sidebar(
+                      KickSidebar(
                         onSelectChannel: (slug) => _openChannel(ref, slug),
                       ),
                     Expanded(
@@ -884,275 +877,6 @@ class _LiveCard extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _Sidebar extends ConsumerWidget {
-  const _Sidebar({required this.onSelectChannel});
-
-  final ValueChanged<String> onSelectChannel;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final follows = ref.watch(preferencesProvider.select((p) => p.kickFollows));
-    final followedAsync = ref.watch(followedChannelsProvider);
-    final signedIn = ref.watch(kickAuthProvider).value != null;
-
-    Widget navRow(IconData icon, String label, {bool selected = false}) =>
-        Tooltip(
-          message: label,
-          child: Container(
-            height: 44,
-            margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-              color: selected ? _surface : Colors.transparent,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              children: [
-                const SizedBox(width: 12),
-                Icon(icon, size: 20, color: selected ? _green : Colors.white70),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    label,
-                    style: TextStyle(
-                      color: selected ? Colors.white : Colors.white70,
-                      fontWeight: selected
-                          ? FontWeight.bold
-                          : FontWeight.normal,
-                      fontSize: 14,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-
-    final statuses =
-        followedAsync.value ??
-        [
-          for (final f in follows)
-            KickChannelStatus(
-              slug: f.slug,
-              name: f.name,
-              avatarUrl: f.avatarUrl,
-            ),
-        ];
-    final sortedFollows = [...statuses]
-      ..sort((a, b) {
-        if (a.isLive && !b.isLive) return -1;
-        if (!a.isLive && b.isLive) return 1;
-        final aViewers = a.live?.viewerCount ?? 0;
-        final bViewers = b.live?.viewerCount ?? 0;
-        if (aViewers != bViewers) return bViewers.compareTo(aViewers);
-        return (a.name ?? a.slug).compareTo(b.name ?? b.slug);
-      });
-
-    return Container(
-      width: 240,
-      decoration: const BoxDecoration(
-        border: Border(right: BorderSide(color: _line)),
-      ),
-      child: ListView(
-        primary: false,
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        children: [
-          navRow(Icons.home_rounded, 'Home', selected: true),
-          navRow(Icons.explore_outlined, 'Browse'),
-          navRow(Icons.favorite_border_rounded, 'Following'),
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: Divider(color: _line, height: 1),
-          ),
-          if (follows.isNotEmpty) ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-              child: Text(
-                signedIn ? 'FOLLOWED CHANNELS' : 'VIEWMUX FOLLOWS',
-                style: const TextStyle(
-                  color: Color(0xffa9adb5),
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1,
-                ),
-              ),
-            ),
-            for (final channel in sortedFollows)
-              InkWell(
-                onTap: () => onSelectChannel(channel.slug),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  child: Row(
-                    children: [
-                      CircleAvatar(
-                        radius: 14,
-                        backgroundColor: _surface,
-                        backgroundImage: channel.avatarUrl != null
-                            ? NetworkImage(channel.avatarUrl!)
-                            : null,
-                        child: channel.avatarUrl == null
-                            ? Text(
-                                (channel.name ?? channel.slug).characters.first
-                                    .toUpperCase(),
-                                style: const TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 12,
-                                ),
-                              )
-                            : null,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              channel.name ?? channel.slug,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            Text(
-                              channel.isLive
-                                  ? (channel.live?.category ?? 'Live')
-                                  : 'Offline',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Color(0xffa9adb5),
-                                fontSize: 11,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (channel.isLive) ...[
-                        const SizedBox(width: 6),
-                        Container(
-                          width: 8,
-                          height: 8,
-                          decoration: const BoxDecoration(
-                            color: _green,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        if (channel.live?.viewerCount != null) ...[
-                          const SizedBox(width: 6),
-                          Text(
-                            _formatShortViewers(channel.live!.viewerCount!),
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 11,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-          ],
-          _RecommendedChannels(onSelectChannel: onSelectChannel),
-        ],
-      ),
-    );
-  }
-}
-
-class _RecommendedChannels extends ConsumerWidget {
-  const _RecommendedChannels({required this.onSelectChannel});
-
-  final ValueChanged<String> onSelectChannel;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    // Nothing while loading or when Kick cannot be reached: the sidebar is a
-    // convenience, not a place to show an error.
-    final channels = ref.watch(recommendedChannelsProvider).value;
-    if (channels == null || channels.isEmpty) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Padding(
-          padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
-          child: Text(
-            'RECOMMENDED',
-            style: TextStyle(
-              color: Color(0xffa9adb5),
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 1,
-            ),
-          ),
-        ),
-        for (final channel in channels)
-          InkWell(
-            onTap: () => onSelectChannel(channel.slug),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Row(
-                children: [
-                  CircleAvatar(
-                    radius: 14,
-                    backgroundColor: _surface,
-                    backgroundImage: channel.avatarUrl != null
-                        ? NetworkImage(channel.avatarUrl!)
-                        : null,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          channel.name ?? channel.slug,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        Text(
-                          channel.live?.category ?? 'Live',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Color(0xffa9adb5),
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (channel.live?.viewerCount != null) ...[
-                    const SizedBox(width: 6),
-                    const Icon(Icons.circle, size: 8, color: _green),
-                    const SizedBox(width: 6),
-                    Text(
-                      _formatShortViewers(channel.live!.viewerCount!),
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 11,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-      ],
     );
   }
 }

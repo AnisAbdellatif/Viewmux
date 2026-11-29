@@ -3,17 +3,14 @@ import 'package:viewmux/domain/models/kick_channel_about.dart';
 
 void main() {
   test('socials become fixed-host links; empty ones are dropped', () {
-    final about = KickChannelAbout.fromJson(
-      {
-        'bio': ' hi ',
-        'followers_count': 3300,
-        'instagram': 'Name',
-        'youtube': '@Chan/../evil',
-        'twitter': '',
-        'discord': 'abc',
-      },
-      const [],
-    );
+    final about = KickChannelAbout.fromJson({
+      'bio': ' hi ',
+      'followers_count': 3300,
+      'instagram': 'Name',
+      'youtube': '@Chan/../evil',
+      'twitter': '',
+      'discord': 'abc',
+    }, const []);
     expect(about.bio, 'hi');
     expect(about.followers, 3300);
     expect(about.socials.map((s) => s.network), [

@@ -12,6 +12,7 @@ import '../../../config/providers.dart';
 import '../../../domain/models/kick_follow.dart';
 import '../../../domain/models/media_ref.dart';
 import '../../chat/widgets/kick_chat_panel.dart';
+import '../../common/widgets/kick_sidebar.dart';
 import '../controllers/playback_controller.dart';
 import '../controllers/video_loader.dart';
 import 'kick_about_section.dart';
@@ -136,18 +137,24 @@ class _KickChannelViewState extends ConsumerState<KickChannelView> {
                         ),
                       ),
                     ),
-                    if (box.maxWidth >= 600) const KickAccountButton(),
-                    Tooltip(
-                      message: kickAuth.value != null
-                          ? 'Connected as @${kickAuth.value?.username ?? 'Kick User'}'
-                          : 'Kick accounts are not connected',
-                      child: Icon(
-                        kickAuth.value != null
-                            ? Icons.account_circle
-                            : Icons.account_circle_outlined,
-                        color: kickAuth.value != null ? _green : Colors.white70,
+                    // The button carries the account's own avatar; the bare icon
+                    // only stands in for it when there is no room for the button.
+                    if (box.maxWidth >= 600)
+                      const KickAccountButton()
+                    else
+                      Tooltip(
+                        message: kickAuth.value != null
+                            ? 'Connected as @${kickAuth.value?.username ?? 'Kick User'}'
+                            : 'Kick accounts are not connected',
+                        child: Icon(
+                          kickAuth.value != null
+                              ? Icons.account_circle
+                              : Icons.account_circle_outlined,
+                          color: kickAuth.value != null
+                              ? _green
+                              : Colors.white70,
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
@@ -156,10 +163,12 @@ class _KickChannelViewState extends ConsumerState<KickChannelView> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (desktop)
-                      _Sidebar(
-                        tabId: widget.tabId,
-                        channel: widget.channel,
+                      KickSidebar(
                         expanded: expanded,
+                        currentSlug: widget.channel,
+                        onSelectChannel: (slug) => ref
+                            .read(videoLoaderProvider(widget.tabId).notifier)
+                            .load(MediaRef.kick(slug)),
                       ),
                     Expanded(
                       child: ListView(
@@ -201,160 +210,6 @@ class _KickChannelViewState extends ConsumerState<KickChannelView> {
             ],
           );
         },
-      ),
-    );
-  }
-}
-
-class _Sidebar extends ConsumerWidget {
-  const _Sidebar({
-    required this.tabId,
-    required this.channel,
-    required this.expanded,
-  });
-  final int tabId;
-  final String channel;
-  final bool expanded;
-
-  static String _viewers(int n) => n >= 1000
-      ? '${(n / 1000).toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '')}K'
-      : '$n';
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    Widget row(IconData icon, String label) => Tooltip(
-      message: label,
-      child: SizedBox(
-        height: 48,
-        child: Row(
-          children: [
-            SizedBox(width: 55, child: Icon(icon, size: 21)),
-            if (expanded) Expanded(child: Text(label)),
-          ],
-        ),
-      ),
-    );
-    final signedIn = ref.watch(kickAuthProvider).value != null;
-    final hasFollows = ref.watch(
-      preferencesProvider.select((p) => p.kickFollows.isNotEmpty),
-    );
-    final followed = ref.watch(followedChannelsProvider);
-    final live =
-        [
-          for (final c in followed.value ?? const <KickChannelStatus>[])
-            if (c.isLive) c,
-        ]..sort(
-          (a, b) =>
-              (b.live?.viewerCount ?? 0).compareTo(a.live?.viewerCount ?? 0),
-        );
-    return Container(
-      width: expanded ? 256 : 56,
-      decoration: const BoxDecoration(
-        border: Border(right: BorderSide(color: _line)),
-      ),
-      child: ListView(
-        primary: false,
-        children: [
-          row(Icons.home_outlined, 'Home'),
-          row(Icons.explore_outlined, 'Browse'),
-          row(Icons.favorite_border, 'Following'),
-          const Divider(color: _line),
-          if (expanded)
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text(
-                'Following · live',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-          if (!hasFollows)
-            row(
-              Icons.person_outline,
-              signedIn
-                  ? 'No followed channels'
-                  : 'Connect an account to see follows',
-            )
-          else if (followed.isLoading && live.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Center(
-                child: SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              ),
-            )
-          else if (live.isEmpty)
-            row(Icons.nights_stay_outlined, 'No followed channels are live'),
-          for (final c in live)
-            Tooltip(
-              message:
-                  '${c.name ?? c.slug}${c.live?.category == null ? '' : ' · ${c.live!.category}'}',
-              child: InkWell(
-                onTap: c.slug.toLowerCase() == channel.toLowerCase()
-                    ? null
-                    : () => ref
-                          .read(videoLoaderProvider(tabId).notifier)
-                          .load(MediaRef.kick(c.slug)),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  child: Row(
-                    children: [
-                      CircleAvatar(
-                        radius: 16,
-                        backgroundColor: _surface,
-                        backgroundImage: c.avatarUrl != null
-                            ? NetworkImage(c.avatarUrl!)
-                            : null,
-                        child: c.avatarUrl == null
-                            ? Text(
-                                (c.name ?? c.slug).characters.first
-                                    .toUpperCase(),
-                              )
-                            : null,
-                      ),
-                      if (expanded) ...[
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                c.name ?? c.slug,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              Text(
-                                c.live?.category ?? 'Live',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Color(0xffa9adb5),
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const Icon(Icons.circle, size: 8, color: _green),
-                        if (c.live?.viewerCount case final n?) ...[
-                          const SizedBox(width: 6),
-                          Text(
-                            _viewers(n),
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                        ],
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            ),
-        ],
       ),
     );
   }
@@ -411,6 +266,9 @@ String _grouped(int n) =>
 /// The row under the video, laid out like kick.com's own: avatar, name, title
 /// and category on the left; bell, follow, gift and subscribe on the right
 /// with the viewer count beneath.
+/// Header width from which the title and the actions share a row.
+const _sideBySideWidth = 720.0;
+
 class _ChannelHeader extends ConsumerWidget {
   const _ChannelHeader({required this.tabId, required this.channel});
 
@@ -575,19 +433,25 @@ class _ChannelHeader extends ConsumerWidget {
       ],
     );
 
-    final right = Column(
-      crossAxisAlignment: CrossAxisAlignment.end,
+    // Beside the title the actions hug the right edge; stacked under it they
+    // line up with the avatar. Wrap, so a narrow pane flows the buttons onto a
+    // second line instead of overflowing.
+    Widget right(bool wide) => Column(
+      crossAxisAlignment: wide
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          alignment: wide ? WrapAlignment.end : WrapAlignment.start,
           children: [
             square(
               'Notifications (on kick.com)',
               const Icon(Icons.notifications_none),
               openOnKick,
             ),
-            const SizedBox(width: 8),
             square(
               followed ? 'Unfollow channel' : 'Follow channel',
               Icon(
@@ -598,7 +462,6 @@ class _ChannelHeader extends ConsumerWidget {
                   .read(preferencesProvider.notifier)
                   .toggleKickFollow(KickFollow(slug: channel, name: channel)),
             ),
-            const SizedBox(width: 8),
             FilledButton.icon(
               style: FilledButton.styleFrom(
                 backgroundColor: _surface,
@@ -609,7 +472,6 @@ class _ChannelHeader extends ConsumerWidget {
               icon: const Icon(Icons.card_giftcard),
               label: const Text('Gift Subs'),
             ),
-            const SizedBox(width: 8),
             FilledButton.icon(
               style: FilledButton.styleFrom(
                 backgroundColor: _green,
@@ -659,18 +521,21 @@ class _ChannelHeader extends ConsumerWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
       child: LayoutBuilder(
-        builder: (context, box) => box.maxWidth >= 900
+        // The action block is about 400 px wide, so side by side needs that
+        // plus room for the title; 900 left a 890 px pane stacked, where
+        // kick.com's own header still sits in one row.
+        builder: (context, box) => box.maxWidth >= _sideBySideWidth
             ? Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(child: left),
                   const SizedBox(width: 16),
-                  right,
+                  right(true),
                 ],
               )
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: [left, const SizedBox(height: 16), right],
+                children: [left, const SizedBox(height: 16), right(false)],
               ),
       ),
     );

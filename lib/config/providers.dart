@@ -177,6 +177,8 @@ final class FollowedChannelsController
   }
 
   Future<void> refresh() async {
+    // The sidebar's recommendations refresh together with the follows' status.
+    ref.invalidate(recommendedChannelsProvider);
     state = const AsyncValue.loading();
     state = await AsyncValue.guard(() async {
       final follows = ref.read(preferencesProvider).kickFollows;
