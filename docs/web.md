@@ -65,5 +65,12 @@ the chat header (`lib/web/chat/chat_server.dart`): **Dev**
 show the frame; only dev lists `http://localhost:*` today. The page runs its own feed relay, so
 nothing in this repo serves chat.
 
-`server/` is the earlier in-house chat relay and static server, kept for now; the
-web build no longer uses its `/feed` route.
+## Master-playlist server
+
+Kick's HLS master playlist answers CORS only for kick.com-type origins, so the
+browser cannot fetch it from our origin. `server/` serves it:
+`GET <HLS_BASE>/hls/<slug>.m3u8` (see `server/README.md`). Only that few-KB file
+passes through; variants and segments go browser to Kick. Playback needs it
+running. Dev: `cd server && ALLOWED_ORIGINS=http://localhost:8080 dart run bin/relay.dart`
+(port 8787), then the web app. Production: set `--dart-define=HLS_BASE=` to the
+server's origin (empty = same origin, when the server also hosts the build).

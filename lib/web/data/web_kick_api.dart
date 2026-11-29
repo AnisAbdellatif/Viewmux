@@ -7,6 +7,7 @@ import 'package:web/web.dart' as web;
 import '../../domain/models/kick_channel_about.dart';
 import '../../domain/models/kick_emote.dart';
 import '../../domain/models/kick_follow.dart';
+import '../config.dart';
 
 /// Raised for anything the viewer should be told in words ("offline", "no such
 /// channel"). Browser twin of the desktop `KickException`, which cannot be
@@ -73,7 +74,9 @@ final class WebKickApi {
       slug: slug,
       name: name,
       title: title == null || title.isEmpty ? '$name on Kick' : title,
-      playbackUrl: Uri.parse(playbackUrl),
+      // Kick's master playlist refuses CORS from our origin, so it goes through
+      // server/ (variants and segments still come straight from Kick).
+      playbackUrl: Uri.parse('$hlsBase/hls/${slug.toLowerCase()}.m3u8'),
       bio: c['bio'] as String?,
       avatarUrl: c['profile_pic'] as String?,
     );
