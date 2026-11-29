@@ -15,8 +15,8 @@ set -eu
 app_id='com.example.better_yt'
 binary='better_yt'
 
-here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-project=$(CDPATH= cd -- "$here/../.." && pwd)
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+project=$(CDPATH='' cd -- "$here/../.." && pwd)
 bundle=${1:-"$project/build/linux/x64/release/bundle"}
 
 if [ ! -d "$bundle" ]; then
@@ -24,7 +24,7 @@ if [ ! -d "$bundle" ]; then
   echo "Build one first:  flutter build linux --release" >&2
   exit 1
 fi
-bundle=$(CDPATH= cd -- "$bundle" && pwd)
+bundle=$(CDPATH='' cd -- "$bundle" && pwd)
 
 if [ ! -x "$bundle/$binary" ]; then
   echo "No executable at $bundle/$binary" >&2
