@@ -46,7 +46,7 @@ dependencies:
   # Kick's realtime chat feed (Centrifugo, which only takes Origin: kick.com),
   # under the chat engine. Its build hook downloads a precompiled, checksummed
   # native library for Linux and Windows; Rust is needed only as its fallback.
-  kicksdk: 0.4.0-beta.3
+  kicksdk: 0.4.0-beta.4
   # Kick chat badges that BetterChat draws rather than links: small SVG
   # documents (docs/core-protocol.md, "Badges").
   flutter_svg: ^2.3.0
