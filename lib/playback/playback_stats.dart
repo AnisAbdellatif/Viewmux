@@ -12,8 +12,9 @@ typedef CachedRange = ({Duration start, Duration end});
 /// Everything here is read from libmdk or from the format yt-dlp resolved —
 /// nothing is estimated. Fields that this stack cannot report are absent
 /// rather than zero: libmdk's Dart API exposes no dropped-frame counter, so
-/// there is no dropped-frame line, and inventing one would be worse than
-/// leaving the panel shorter than YouTube's.
+/// there is no dropped-frame line (stalls are measured from the position
+/// instead), and inventing one would be worse than leaving the panel shorter
+/// than YouTube's.
 final class PlaybackStats {
   const PlaybackStats({
     required this.videoId,
@@ -22,6 +23,9 @@ final class PlaybackStats {
     this.track,
     this.audio,
     this.decoder,
+    this.stalledTotal = Duration.zero,
+    this.stalledRecent = Duration.zero,
+    this.stallWindow = Duration.zero,
     this.decodedWidth,
     this.decodedHeight,
     this.decodedFrameRate,
@@ -53,6 +57,13 @@ final class PlaybackStats {
 
   /// What libmdk opened, e.g. `MFT`, `D3D11`, `VAAPI`, `FFmpeg`, `dav1d`.
   final String? decoder;
+
+  /// Time playback stood still while it should have been moving, since the
+  /// video opened and within the last [stallWindow]. Not dropped frames:
+  /// libmdk reports none, so this is measured from the position instead.
+  final Duration stalledTotal;
+  final Duration stalledRecent;
+  final Duration stallWindow;
 
   /// The frame size and rate libmdk is actually decoding, which is not
   /// necessarily what the format list advertised.
@@ -107,9 +118,7 @@ final class PlaybackStats {
   String? get decodedLabel {
     if (decodedWidth == null || decodedHeight == null) return null;
     final rate = decodedFrameRate;
-    final suffix = rate == null || rate <= 0
-        ? ''
-        : '@${rate.round()}';
+    final suffix = rate == null || rate <= 0 ? '' : '@${rate.round()}';
     return '${decodedWidth}x$decodedHeight$suffix';
   }
 }

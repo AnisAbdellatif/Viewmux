@@ -81,6 +81,11 @@ class _StatsPanelState extends ConsumerState<StatsPanel> {
         ('Cached regions', _cached(stats)),
         ('Position', '${_clock(stats.position)} / ${_clock(stats.duration)}'),
       ],
+      ('Stalled (total)', _seconds(stats.stalledTotal)),
+      (
+        'Stalled (last ${stats.stallWindow.inSeconds} s)',
+        _seconds(stats.stalledRecent),
+      ),
       ('Volume', '${(stats.volume * 100).round()}%'),
       // Only when it is not normal: a row that always reads 1x is noise, but
       // a forgotten 2x is exactly the kind of thing this panel is opened to

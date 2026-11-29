@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -33,14 +34,16 @@ final class FvpPlayer extends ChangeNotifier {
   static const _videoDecoders = <String, List<String>>{
     'windows': ['MFT:d3d=11', 'D3D11', 'DXVA', 'CUDA', 'FFmpeg', 'dav1d'],
     'linux': ['VAAPI', 'CUDA', 'VDPAU', 'FFmpeg', 'dav1d'],
+    'macos': ['VT', 'hap', 'FFmpeg', 'dav1d'],
   };
   static const _fallbackDecoders = ['FFmpeg', 'dav1d'];
 
   /// The priority list this platform will be asked to decode with, for the
   /// settings tab to show. What libmdk actually picked is reported per-video
   /// by [decoder].
-  static List<String> get platformVideoDecoders =>
-      _videoDecoders[Platform.operatingSystem] ?? _fallbackDecoders;
+  static List<String> videoDecoders({required bool hardware}) => hardware
+      ? _videoDecoders[Platform.operatingSystem] ?? _fallbackDecoders
+      : _fallbackDecoders;
 
   /// The scrubber only needs to look live, not be frame-accurate; libmdk has
   /// no position stream, so this polls.
@@ -141,6 +144,9 @@ final class FvpPlayer extends ChangeNotifier {
   List<CachedRange> _bufferedRanges = const [];
   Duration? _cacheWindow = Preferences.defaultCacheWindow;
   Duration _startBuffer = Preferences.defaultStartBuffer;
+
+  /// Read by [open], so a change applies to the next video opened.
+  bool hardwareDecoding = true;
   double _playbackRate = 1;
   double? _aspectRatio;
   bool _resumeAfterPrebuffer = false;
@@ -158,6 +164,37 @@ final class FvpPlayer extends ChangeNotifier {
   String? _decoder;
   String? _errorMessage;
   bool _disposed = false;
+
+  /// How long a stream that should be playing may go without the position
+  /// moving or any data arriving before it counts as a lost connection.
+  /// Long enough to ride out FFmpeg's own `avio.reconnect` on a broadcast and
+  /// a slow first segment, short enough that a dropout is not a mystery.
+  static const _connectionTimeout = Duration(seconds: 12);
+
+  /// A video this close to its end that stops has finished, not dropped.
+  static const _endSlack = Duration(seconds: 2);
+
+  bool _connectionLost = false;
+
+  /// Set by [abandonReconnect], so an ended broadcast is not re-resolved
+  /// every [_connectionTimeout] for as long as the tab stays open.
+  bool _watchdogOff = false;
+  String? _reconnectReason;
+  DateTime? _starvedSince;
+
+  /// Whether the current video has shown frames. A failure after that is the
+  /// network or an expired link, not a stream that never worked — kept across
+  /// reopens of the same video so a reconnect that fails keeps retrying.
+  bool _everPlayed = false;
+
+  /// How far back the "recent" stall figure looks.
+  static const stallWindow = Duration(seconds: 30);
+  // A tick that arrives later than this (app suspended, machine asleep) is
+  // not counted as playback standing still.
+  static const _maxStallStep = Duration(seconds: 1);
+  DateTime? _lastTickAt;
+  Duration _stallTotal = Duration.zero;
+  final Queue<({DateTime at, Duration length})> _stalls = Queue();
 
   /// The native texture to paint, published by libmdk as it becomes available.
   ///
@@ -264,6 +301,30 @@ final class FvpPlayer extends ChangeNotifier {
 
   String? get errorMessage => _errorMessage;
 
+  /// Set when the stream has stalled or dropped and needs resolving again.
+  /// The player cannot do that itself — fresh URLs come from the repository —
+  /// so it only says so; `VideoLoader` reconnects. Cleared by [open].
+  bool get connectionLost => _connectionLost;
+
+  /// Why the last reconnect attempt failed, e.g. the channel being offline.
+  String? get reconnectReason => _reconnectReason;
+
+  set reconnectReason(String? value) {
+    if (value == _reconnectReason) return;
+    _reconnectReason = value;
+    notifyListeners();
+  }
+
+  /// Gives up on reconnecting and leaves the player as it is — for a
+  /// broadcast that has ended for good.
+  void abandonReconnect() {
+    if (!_connectionLost) return;
+    _connectionLost = false;
+    _reconnectReason = null;
+    _watchdogOff = true;
+    notifyListeners();
+  }
+
   bool get isPlaying => _phase == PlaybackPhase.playing;
   bool get isBusy =>
       _phase == PlaybackPhase.opening || _phase == PlaybackPhase.buffering;
@@ -272,14 +333,14 @@ final class FvpPlayer extends ChangeNotifier {
   /// libmdk's log level, overridable for diagnosis:
   /// `--dart-define=MDK_LOG=debug`.
   ///
-  /// Warnings by default, because libmdk at `info` and above narrates every
+  /// Errors only by default (warnings were routine noise); `info` and above narrate every
   /// packet. But when a stream refuses to open, the reason is *only* in
   /// libmdk's own log — the app sees a single `MediaStatus.invalid` bit and
   /// can say no more than "that stream could not be opened". Being able to
   /// turn the volume up without editing code is worth the six lines.
   static const _logLevelName = String.fromEnvironment(
     'MDK_LOG',
-    defaultValue: 'warning',
+    defaultValue: 'error',
   );
 
   static void _configureGlobals() {
@@ -290,7 +351,7 @@ final class FvpPlayer extends ChangeNotifier {
       'info' => mdk.LogLevel.info,
       'debug' => mdk.LogLevel.debug,
       'all' => mdk.LogLevel.all,
-      _ => mdk.LogLevel.warning,
+      _ => mdk.LogLevel.error,
     });
     // The level alone prints nothing. fvp's native plugin takes over libmdk's
     // log and forwards it to Dart, where it is dropped unless a handler is
@@ -398,7 +459,15 @@ final class FvpPlayer extends ChangeNotifier {
     _prebufferDrained = false;
     // A quality or audio switch reopens the same video and keeps the speed;
     // anything else is a new video, which starts at normal.
-    if (video.id != previousId) _playbackRate = 1;
+    if (video.id != previousId) {
+      _playbackRate = 1;
+      _everPlayed = false;
+      _resetStalls();
+    }
+    _connectionLost = false;
+    _watchdogOff = false;
+    _reconnectReason = null;
+    _starvedSince = null;
     _isLive = video.isLive;
     _liveEdge = Duration.zero;
     _lastLiveJump = null;
@@ -411,8 +480,7 @@ final class FvpPlayer extends ChangeNotifier {
     _phase = PlaybackPhase.opening;
     notifyListeners();
 
-    player.videoDecoders =
-        _videoDecoders[Platform.operatingSystem] ?? _fallbackDecoders;
+    player.videoDecoders = videoDecoders(hardware: hardwareDecoding);
 
     if (video.isLive) {
       // A broadcast is watched for hours, and a connection that drops halfway
@@ -577,9 +645,14 @@ final class FvpPlayer extends ChangeNotifier {
       track: _track,
       audio: _audio,
       decoder: _decoder,
+      stalledTotal: _stallTotal,
+      stalledRecent: _stalls.fold(Duration.zero, (sum, e) => sum + e.length),
+      stallWindow: stallWindow,
       decodedWidth: videoCodec?.width,
       decodedHeight: videoCodec?.height,
-      decodedFrameRate: videoCodec?.frameRate,
+      // libmdk's codec frame_rate is derived from the stream timebase and
+      // reads 120 on a 60 fps HLS stream; the track's own FRAME-RATE is exact.
+      decodedFrameRate: _track?.fps?.toDouble() ?? videoCodec?.frameRate,
       pixelFormat: videoCodec?.formatName,
       container: info.format,
       // libmdk reports bits per second and updates it as it plays.
@@ -755,7 +828,44 @@ final class FvpPlayer extends ChangeNotifier {
     _isLive = false;
     _liveEdge = Duration.zero;
     _lastLiveJump = null;
+    _connectionLost = false;
+    _reconnectReason = null;
+    _starvedSince = null;
+    _everPlayed = false;
+    _resetStalls();
     _setPhase(PlaybackPhase.idle);
+  }
+
+  void _resetStalls() {
+    _lastTickAt = null;
+    _stallTotal = Duration.zero;
+    _stalls.clear();
+  }
+
+  /// Time the wall clock ran while the position did not, for a stream that
+  /// should be moving. Measured here because libmdk exposes no dropped-frame
+  /// counter; this is the closest thing the stack can honestly report, and it
+  /// counts a starved buffer, not individual frames. Excludes the first load
+  /// ([_everPlayed]) and the pre-roll hold, which are waits the viewer asked
+  /// for.
+  void _recordStall(bool advanced) {
+    final now = DateTime.now();
+    final last = _lastTickAt;
+    _lastTickAt = now;
+    while (_stalls.isNotEmpty &&
+        now.difference(_stalls.first.at) > stallWindow) {
+      _stalls.removeFirst();
+    }
+    if (last == null || advanced || !_everPlayed || _resumeAfterPrebuffer) {
+      return;
+    }
+    if (_phase != PlaybackPhase.playing && _phase != PlaybackPhase.buffering) {
+      return;
+    }
+    final step = now.difference(last);
+    if (step > _maxStallStep) return;
+    _stallTotal += step;
+    _stalls.add((at: now, length: step));
   }
 
   void _startTicker() {
@@ -821,6 +931,19 @@ final class FvpPlayer extends ChangeNotifier {
       }
 
       final advanced = position != _position;
+      if (advanced) _everPlayed = true;
+      _recordStall(advanced);
+      // Before the early return below: a dead connection is precisely a tick
+      // where nothing changed.
+      _watchConnection(
+        position: position,
+        progressed:
+            advanced ||
+            (_isLive
+                ? infoChanged
+                : buffered != _buffered ||
+                      !listEquals(ranges, _bufferedRanges)),
+      );
       // infoChanged covers the stalled-broadcast case: the position stops
       // moving while the live edge keeps advancing, which is precisely what
       // the jump below exists to catch.
@@ -847,6 +970,43 @@ final class FvpPlayer extends ChangeNotifier {
       notifyListeners();
     });
   }
+
+  /// Flags a stream that should be playing but has neither moved nor received
+  /// anything for [_connectionTimeout]. "Received" is the buffer for a video
+  /// and the live edge for a broadcast, so slow-but-alive never trips it.
+  void _watchConnection({
+    required Duration position,
+    required bool progressed,
+  }) {
+    if (_connectionLost ||
+        _watchdogOff ||
+        progressed ||
+        !_wantsToPlay(position)) {
+      _starvedSince = null;
+      return;
+    }
+    final now = DateTime.now();
+    final since = _starvedSince ??= now;
+    if (now.difference(since) < _connectionTimeout) return;
+    _connectionLost = true;
+    notifyListeners();
+  }
+
+  bool _wantsToPlay(Duration position) => switch (_phase) {
+    PlaybackPhase.opening ||
+    PlaybackPhase.buffering ||
+    PlaybackPhase.playing => true,
+    // A dropped connection often reads as the end: FFmpeg gives up and libmdk
+    // stops. A broadcast never ends on its own terms here — if it really has,
+    // re-resolving says so — and a video that stops short of its length has
+    // not finished.
+    PlaybackPhase.ended =>
+      _isLive ||
+          (_duration > Duration.zero && position < _duration - _endSlack),
+    // The pre-roll hold pauses libmdk while waiting on data.
+    PlaybackPhase.paused => _resumeAfterPrebuffer,
+    PlaybackPhase.idle || PlaybackPhase.failed => false,
+  };
 
   /// True once nothing [_readMediaInfo] fetches can still change.
   bool get _mediaInfoSettled =>
@@ -925,6 +1085,9 @@ final class FvpPlayer extends ChangeNotifier {
   ) {
     final status = change.newValue;
     if (status.test(mdk.MediaStatus.invalid)) {
+      // Mid-stream, this is the network or an expired link: reconnect rather
+      // than leave the viewer an error to act on.
+      if (_everPlayed) _connectionLost = true;
       _fail(
         'That stream could not be opened. The link may have expired — try '
         'loading the video again.',
