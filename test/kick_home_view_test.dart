@@ -58,6 +58,42 @@ void main() {
   }
 
   group('KickHomeView', () {
+    testWidgets('signed out, the follow field adds channels locally', (
+      tester,
+    ) async {
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(cache),
+          kickAuthProvider.overrideWith(FakeSignedOutKickAuth.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await tester.pumpWidget(
+        buildApp(const KickHomeView(tabId: 1), container),
+      );
+      await tester.pumpAndSettle();
+
+      final field = find.widgetWithText(
+        TextField,
+        'Follow a channel: name or kick.com link',
+      );
+      for (final input in ['https://kick.com/SomeOne', 'someone']) {
+        await tester.enterText(field, input);
+        await tester.tap(find.widgetWithText(FilledButton, 'Follow'));
+        await tester.pump();
+      }
+
+      // The second entry is the same channel and must not unfollow it.
+      expect(
+        container.read(preferencesProvider).kickFollows.map((f) => f.slug),
+        ['someone'],
+      );
+    });
+
     testWidgets('shows prompt and suggestion chips when kickFollows is empty', (
       tester,
     ) async {
@@ -78,13 +114,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Kick account not connected'), findsOneWidget);
-      expect(
-        find.text(
-          'Connect with your Kick session token to automatically sync your followed channels and live stream previews.',
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('Following locally with Viewmux'), findsOneWidget);
       expect(find.text('Connect Kick Account'), findsOneWidget);
       expect(find.text('xqc'), findsWidgets);
       expect(find.text('trainwreckstv'), findsWidgets);
@@ -205,8 +235,8 @@ void main() {
         expect(find.text('Streamer Two'), findsWidgets);
         expect(find.text('Offline'), findsWidgets);
 
-        // Sidebar followed channels
-        expect(find.text('FOLLOWED CHANNELS'), findsOneWidget);
+        // Signed out: the sidebar names the list as Viewmux's own.
+        expect(find.text('VIEWMUX FOLLOWS'), findsOneWidget);
 
         // Tapping live card triggers load on videoLoaderProvider
         expect(

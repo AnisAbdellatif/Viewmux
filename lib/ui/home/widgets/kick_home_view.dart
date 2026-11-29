@@ -901,6 +901,7 @@ class _Sidebar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final follows = ref.watch(preferencesProvider.select((p) => p.kickFollows));
     final followedAsync = ref.watch(followedChannelsProvider);
+    final signedIn = ref.watch(kickAuthProvider).value != null;
 
     Widget navRow(IconData icon, String label, {bool selected = false}) =>
         Tooltip(
@@ -1035,11 +1036,11 @@ class _Sidebar extends ConsumerWidget {
                 ),
               ),
           ] else ...[
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 8, 16, 8),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
               child: Text(
-                'FOLLOWED CHANNELS',
-                style: TextStyle(
+                signedIn ? 'FOLLOWED CHANNELS' : 'VIEWMUX FOLLOWS',
+                style: const TextStyle(
                   color: Color(0xffa9adb5),
                   fontSize: 11,
                   fontWeight: FontWeight.bold,
@@ -1518,7 +1519,7 @@ class _KickAccountStatusCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Kick account not connected',
+                      'Following locally with Viewmux',
                       style: TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.bold,
@@ -1527,19 +1528,25 @@ class _KickAccountStatusCard extends StatelessWidget {
                     ),
                     SizedBox(height: 4),
                     Text(
-                      'Connect with your Kick session token to automatically sync your followed channels and live stream previews.',
+                      'No Kick account needed: follows are stored on this device and their live previews show below. Connect your Kick account only if you want to import the channels you follow on kick.com.',
                       style: TextStyle(color: Color(0xffa9adb5), fontSize: 13),
                     ),
                   ],
                 ),
               ),
               const SizedBox(width: 12),
-              FilledButton.tonal(
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  side: const BorderSide(color: _line),
+                  foregroundColor: Colors.white,
+                ),
                 onPressed: onConnect,
                 child: const Text('Connect Kick Account'),
               ),
             ],
           ),
+          const SizedBox(height: 16),
+          const _LocalFollowField(),
           if (suggestedChannels != null) ...[
             const SizedBox(height: 16),
             const Divider(color: _line, height: 1),
@@ -1548,6 +1555,79 @@ class _KickAccountStatusCard extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// Adds a channel to Viewmux's own follow list, no Kick account involved.
+class _LocalFollowField extends ConsumerStatefulWidget {
+  const _LocalFollowField();
+
+  @override
+  ConsumerState<_LocalFollowField> createState() => _LocalFollowFieldState();
+}
+
+class _LocalFollowFieldState extends ConsumerState<_LocalFollowField> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final input = _controller.text.trim();
+    if (input.isEmpty) return;
+    final slug = switch (MediaLink.parse(input)) {
+      MediaRef(site: MediaSite.kick, :final id) => id,
+      // A bare word never parses as Kick (it could be a search), but here
+      // the field only takes channels, so a bare word is a slug.
+      _ => input.split('/').last.split('?').first,
+    };
+    if (slug.isEmpty) return;
+    final prefs = ref.read(preferencesProvider.notifier);
+    // toggle would unfollow an existing channel; this field only adds.
+    if (!prefs.isKickFollowed(slug)) {
+      prefs.toggleKickFollow(KickFollow(slug: slug, name: slug));
+    }
+    _controller.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: TextField(
+            controller: _controller,
+            style: const TextStyle(color: Colors.white, fontSize: 14),
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9_\-/:.]')),
+            ],
+            decoration: const InputDecoration(
+              isDense: true,
+              hintText: 'Follow a channel: name or kick.com link',
+              hintStyle: TextStyle(color: Color(0xff6b7079)),
+              border: OutlineInputBorder(),
+              enabledBorder: OutlineInputBorder(
+                borderSide: BorderSide(color: _line),
+              ),
+            ),
+            onSubmitted: (_) => _submit(),
+          ),
+        ),
+        const SizedBox(width: 8),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: _green,
+            foregroundColor: Colors.black,
+          ),
+          onPressed: _submit,
+          icon: const Icon(Icons.add, size: 18),
+          label: const Text('Follow'),
+        ),
+      ],
     );
   }
 }

@@ -73,8 +73,15 @@ class KickAuthController extends AsyncNotifier<KickAccount?> {
   Future<void> syncFollows() async {
     if (state.value case final account?) {
       final service = ref.read(kickSessionServiceProvider);
-      final follows = await service.fetchFollowedChannels(account.sessionToken);
-      await ref.read(preferencesProvider.notifier).setKickFollows(follows);
+      final remote = await service.fetchFollowedChannels(account.sessionToken);
+      // Merged, not replaced: follows made locally before connecting (or
+      // that kick.com doesn't know about) must survive a sync.
+      final local = ref.read(preferencesProvider).kickFollows;
+      final known = {for (final f in local) f.slug};
+      await ref.read(preferencesProvider.notifier).setKickFollows([
+        ...local,
+        ...remote.where((f) => !known.contains(f.slug)),
+      ]);
     }
   }
 
