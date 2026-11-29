@@ -18,6 +18,9 @@ for f in amazon-ivs-player.min.js amazon-ivs-wasmworker.min.js amazon-ivs-wasmwo
     continue
   fi
   echo "fetching $f"
-  curl -fSL "https://player.live-video.net/$version/$f" -o "$dir/$f.part"
+  # --compressed: the CDN serves the .wasm gzip-encoded, and without it curl
+  # saves the gzip bytes, which the browser then cannot instantiate (the
+  # player just sits in Idle, no error).
+  curl -fSL --compressed "https://player.live-video.net/$version/$f" -o "$dir/$f.part"
   mv "$dir/$f.part" "$dir/$f"
 done
