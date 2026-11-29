@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../config/providers.dart';
 import '../../../data/services/google_oauth_service.dart';
 import '../../auth/controllers/auth_controller.dart';
+import '../../auth/widgets/kick_session_token_dialog.dart';
 import '../../auth/widgets/kick_session_warning_dialog.dart';
 import 'settings_layout.dart';
 
@@ -111,6 +112,15 @@ class AccountSection extends ConsumerWidget {
                             ref.read(kickAuthProvider.notifier).syncFollows(),
                         icon: const Icon(Icons.sync, size: 18),
                         label: const Text('Sync'),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        onPressed: () => showKickSessionTokenDialog(
+                          context,
+                          account.sessionToken,
+                        ),
+                        icon: const Icon(Icons.key, size: 18),
+                        label: const Text('Show token'),
                       ),
                       const SizedBox(width: 8),
                       OutlinedButton.icon(
