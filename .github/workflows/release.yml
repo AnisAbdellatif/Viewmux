@@ -17,7 +17,7 @@ jobs:
       tag: ${{ steps.plan.outputs.tag }}
       prerelease: ${{ steps.plan.outputs.prerelease }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - id: plan
@@ -58,7 +58,7 @@ jobs:
       VERSION: ${{ needs.plan.outputs.version }}
       PLATFORM: ${{ matrix.platform }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Platform present?
         id: has
         shell: bash
@@ -84,7 +84,7 @@ jobs:
             macos) ditto -c -k --keepParent build/macos/Build/Products/Release/*.app "dist/viewmux-$VERSION-macos.zip" ;;
           esac
       - if: steps.has.outputs.yes == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: viewmux-${{ matrix.platform }}
           path: dist/*
@@ -97,7 +97,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
