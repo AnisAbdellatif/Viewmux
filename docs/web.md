@@ -17,10 +17,8 @@ flutter build web -t lib/web/main.dart --release
 flutter run -d chrome -t lib/web/main.dart
 ```
 
-Defines (`--dart-define=NAME=value`): `BETTERCHAT_URL` (where BetterChat is
-served, default `https://betterchat.tech`; use `https://dev.betterchat.tech`
-against the dev deployment) and `IVS_BASE` (where the Amazon IVS Player files
-are served from, default `/ivs/1.56.2`).
+Define (`--dart-define=NAME=value`): `IVS_BASE` (where the Amazon IVS Player
+files are served from, default `/ivs/1.56.2`).
 
 ## Hosting: SPA fallback
 
@@ -58,9 +56,13 @@ The web player drives the Amazon IVS Player Web SDK (what kick.com itself uses) 
 ## Chat
 
 The chat column is BetterChat's own page, framed (`lib/web/chat/web_chat_panel.dart`):
-`<BETTERCHAT_URL>/<channel>?embed=1`. BetterChat's `FRAME_ANCESTORS` setting must
-list this app's origin (`config/deploy*.yml` in the BetterChat repo), otherwise
-the browser refuses to show the frame. The page runs its own feed relay, so
+`<server>/<channel>?embed=1`. The server is a viewer setting, the server icon in
+the chat header (`lib/web/chat/chat_server.dart`): **Dev**
+(`https://dev.betterchat.tech`, the default for now) or **Production**
+(`https://betterchat.tech`). It is kept in localStorage. BetterChat's
+`FRAME_ANCESTORS` must list this app's origin on whichever server is chosen
+(`config/deploy*.yml` in the BetterChat repo), otherwise the browser refuses to
+show the frame; only dev lists `http://localhost:*` today. The page runs its own feed relay, so
 nothing in this repo serves chat.
 
 `server/` is the earlier in-house chat relay and static server, kept for now; the
