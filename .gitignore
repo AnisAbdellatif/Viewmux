@@ -57,3 +57,17 @@ oauth_client.json
 # pinned version and a distro package is not a substitute. See the README.
 # They are ~56 MB together, so if updating them often becomes a habit, move
 # them to Git LFS rather than growing history by that much each time.
+
+# tokenade — per-project cache / scaffold flag / dedup refs
+.tokenade/
+
+# tokenade — legacy per-project embedding model cache (now global)
+.fastembed_cache/
+
+# graphify — commit graph.json, GRAPH_REPORT.md and manifest.json; the rest is
+# per-machine (absolute interpreter/root paths, token tallies) or regenerable.
+graphify-out/cache/
+graphify-out/*.html
+graphify-out/.graphify_python
+graphify-out/.graphify_root
+graphify-out/cost.json
