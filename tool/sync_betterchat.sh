@@ -67,4 +67,5 @@ cp "$assets/VERSION" "$test_fixtures/VERSION"
 
 echo "BetterChat ${commit:0:12}$([[ $modified == true ]] && echo ' (with uncommitted changes)'), protocol $protocol"
 echo "  -> ${assets#"$root"/}/"
-echo "  -> ${test_fixtures#"$root"/}/ ($(ls "$test_fixtures/scenarios" | grep -c '\.expected\.json$') scenarios)"
+expected=("$test_fixtures"/scenarios/*.expected.json)
+echo "  -> ${test_fixtures#"$root"/}/ (${#expected[@]} scenarios)"
