@@ -1,0 +1,66 @@
+# Pre-flight checklist
+
+Run the items for what you touched before every push. They are the commands
+`.github/workflows/ci.yml` runs, with the same flags. If CI changes, change this
+file in the same commit.
+
+## Always
+
+```sh
+flutter pub get
+flutter analyze --no-fatal-infos   # plain `flutter analyze` exits 1 on the existing infos
+flutter test
+scripts/check-version.sh           # manifests agree
+```
+
+There is deliberately no `dart format` gate: the tree is not formatted to the
+default width, so a gate would fail on code nobody touched. Never run
+`dart format .` over the repo to "fix" that; it rewrites dozens of files.
+
+## Scripts and workflows
+
+Anything under `scripts/`, `linux/packaging/`, any `*.sh`, or `.github/`:
+
+```sh
+for f in $(git ls-files '*.sh'); do bash -n "$f"; done
+shellcheck $(git ls-files '*.sh')   # CI fails on info-level findings too
+actionlint
+```
+
+If you use `sed`/`perl` with a `$` inside single quotes, add
+`# shellcheck disable=SC2016` with a one-line reason.
+
+## Release path changed
+
+Touched `release.yml`, `scripts/set-version.sh`, `scripts/check-version.sh`, or
+the version in `pubspec.yaml`: dry-run on your branch (the branch must be on
+GitHub). Set a pre-release version first if a beta is coming.
+
+```sh
+gh workflow run release.yml --ref <branch>
+gh run watch
+```
+
+The dry run plans and builds; it publishes nothing. `workflow_dispatch` only works
+once `release.yml` exists on `main` (the default branch); before that, `gh` gets a 404.
+
+## Before tagging
+
+- CI on the exact commit to be tagged is green.
+- The release dry run passed on that same commit.
+- `docs/releasing.md` has the rest.
+
+## Missing toolchain
+
+If a check cannot run locally (no Linux/Windows toolchain, no `actionlint`), say
+so in the commit or PR message and watch that CI job. For the shell checks the
+fallback is `bash -n` alone; CI's `scripts` job covers the rest.
+
+## Failure log
+
+Every red CI or release run gets a row. If no item above would have caught it,
+add one.
+
+| Date | Run | Failed | Missed check / fix |
+|------|-----|--------|--------------------|
+| 2026-11-29 | (local, pre-push) | `shellcheck` SC1007 on `CDPATH= cd` in `linux/packaging/*.sh`; `tool/*.sh` glob matched nothing | Item added: shellcheck over `git ls-files '*.sh'`. Fixed `CDPATH=''`. |

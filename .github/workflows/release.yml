@@ -1,0 +1,112 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  # Dry run: plans and builds the current ref, publishes nothing.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: plan
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" = tag ]; then
+            tag=$REF_NAME
+            [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "bad tag $tag" >&2; exit 1; }
+            version=$(scripts/check-version.sh "$tag")
+          else
+            version=$(scripts/check-version.sh)   # dry run: the manifests are the truth
+            tag=v$version
+          fi
+          if [[ $version == *-* ]]; then prerelease=true; branch=dev; else prerelease=false; branch=main; fi
+          git fetch --no-tags origin "$branch"
+          git merge-base --is-ancestor HEAD "origin/$branch" ||
+            { echo "$tag is not on $branch" >&2; exit 1; }
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "prerelease=$prerelease"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, platform: linux}
+          - {os: windows-latest, platform: windows}
+          - {os: macos-latest, platform: macos}
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Platform present?
+        id: has
+        shell: bash
+        run: |
+          if [ -d "$PLATFORM" ]; then echo "yes=true" >> "$GITHUB_OUTPUT"; else echo "no $PLATFORM runner on this branch"; fi
+      - if: steps.has.outputs.yes == 'true' && matrix.platform == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev libsecret-1-dev libjsoncpp-dev
+      - if: steps.has.outputs.yes == 'true'
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - if: steps.has.outputs.yes == 'true'
+        shell: bash
+        # The pre-release part cannot go in --build-name: Windows splits it into numeric RC fields.
+        run: |
+          flutter pub get
+          flutter build "$PLATFORM" --release --build-name="${VERSION%%-*}"
+          mkdir dist
+          case "$PLATFORM" in
+            linux) tar -czf "dist/viewmux-$VERSION-linux-x64.tar.gz" -C build/linux/x64/release/bundle . ;;
+            windows) 7z a "dist/viewmux-$VERSION-windows-x64.zip" ./build/windows/x64/runner/Release/* ;;
+            macos) ditto -c -k --keepParent build/macos/Build/Products/Release/*.app "dist/viewmux-$VERSION-macos.zip" ;;
+          esac
+      - if: steps.has.outputs.yes == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: viewmux-${{ matrix.platform }}
+          path: dist/*
+
+  publish:
+    # Only a pushed tag publishes; workflow_dispatch stops after the builds.
+    if: github.ref_type == 'tag'
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+        run: |
+          flag=()
+          [ "$PRERELEASE" = true ] && flag+=(--prerelease)
+          gh release create "$TAG" dist/* --verify-tag --title "$TAG" --generate-notes "${flag[@]}"

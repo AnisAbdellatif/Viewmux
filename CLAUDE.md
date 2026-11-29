@@ -6,7 +6,7 @@ it before making changes.
 
 @AGENTS.md
 
-## Non-negotiable, repeated here so they are never missed
+## Non-negotiable, repeated here so they are never missed (1–3 repeat AGENTS.md; 4 lives here)
 
 1. **Always follow the latest Flutter/Dart design patterns and conventions.**
    Look them up; do not work from memory of an older Flutter.
@@ -21,5 +21,8 @@ it before making changes.
    exactly what to test and how. Reading your diff and analysing are fine;
    launching the app to see what happens is not.
 
+4. **Run `docs/preflight.md` before every push, and log every red CI or release
+   run in its failure log** (add a checklist item if none would have caught it).
+
 If this file and AGENTS.md ever disagree, AGENTS.md is the source of truth for
-everything except these three rules.
+everything except these rules.
