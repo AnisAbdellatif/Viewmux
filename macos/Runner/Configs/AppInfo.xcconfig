@@ -12,3 +12,8 @@ PRODUCT_BUNDLE_IDENTIFIER = io.github.anisabdellatif.Viewmux
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2026 Anis Abdellatif. All rights reserved.
+
+// Signs every build with the team's certificate instead of ad hoc, so the
+// keychain's "Always Allow" survives a rebuild. Not a secret: it is printed in
+// every signed app's certificate.
+DEVELOPMENT_TEAM = N93HJMG7W4
