@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/models/media_ref.dart';
-import '../../chat/widgets/kick_chat_panel.dart';
+import 'kick_channel_view.dart';
 import '../../comments/controllers/comments_panel_controller.dart';
 import '../../comments/widgets/comments_panel.dart';
 import '../controllers/fullscreen_controller.dart';
@@ -84,8 +84,9 @@ class _WatchViewState extends ConsumerState<WatchView> {
             controller.togglePlayPause,
         const SingleActivator(LogicalKeyboardKey.keyF): _toggleFullscreen,
         const SingleActivator(LogicalKeyboardKey.f11): _toggleFullscreen,
-        const SingleActivator(LogicalKeyboardKey.escape):
-            ref.read(fullscreenProvider.notifier).exit,
+        const SingleActivator(LogicalKeyboardKey.escape): ref
+            .read(fullscreenProvider.notifier)
+            .exit,
         const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
             controller.skip(-_skip),
         const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
@@ -109,42 +110,43 @@ class _WatchViewState extends ConsumerState<WatchView> {
         child: fullscreen
             ? stage
             : LayoutBuilder(
-                builder: (context, constraints) => Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: stage,
+                builder: (context, constraints) {
+                  if (page.videoId case final id? when isKick) {
+                    return KickChannelView(
+                      key: ValueKey((tabId, id)),
+                      tabId: tabId,
+                      channel: id,
+                      stage: stage,
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: stage,
+                          ),
                         ),
                       ),
-                    ),
-                    if (page.videoId case final id? when commentsOpen)
-                      SizedBox(
-                        width:
-                            (constraints.maxWidth * _maxPanelFraction).clamp(
-                              0.0,
-                              _panelWidth,
-                            ),
-                        // Keyed so opening another video in this tab starts
-                        // the column over rather than leaving the previous
-                        // video's comments sitting there.
-                        child: isKick
-                            ? KickChatPanel(
-                                key: ValueKey(id),
-                                channel: id,
-                                tabId: tabId,
-                              )
-                            : CommentsPanel(
-                                key: ValueKey(id),
-                                videoId: id,
-                                tabId: tabId,
-                              ),
-                      ),
-                  ],
-                ),
+                      if (page.videoId case final id? when commentsOpen)
+                        SizedBox(
+                          width: (constraints.maxWidth * _maxPanelFraction)
+                              .clamp(0.0, _panelWidth),
+                          // Keyed so opening another video in this tab starts
+                          // the column over rather than leaving the previous
+                          // video's comments sitting there.
+                          child: CommentsPanel(
+                            key: ValueKey(id),
+                            videoId: id,
+                            tabId: tabId,
+                          ),
+                        ),
+                    ],
+                  );
+                },
               ),
       ),
     );

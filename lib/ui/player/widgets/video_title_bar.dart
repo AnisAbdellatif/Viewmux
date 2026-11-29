@@ -10,7 +10,9 @@ import '../controllers/playback_controller.dart';
 /// the decoder. Those moved to stats for nerds, where someone looking for
 /// them will look — and the space they took went to the video.
 class VideoTitleBar extends ConsumerWidget {
-  const VideoTitleBar({required this.tabId, super.key});
+  const VideoTitleBar({required this.tabId, this.channelHeader = false, super.key});
+
+  final bool channelHeader;
 
   final int tabId;
 
@@ -24,6 +26,32 @@ class VideoTitleBar extends ConsumerWidget {
 
     final theme = Theme.of(context);
     final channel = video.uploader;
+    final avatar = _Avatar(
+      channelId: video.channelId,
+      avatarUrl: video.avatarUrl,
+      channelName: channel,
+      radius: channelHeader ? 24 : 12,
+    );
+    if (channelHeader) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+        child: Row(children: [
+          DecoratedBox(
+            decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF53FC18)),
+            child: Padding(padding: const EdgeInsets.all(2), child: avatar),
+          ),
+          const SizedBox(width: 12),
+          Expanded(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(channel == null || channel.isEmpty ? video.id : channel,
+                style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
+              Text(video.title, style: const TextStyle(color: Color(0xFFA9ADB5), fontSize: 14)),
+            ],
+          )),
+        ]),
+      );
+    }
     final label = channel == null || channel.isEmpty
         ? video.title
         : '$channel  -  ${video.title}';
@@ -33,11 +61,7 @@ class VideoTitleBar extends ConsumerWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _Avatar(
-            channelId: video.channelId,
-            avatarUrl: video.avatarUrl,
-            channelName: channel,
-          ),
+          avatar,
           const SizedBox(width: 9),
           Flexible(
             child: Text(
@@ -71,13 +95,14 @@ class _Avatar extends ConsumerWidget {
     required this.channelId,
     required this.avatarUrl,
     required this.channelName,
+    required this.radius,
   });
 
   final String? channelId;
   final String? avatarUrl;
   final String? channelName;
 
-  static const _radius = 12.0;
+  final double radius;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -91,11 +116,11 @@ class _Avatar extends ConsumerWidget {
     // Decoded at the size it is drawn. Kick's `profile_pic` is the
     // `-fullsize` upload, and decoding that whole for a 24 px circle cost
     // megabytes of image cache per channel.
-    final decodeWidth = (_radius * 2 * MediaQuery.devicePixelRatioOf(context))
+    final decodeWidth = (radius * 2 * MediaQuery.devicePixelRatioOf(context))
         .ceil();
 
     return CircleAvatar(
-      radius: _radius,
+      radius: radius,
       backgroundColor: Colors.white24,
       foregroundImage: switch (url) {
         final source? => ResizeImage(NetworkImage(source), width: decodeWidth),

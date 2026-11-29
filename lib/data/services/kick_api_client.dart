@@ -63,6 +63,7 @@ final class KickApiClient {
         _ => '$name on Kick',
       },
       uploader: name,
+      bio: user?['bio'] as String?,
       avatarUrl: user?['profile_pic'] as String?,
       isLive: true,
       videoTracks: tracks,

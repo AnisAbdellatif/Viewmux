@@ -18,6 +18,7 @@ final class ResolvedVideo {
     this.uploader,
     this.channelId,
     this.avatarUrl,
+    this.bio,
     this.duration,
     this.isLive = false,
     this.isLowLatency = false,
@@ -39,6 +40,7 @@ final class ResolvedVideo {
   /// The channel's picture, when the site hands it over with the stream.
   /// Kick does; YouTube does not, which is what [channelId] is for.
   final String? avatarUrl;
+  final String? bio;
 
   /// Absent for a live stream, which has no length to report yet.
   final Duration? duration;
@@ -80,6 +82,7 @@ final class ResolvedVideo {
     uploader: uploader,
     channelId: channelId,
     avatarUrl: avatarUrl,
+    bio: bio,
     duration: duration,
     isLive: isLive,
     isLowLatency: isLowLatency,

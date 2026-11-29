@@ -1,7 +1,7 @@
 # Viewmux
 
 Paste a YouTube or Kick link, watch it. A desktop player built on **fvp**
-(libmdk), targeting Windows and Linux.
+(libmdk), targeting Windows, Linux and macOS. On a Mac with Xcode and Flutter installed, build with `flutter build macos`.
 
 Formerly **BetterYT**. A Viewmux build carries over what an older one left
 behind on first launch — settings on Windows and the managed browser with its

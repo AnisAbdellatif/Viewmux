@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../comments/controllers/comments_panel_controller.dart';
 import '../controllers/kick_chat_controller.dart';
 import 'chat_look.dart';
 import 'chat_message_list.dart';
@@ -16,9 +15,15 @@ import 'chat_user_card.dart';
 /// tabs or closing the column does not start it over; this widget only draws
 /// it.
 class KickChatPanel extends ConsumerStatefulWidget {
-  const KickChatPanel({required this.channel, required this.tabId, super.key});
+  const KickChatPanel({
+    required this.channel,
+    required this.tabId,
+    required this.onClose,
+    super.key,
+  });
 
   /// The Kick channel slug, e.g. `somechannel`.
+  final VoidCallback onClose;
   final String channel;
   final int tabId;
 
@@ -119,7 +124,7 @@ class _KickChatPanelState extends ConsumerState<KickChatPanel> {
     }
 
     return Material(
-      color: theme.colorScheme.surfaceContainerLow,
+      color: const Color(0xFF090B0F),
       child: OverlayPortal(
         controller: _cardPortal,
         overlayChildBuilder: (context) => Consumer(
@@ -146,23 +151,38 @@ class _KickChatPanelState extends ConsumerState<KickChatPanel> {
               padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
               child: Row(
                 children: [
-                  Expanded(
-                    child: Text('Chat', style: theme.textTheme.titleSmall),
+                  const Expanded(
+                    child: Text(
+                      'Stream chat',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ),
                   IconButton(
                     iconSize: 18,
                     visualDensity: VisualDensity.compact,
                     tooltip: 'Hide chat',
-                    icon: const Icon(Icons.close),
-                    onPressed: ref
-                        .read(commentsPanelProvider(widget.tabId).notifier)
-                        .close,
+                    icon: const Icon(Icons.close, color: Color(0xFFA9ADB5)),
+                    onPressed: widget.onClose,
                   ),
                 ],
               ),
             ),
             const Divider(height: 1),
             Expanded(child: body),
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: TextField(
+                enabled: false,
+                decoration: InputDecoration(
+                  border: OutlineInputBorder(),
+                  hintText: 'Chat is read-only',
+                  suffixIcon: Icon(Icons.sentiment_satisfied_alt),
+                ),
+              ),
+            ),
           ],
         ),
       ),

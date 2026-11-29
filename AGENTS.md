@@ -30,7 +30,7 @@ These are not negotiable and override anything else in this file.
 ## What this is
 
 A desktop player for YouTube and Kick: paste a link into the field at the top,
-it plays below. Built on **fvp** (libmdk). Windows and Linux only — other
+it plays below. Built on **fvp** (libmdk). Windows, Linux and macOS only — other
 platforms are deliberately out of scope for now. Twitch is the likely next
 site; see "Adding a site" below.
 

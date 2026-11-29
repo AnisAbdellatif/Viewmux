@@ -165,11 +165,14 @@ class _PlayerStageState extends ConsumerState<PlayerStage> {
                       // adrift short of the corner. One greedy child takes
                       // everything going and the toggle sits flush right; a
                       // long title still ellipsises inside it.
-                      Expanded(child: VideoTitleBar(tabId: widget.tabId)),
-                      if (canComment)
+                      if (kick && canComment)
+                        const Spacer()
+                      else
+                        Expanded(child: VideoTitleBar(tabId: widget.tabId)),
+                      if (canComment && !kick)
                         CommentsToggle(
                           tabId: widget.tabId,
-                          label: kick ? 'Chat' : 'Comments',
+                          label: 'Comments',
                         ),
                     ],
                   ),
