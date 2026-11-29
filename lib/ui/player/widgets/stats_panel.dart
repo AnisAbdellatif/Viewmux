@@ -215,7 +215,13 @@ class _StatsPanelState extends ConsumerState<StatsPanel> {
   String _bitrate(PlaybackStats stats) {
     final nominal = stats.track?.bitrateKbps;
     final sorted = [..._recent]..sort();
-    final measured = sorted.isEmpty ? null : sorted[sorted.length ~/ 2];
+    // libmdk's figure is unusable on a broadcast: it read 2000–5000 Mbps on a
+    // Kick stream whose real download was steady at the nominal rate. Leave
+    // it out rather than show a number that is not a measurement of anything
+    // the viewer would recognise.
+    final measured = stats.isLive || sorted.isEmpty
+        ? null
+        : sorted[sorted.length ~/ 2];
     final parts = [
       if (nominal != null) '${_mbps(nominal)} nominal',
       if (measured != null) '${_mbps(measured.toDouble())} now (median)',
