@@ -13,6 +13,7 @@ import '../data/repositories/auth_repository.dart';
 import '../data/repositories/channel_repository.dart';
 import '../data/repositories/comments_repository.dart';
 import '../data/repositories/kick_chat_repository.dart';
+import '../data/repositories/kick_follows_repository.dart';
 import '../data/repositories/search_repository.dart';
 import '../data/repositories/video_repository.dart';
 import '../data/services/google_oauth_service.dart';
@@ -49,14 +50,24 @@ final managedBrowserServiceProvider = Provider<ManagedBrowserService>(
 /// `firefox:` for the managed browser because that is yt-dlp's reader for any
 /// Gecko profile, and a path rather than a profile name so it can never
 /// collide with a profile the viewer uses themselves.
+///
+/// Selects the two fields it reads rather than watching every preference.
+/// The list it returns is new each time, so any rebuild reads as a change —
+/// and following a Kick channel would otherwise rebuild yt-dlp's service and
+/// throw away `VideoRepository`'s cache with it.
 final cookieArgumentsProvider = Provider<List<String>>((ref) {
-  final preferences = ref.watch(preferencesProvider);
-  return switch (preferences.cookieSource) {
+  final (:source, :file) = ref.watch(
+    preferencesProvider.select(
+      (preferences) =>
+          (source: preferences.cookieSource, file: preferences.cookieFile),
+    ),
+  );
+  return switch (source) {
     Preferences.managedBrowser => [
       '--cookies-from-browser',
       ref.watch(managedBrowserServiceProvider).cookiesArgument,
     ],
-    Preferences.cookieFileSource => switch (preferences.cookieFile) {
+    Preferences.cookieFileSource => switch (file) {
       final path? => ['--cookies', path],
       _ => const [],
     },
@@ -122,6 +133,14 @@ final searchRepositoryProvider = Provider<SearchRepository>(
 );
 
 final kickApiProvider = Provider<KickApiClient>((ref) => KickApiClient());
+
+/// Live status for followed Kick channels. Kept for the app's life so its
+/// short cache survives the Home section coming and going; the polling that
+/// uses it is scoped to the section, not to this.
+final kickFollowsRepositoryProvider = Provider<KickFollowsRepository>(
+  (ref) =>
+      KickFollowsRepository(fetch: ref.watch(kickApiProvider).channelStatus),
+);
 
 /// BetterChat's chat core, read from the assets once and started afresh for
 /// every chat. Every chat runs on BetterChat's defaults until there are

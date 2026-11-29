@@ -1,3 +1,5 @@
+import 'kick_follow.dart';
+
 /// Marks a [Preferences.copyWith] argument as "leave this one alone".
 ///
 /// Five of these fields are meaningfully nullable — null means no quality
@@ -16,6 +18,7 @@ final class Preferences {
     this.cacheWindow = defaultCacheWindow,
     this.startBuffer = defaultStartBuffer,
     this.kickLowLatency = true,
+    this.kickFollows = const [],
   });
 
   /// Tallest stream to auto-select when a video opens, or null for the best
@@ -83,6 +86,12 @@ final class Preferences {
   /// that is how Kick's own player behaves; the price is less in hand when
   /// the connection hiccups.
   final bool kickLowLatency;
+
+  /// Kick channels followed on this machine, in the order they were
+  /// followed. Local by design: see `KickFollowsRepository` and AGENTS.md,
+  /// "Kick follows". Slugs plus the last-known name and picture, nothing
+  /// that would let anyone act as the viewer.
+  final List<KickFollow> kickFollows;
 
   /// Enough to be a real head start without the wait being noticeable.
   /// libmdk's own default is one second.
@@ -168,6 +177,7 @@ final class Preferences {
     Object? cacheWindow = _keep,
     Duration? startBuffer,
     bool? kickLowLatency,
+    List<KickFollow>? kickFollows,
   }) => Preferences(
     maxHeight: identical(maxHeight, _keep) ? this.maxHeight : maxHeight as int?,
     defaultVolume: defaultVolume ?? this.defaultVolume,
@@ -185,6 +195,7 @@ final class Preferences {
         : cacheWindow as Duration?,
     startBuffer: startBuffer ?? this.startBuffer,
     kickLowLatency: kickLowLatency ?? this.kickLowLatency,
+    kickFollows: kickFollows ?? this.kickFollows,
   );
 
   String get audioLanguageLabel => switch (audioLanguage) {
@@ -209,7 +220,8 @@ final class Preferences {
           cookieFile == other.cookieFile &&
           cacheWindow == other.cacheWindow &&
           startBuffer == other.startBuffer &&
-          kickLowLatency == other.kickLowLatency;
+          kickLowLatency == other.kickLowLatency &&
+          _sameFollows(kickFollows, other.kickFollows);
 
   @override
   int get hashCode => Object.hash(
@@ -221,5 +233,15 @@ final class Preferences {
     cacheWindow,
     startBuffer,
     kickLowLatency,
+    Object.hashAll(kickFollows),
   );
+
+  static bool _sameFollows(List<KickFollow> a, List<KickFollow> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 }

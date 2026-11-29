@@ -42,13 +42,15 @@ the state layer. Keep the layering intact.
 ```
 lib/
   playback/fvp_player.dart      libmdk wrapped as a ChangeNotifier
-  domain/models/                ResolvedVideo, VideoTrack, AudioTrack
+  domain/models/                ResolvedVideo, VideoTrack, AudioTrack,
+                                KickFollow and a followed channel's status
   domain/media_link.dart        which site a pasted link belongs to
   data/services/                yt_dlp_service.dart, kick_api_client.dart,
                                 window_service.dart
   data/services/chat_engine/    QuickJS (fjs) runtime + host bridge for the
                                 native Kick chat
-  data/repositories/            video_repository.dart (session cache)
+  data/repositories/            video_repository.dart (session cache),
+                                kick_follows_repository.dart (live status)
   ui/player/controllers/        Riverpod notifiers — the view-model layer
   ui/player/widgets/            views; minimal logic, no business rules
   ui/shell/                     tabs: strip, shell, TabsController
@@ -58,6 +60,8 @@ lib/
   ui/search/                    search results
   ui/comments/                  comments under a video
   ui/chat/                      Kick live chat: reducer, controller, views
+  ui/follows/                   Kick follows: the Follow pill, Home's list,
+                                the polling controller
   ui/common/                    widgets both lists share
   config/providers.dart         composition root: service providers
 ```
@@ -817,6 +821,96 @@ five engines is about where it was with five running. That is not a leak:
 150 sessions opened and closed in turn plateau at 14–19 MB over baseline,
 where a leak would have reached ~200 MB. Measure leaks by churn, not by the
 number after one dispose.
+
+## Kick follows
+
+**Follows are local, and that was a decision, not a shortcut. Do not "upgrade"
+them to Kick's follows endpoint.** Kick's public OAuth API has no scope for a
+user's follows (KickDevDocs issue #426). The list exists only behind the
+site's private `/api/v2/channels/followed`, which wants the viewer's session
+cookie — a token for the whole account, able to chat, subscribe and spend —
+and reading it that way is against Kick's terms. The user chose a list kept on
+this machine over that, knowing it does not sync with kick.com. If Kick ever
+adds a follows scope to its public API, that is a new decision to put to the
+user, not a refactor.
+
+**Stored as one preference, `kick.follows`**: a JSON string holding the
+ordered list of lower-cased slugs, each with the last name and picture Kick
+reported, so Home draws the list before the network answers and still draws
+it when it never does. One string rather than a key per channel because the
+order is part of the value. Empty removes the key, like every other
+preference; a damaged value costs the entries that do not parse, not the
+list. `KickFollowsController` is the only thing that edits it, and after each
+poll `remember` writes back a changed name or picture — only when one
+changed, since it runs every minute.
+
+**Anything that watches `preferencesProvider` must `select`.** Following
+writes preferences. `cookieArgumentsProvider` used to watch the whole object,
+returned a new list each time, and so rebuilt yt-dlp's service and
+`VideoRepository` — dropping its cache — on every write; it selects its two
+fields now. The same applies to anything new.
+
+**Polling is scoped by `autoDispose`, and nothing else.**
+`followedChannelsProvider` polls every 60 seconds (Kick's viewer counts move
+about once a minute) and is watched only by `FollowingSection` on Home. Only
+the active tab is mounted, so the timer exists exactly while someone can see
+the list, and dies with the section — another route, another tab, settings.
+Never `keepAlive` it and never watch it from the shell or the tab strip (a
+"live now" badge is the obvious temptation): that would poll Kick for a list
+nobody is looking at, from every tab, forever. The first check runs on a
+zero-length timer because `build` may not set state, and that timer is
+cancelled on dispose like the poll. The refresh button passes `force` and
+skips the cache.
+
+**Four requests at a time, one channel's failure is that channel's.** There is
+no anonymous endpoint that answers for several channels, so
+`KickFollowsRepository` asks `/api/v2/channels/<slug>` per follow, through
+`KickApiClient` and its honest User-Agent. Workers share one cursor
+(`defaultConcurrency = 4`), so a slow channel holds up only its own worker. A
+failure comes back as that channel with an `error` and no status — drawn under
+its stored name as "Status unknown", never as offline and never as the last
+answer, which could be an hour-old "live". When every channel fails, Home says
+Kick could not be reached in one line instead. Answers are reused for 30
+seconds (Kick's own `cache-control` is 15), which is what makes going Home and
+back, or unfollowing from the list, cost nothing; failures are not cached.
+Two callers asking at once share one request per channel.
+
+**`whenComplete(() => map.remove(key))` deadlocks when the map holds that
+future.** `remove` returns the future, an arrow returns it from the callback,
+and `whenComplete` waits on a future its callback returns — so the request
+waits on itself and never completes. The in-flight map uses a block body for
+this reason; the repository tests hung until it did.
+
+**`start_time` has no time zone.** Kick writes `2026-09-23 22:02:09`. It is
+parsed as UTC — inferred from recorded answers, not documented — so if uptime
+is ever off by the viewer's UTC offset, that inference is the first suspect.
+The field names (`session_title`, `viewer_count`, `thumbnail.url`,
+`categories[].name`, `start_time`) were checked against a recorded live answer,
+trimmed into `test/fixtures/kick/channel-live-full.json`; BetterChat's own
+channel fixtures carry only a title.
+
+**Thumbnails and avatars are decoded at the size drawn** (`cacheWidth` /
+`ResizeImage`), as chat images are: Kick's `profile_pic` is the full-size
+upload and a stream thumbnail is a full frame. Kick serves a broadcast's
+thumbnail under one URL for the whole broadcast and Flutter's image cache keys
+on the URL, so within a session the picture is the first one decoded, not a
+fresh frame per poll. Unverified whether Kick tolerates a cache-busting query
+string; do not add one without checking.
+
+**The Follow pill sits on the watch page, so only a playing channel can be
+followed there.** An offline channel never gets a watch page — its resolve
+fails with "offline". That is what the field on Home is for: it takes a name,
+an `@name` or a `kick.com/<channel>` link through `KickLink.channelOrNameOf`,
+asks `KickFollowsRepository.lookup` before adding anything, and shows Kick's
+refusal under the field — so a typo never becomes a follow stuck on "Status
+unknown". `channelOrNameOf` accepts a bare word because that field is about
+Kick already; the bar at the top must keep using `channelOf`, where a bare
+word is a search. `lookup` throws where `statuses` never does, because its
+caller is deciding whether to follow at all, and it caches a success so the
+new row draws at once. Clicking a followed channel that is live navigates and then
+resolves, as a search result does; any other is resolved from Home, as a
+pasted link is, so an offline one leaves the tab on Home with Kick's answer in
+the banner rather than on an empty watch page.
 
 ## Icons
 

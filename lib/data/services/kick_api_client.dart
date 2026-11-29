@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../../domain/models/kick_follow.dart';
 import '../../domain/models/media_ref.dart';
 import '../../domain/models/media_track.dart';
 import '../../domain/models/resolved_video.dart';
@@ -69,6 +70,15 @@ final class KickApiClient {
       resolvedAt: DateTime.now(),
     );
   }
+
+  /// Whether a channel is live and what it is broadcasting, for the follows
+  /// list. One request, the same one [resolve] starts with; no playlist is
+  /// fetched, since nothing is being played.
+  Future<KickChannelStatus> channelStatus(String slug) async =>
+      KickChannelStatus.fromChannelJson(
+        slug,
+        await _getJson(Uri.https('kick.com', '/api/v2/channels/$slug')),
+      );
 
   /// The variants in an HLS master playlist, highest bandwidth first.
   ///

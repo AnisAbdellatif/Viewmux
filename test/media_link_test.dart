@@ -46,4 +46,28 @@ void main() {
       expect(MediaLink.parse(ref.pageUrl), ref);
     }
   });
+
+  group('KickLink.channelOrNameOf', () {
+    test('takes a link, a schemeless link, a name and an @name', () {
+      expect(KickLink.channelOrNameOf('https://kick.com/xQc'), 'xqc');
+      expect(KickLink.channelOrNameOf('kick.com/xQc'), 'xqc');
+      expect(KickLink.channelOrNameOf('www.kick.com/adin_ross'), 'adin_ross');
+      expect(KickLink.channelOrNameOf('  xQc  '), 'xqc');
+      expect(KickLink.channelOrNameOf('@xQc'), 'xqc');
+    });
+
+    test('refuses what cannot be a channel', () {
+      for (final input in [
+        '',
+        '@',
+        'two words',
+        'browse',
+        'https://kick.com/xqc/videos/1',
+        'https://youtube.com/xqc',
+        'xqc!',
+      ]) {
+        expect(KickLink.channelOrNameOf(input), isNull, reason: input);
+      }
+    });
+  });
 }

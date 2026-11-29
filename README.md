@@ -447,6 +447,22 @@ BetterChat's scripts are vendored under `assets/betterchat/` by
 `assets/betterchat/VERSION`. A core that speaks a different protocol version
 than this build draws is refused with an error in the chat column.
 
+**Following.** A Kick channel's page shows a **Follow** pill beside its name
+over the video. To follow a channel that is offline, or without opening it,
+type its name or paste its `kick.com/<channel>` link into the field under
+**Following on Kick** on Home; Kick is asked first, so a misspelt name is
+refused rather than followed. Followed channels are listed on Home under **Following on
+Kick** — live ones first, with the stream's picture, title, viewers, category
+and how long it has been on, then the rest compactly, each group in the
+order you followed them. Click one to open it in the tab; right-click, or the
+⋮ beside it, to unfollow. The list checks Kick every minute while Home is on
+screen, and not at all otherwise; the refresh button checks now.
+
+Follows are kept on this computer and need no Kick account. That is
+deliberate: Kick's public API has no way to read a user's follows, and the
+only other route is the site's private endpoint with your full login cookie,
+which Viewmux will not ask for. They do not sync with kick.com.
+
 Kick does not go through yt-dlp: Viewmux asks Kick's channel API for the
 stream and reads the quality ladder (source 1080p60 down to 160p) from its
 playlist, so Kick plays even when yt-dlp is missing. Every Kick rendition

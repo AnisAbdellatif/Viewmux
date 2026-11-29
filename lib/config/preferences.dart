@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../domain/models/kick_follow.dart';
 import '../domain/models/preferences.dart';
 
 /// Keys written to disk. Named as a set so the cache can be told exactly what
@@ -15,6 +16,7 @@ abstract final class PreferenceKeys {
   static const cacheSeconds = 'playback.cacheSeconds';
   static const startBufferMs = 'playback.startBufferMs';
   static const kickLowLatency = 'playback.kickLowLatency';
+  static const kickFollows = 'kick.follows';
 
   static const all = {
     maxHeight,
@@ -25,6 +27,7 @@ abstract final class PreferenceKeys {
     cacheSeconds,
     startBufferMs,
     kickLowLatency,
+    kickFollows,
   };
 }
 
@@ -65,6 +68,9 @@ final class PreferencesController extends Notifier<Preferences> {
         _ => Preferences.defaultStartBuffer,
       },
       kickLowLatency: store.getBool(PreferenceKeys.kickLowLatency) ?? true,
+      kickFollows: KickFollow.decodeList(
+        store.getString(PreferenceKeys.kickFollows),
+      ),
     );
   }
 
@@ -140,6 +146,18 @@ final class PreferencesController extends Notifier<Preferences> {
     ref
         .read(sharedPreferencesProvider)
         .setBool(PreferenceKeys.kickLowLatency, value);
+  }
+
+  /// The whole list, in order. One JSON string rather than a key per
+  /// channel, because the order is part of the value and a key per channel
+  /// has none. Empty removes the key.
+  void setKickFollows(List<KickFollow> value) {
+    final follows = List<KickFollow>.unmodifiable(value);
+    state = state.copyWith(kickFollows: follows);
+    _writeOrRemove(
+      PreferenceKeys.kickFollows,
+      follows.isEmpty ? null : KickFollow.encodeList(follows),
+    );
   }
 
   /// Absent, not empty — so "unset" survives a restart rather than reading

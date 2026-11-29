@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../config/providers.dart';
+import '../../../domain/models/media_ref.dart';
+import '../../follows/widgets/kick_follow_button.dart';
 import '../controllers/playback_controller.dart';
 
 /// Who made it and what it is, over the top-left of the picture.
@@ -55,6 +57,17 @@ class VideoTitleBar extends ConsumerWidget {
               ),
             ),
           ),
+          // After the title rather than before it, so a long title
+          // ellipsises and the button stays put. Kick only: a YouTube
+          // subscription belongs to an account, and this app keeps no feed.
+          if (video.site == MediaSite.kick) ...[
+            const SizedBox(width: 10),
+            KickFollowButton(
+              slug: video.id,
+              name: channel,
+              avatarUrl: video.avatarUrl,
+            ),
+          ],
         ],
       ),
     );

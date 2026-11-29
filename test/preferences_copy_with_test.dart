@@ -1,3 +1,4 @@
+import 'package:viewmux/domain/models/kick_follow.dart';
 import 'package:viewmux/domain/models/preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -7,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// the kind of machinery that breaks quietly when a field is added, so the
 /// distinction is pinned down here.
 void main() {
-  const full = Preferences(
+  final full = Preferences(
     maxHeight: 1080,
     defaultVolume: 0.5,
     audioLanguage: 'de',
@@ -16,6 +17,7 @@ void main() {
     cacheWindow: Duration(minutes: 2),
     startBuffer: Duration(seconds: 3),
     kickLowLatency: false,
+    kickFollows: [KickFollow(slug: 'xqc', name: 'xQc')],
   );
 
   test('an empty copy changes nothing', () {
@@ -39,6 +41,8 @@ void main() {
       Duration.zero,
     );
     expect(full.copyWith(kickLowLatency: true).kickLowLatency, isTrue);
+    expect(full.copyWith(kickFollows: const []).kickFollows, isEmpty);
+    expect(full.copyWith(maxHeight: 720).kickFollows, full.kickFollows);
   });
 
   test('null is a value, not an omission', () {
@@ -62,6 +66,7 @@ void main() {
     expect(cleared.defaultVolume, 0.5);
     expect(cleared.startBuffer, const Duration(seconds: 3));
     expect(cleared.kickLowLatency, isFalse);
+    expect(cleared.kickFollows, full.kickFollows);
   });
 
   test('equality and hashCode cover every field', () {
@@ -76,6 +81,10 @@ void main() {
       full.copyWith(cacheWindow: null),
       full.copyWith(startBuffer: Duration.zero),
       full.copyWith(kickLowLatency: true),
+      full.copyWith(kickFollows: const []),
+      full.copyWith(
+        kickFollows: [KickFollow(slug: 'xqc', name: 'renamed')],
+      ),
     ];
     for (final variant in variants) {
       expect(variant, isNot(full));
@@ -83,5 +92,11 @@ void main() {
     }
     expect(full.copyWith(), full);
     expect(full.copyWith().hashCode, full.hashCode);
+    // Follows compare by value, not by list identity.
+    final sameFollows = full.copyWith(
+      kickFollows: [KickFollow(slug: 'XQC', name: 'xQc')],
+    );
+    expect(sameFollows, full);
+    expect(sameFollows.hashCode, full.hashCode);
   });
 }

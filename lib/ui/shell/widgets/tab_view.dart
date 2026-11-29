@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/models/feed_video.dart';
+import '../../../domain/models/kick_follow.dart';
 import '../../../domain/models/tab_route.dart';
 import '../../../domain/media_link.dart';
 import '../../home/widgets/home_view.dart';
@@ -96,7 +97,9 @@ class TabView extends ConsumerWidget {
           ],
           Expanded(
             child: switch (navigation.current) {
-              HomeRoute() => const HomeView(),
+              HomeRoute() => HomeView(
+                onOpenChannel: (channel) => _openFollowed(ref, channel),
+              ),
               SearchRoute(:final query) => SearchView(
                 query: query,
                 onOpenVideo: (video) => _open(ref, video),
@@ -128,6 +131,22 @@ class TabView extends ConsumerWidget {
         .read(navigationProvider(tabId).notifier)
         .go(WatchRoute(media: video.ref, title: video.title));
     ref.read(videoLoaderProvider(tabId).notifier).load(video.ref);
+  }
+
+  /// A live channel is opened the way a search result is — navigate, then
+  /// resolve — so the click lands at once. Any other is resolved from where
+  /// the tab is, the way a pasted link is: if it turns out to be offline the
+  /// tab stays on Home with Kick's answer in the banner, rather than on a
+  /// watch page with nothing to watch.
+  void _openFollowed(WidgetRef ref, FollowedChannel channel) {
+    if (channel.live case final live?) {
+      ref
+          .read(navigationProvider(tabId).notifier)
+          .go(
+            WatchRoute(media: channel.ref, title: live.title ?? channel.name),
+          );
+    }
+    ref.read(videoLoaderProvider(tabId).notifier).load(channel.ref);
   }
 }
 
