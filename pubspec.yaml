@@ -30,6 +30,9 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # usePathUrlStrategy for the web build (lib/web).
+  flutter_web_plugins:
+    sdk: flutter
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
@@ -51,6 +54,7 @@ dependencies:
   # documents (docs/core-protocol.md, "Badges").
   flutter_svg: ^2.3.0
   emoji_picker_flutter: ^4.5.4
+  web: ^1.1.2
 
 dev_dependencies:
   flutter_test:
