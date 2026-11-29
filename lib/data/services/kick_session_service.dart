@@ -29,7 +29,31 @@ class KickSessionService {
 
   static const sessionKey = 'kick.session_token';
 
-  Future<String?> getStoredSession() => secureStorage.read(sessionKey);
+  /// What a browser shows is not what Kick wants as a bearer token. The
+  /// cookie is percent-encoded (`123%7Cabc`, the `|` as `%7C`), and people
+  /// paste it with quotes, a `session_token=` prefix or a `Bearer ` prefix.
+  /// kicksdk sends whatever it is given verbatim, so an encoded token comes
+  /// back 401 as "invalid or expired" however fresh it is.
+  static String normalizeToken(String raw) {
+    var token = raw.trim();
+    if (token.length > 1 && token.startsWith('"') && token.endsWith('"')) {
+      token = token.substring(1, token.length - 1);
+    }
+    token = token.replaceFirst(
+      RegExp(r'^(bearer\s+|session_token=)', caseSensitive: false),
+      '',
+    );
+    try {
+      return Uri.decodeComponent(token).trim();
+    } on ArgumentError {
+      return token; // a stray % that is not an escape; leave it alone
+    }
+  }
+
+  Future<String?> getStoredSession() async {
+    final stored = await secureStorage.read(sessionKey);
+    return stored == null ? null : normalizeToken(stored);
+  }
 
   Future<void> saveSession(String token) =>
       secureStorage.write(sessionKey, token);
@@ -114,7 +138,7 @@ class KickSessionService {
         );
       }
 
-      return token;
+      return normalizeToken(token);
     } finally {
       try {
         if (tempDir.existsSync()) {
