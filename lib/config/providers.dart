@@ -18,15 +18,18 @@ import '../data/repositories/search_repository.dart';
 import '../data/repositories/video_repository.dart';
 import '../data/services/google_oauth_service.dart';
 import '../data/services/kick_api_client.dart';
+import '../data/services/kick_session_service.dart';
 import '../data/services/low_latency_hls_proxy.dart';
 import '../data/services/managed_browser_service.dart';
 import '../data/services/secure_storage_service.dart';
 import '../data/services/window_service.dart';
 import '../data/services/youtube_api_client.dart';
 import '../data/services/yt_dlp_service.dart';
+import '../domain/models/kick_account.dart';
 import '../domain/models/kick_follow.dart';
 import '../domain/models/preferences.dart';
 import '../playback/fvp_player.dart';
+import '../ui/auth/controllers/kick_auth_controller.dart';
 import 'preferences.dart';
 
 /// The window is created and initialised in `main` — window_manager needs its
@@ -127,6 +130,18 @@ final kickApiProvider = Provider<KickApiClient>((ref) => KickApiClient());
 
 final kickApiClientProvider = kickApiProvider;
 
+final kickSessionServiceProvider = Provider<KickSessionService>((ref) {
+  return KickSessionService(
+    managedBrowser: ref.watch(managedBrowserServiceProvider),
+    secureStorage: ref.watch(secureStorageProvider),
+  );
+});
+
+final kickAuthProvider =
+    AsyncNotifierProvider<KickAuthController, KickAccount?>(
+      KickAuthController.new,
+    );
+
 final kickFollowsRepositoryProvider = Provider<KickFollowsRepository>((ref) {
   final client = ref.watch(kickApiClientProvider);
   return KickFollowsRepository(fetch: client.channelStatus);
@@ -136,9 +151,7 @@ final class FollowedChannelsController
     extends AsyncNotifier<List<KickChannelStatus>> {
   @override
   Future<List<KickChannelStatus>> build() async {
-    final follows = ref.watch(
-      preferencesProvider.select((p) => p.kickFollows),
-    );
+    final follows = ref.watch(preferencesProvider.select((p) => p.kickFollows));
     if (follows.isEmpty) return const [];
     final repo = ref.watch(kickFollowsRepositoryProvider);
     return repo.check(follows);
@@ -154,10 +167,10 @@ final class FollowedChannelsController
   }
 }
 
-final followedChannelsProvider = AsyncNotifierProvider<
-    FollowedChannelsController, List<KickChannelStatus>>(
-  FollowedChannelsController.new,
-);
+final followedChannelsProvider =
+    AsyncNotifierProvider<FollowedChannelsController, List<KickChannelStatus>>(
+      FollowedChannelsController.new,
+    );
 
 /// BetterChat's chat core, read from the assets once and started afresh for
 /// every chat. Every chat runs on BetterChat's defaults until there are

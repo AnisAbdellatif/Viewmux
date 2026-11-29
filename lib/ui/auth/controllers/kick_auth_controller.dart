@@ -1,0 +1,86 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../config/preferences.dart';
+import '../../../config/providers.dart';
+import '../../../data/services/kick_session_service.dart';
+import '../../../domain/models/kick_account.dart';
+
+class KickAuthController extends AsyncNotifier<KickAccount?> {
+  @override
+  Future<KickAccount?> build() async {
+    final service = ref.watch(kickSessionServiceProvider);
+    final token = await service.getStoredSession();
+    if (token == null) return null;
+
+    try {
+      final follows = await service.fetchFollowedChannels(token);
+      await ref.read(preferencesProvider.notifier).setKickFollows(follows);
+      return KickAccount(sessionToken: token, connectedAt: DateTime.now());
+    } on KickAuthException {
+      await service.clearSession();
+      return null;
+    } catch (_) {
+      return KickAccount(sessionToken: token, connectedAt: DateTime.now());
+    }
+  }
+
+  Future<KickAccount> connectWithBrowser() async {
+    state = const AsyncLoading();
+    try {
+      final service = ref.read(kickSessionServiceProvider);
+      final token = await service.extractSessionToken();
+      if (token == null || token.isEmpty) {
+        throw const KickAuthException(
+          'No Kick session_token found in browser cookies. Ensure you are logged in on kick.com.',
+        );
+      }
+      final follows = await service.fetchFollowedChannels(token);
+      await service.saveSession(token);
+      await ref.read(preferencesProvider.notifier).setKickFollows(follows);
+      final account = KickAccount(
+        sessionToken: token,
+        connectedAt: DateTime.now(),
+      );
+      state = AsyncData(account);
+      return account;
+    } catch (e, st) {
+      state = AsyncError(e, st);
+      rethrow;
+    }
+  }
+
+  Future<KickAccount> connectWithToken(String token) async {
+    state = const AsyncLoading();
+    try {
+      final service = ref.read(kickSessionServiceProvider);
+      final follows = await service.fetchFollowedChannels(token);
+      await service.saveSession(token);
+      await ref.read(preferencesProvider.notifier).setKickFollows(follows);
+      final account = KickAccount(
+        sessionToken: token,
+        connectedAt: DateTime.now(),
+      );
+      state = AsyncData(account);
+      return account;
+    } catch (e, st) {
+      state = AsyncError(e, st);
+      rethrow;
+    }
+  }
+
+  Future<void> syncFollows() async {
+    if (state.value case final account?) {
+      final service = ref.read(kickSessionServiceProvider);
+      final follows = await service.fetchFollowedChannels(account.sessionToken);
+      await ref.read(preferencesProvider.notifier).setKickFollows(follows);
+    }
+  }
+
+  Future<void> signOut() async {
+    final service = ref.read(kickSessionServiceProvider);
+    await service.clearSession();
+    state = const AsyncData(null);
+  }
+}

@@ -148,6 +148,15 @@ final class PreferencesController extends Notifier<Preferences> {
         .setBool(PreferenceKeys.kickLowLatency, value);
   }
 
+  Future<void> setKickFollows(List<KickFollow> follows) async {
+    final store = ref.read(sharedPreferencesProvider);
+    await store.setString(
+      PreferenceKeys.kickFollows,
+      KickFollow.encodeList(follows),
+    );
+    state = state.copyWith(kickFollows: follows);
+  }
+
   Future<void> toggleKickFollow(KickFollow follow) async {
     final current = state.kickFollows;
     final normalized = follow.slug.toLowerCase();

@@ -7,8 +7,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../config/preferences.dart';
 import '../../../config/providers.dart';
 import '../../../domain/media_link.dart';
+import '../../../domain/models/kick_account.dart';
 import '../../../domain/models/kick_follow.dart';
 import '../../../domain/models/media_ref.dart';
+import '../../auth/widgets/kick_session_warning_dialog.dart';
 import '../../player/controllers/video_loader.dart';
 
 const _page = Color(0xff090b0f);
@@ -99,12 +101,82 @@ class KickHomeView extends ConsumerWidget {
     }
   }
 
+  Widget _buildSuggestedChannels(WidgetRef ref) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        const Text(
+          'Suggested channels:',
+          style: TextStyle(color: Color(0xffa9adb5), fontSize: 13),
+        ),
+        for (final slug in const ['xqc', 'trainwreckstv', 'westcol'])
+          Container(
+            decoration: BoxDecoration(
+              color: _page,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: _line),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                InkWell(
+                  borderRadius: const BorderRadius.horizontal(
+                    left: Radius.circular(20),
+                  ),
+                  onTap: () => _openChannel(ref, slug),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 6, 8, 6),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.tv, size: 14, color: Colors.white54),
+                        const SizedBox(width: 6),
+                        Text(
+                          slug,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Container(width: 1, height: 16, color: _line),
+                Tooltip(
+                  message: 'Follow $slug',
+                  child: InkWell(
+                    borderRadius: const BorderRadius.horizontal(
+                      right: Radius.circular(20),
+                    ),
+                    onTap: () {
+                      ref
+                          .read(preferencesProvider.notifier)
+                          .toggleKickFollow(KickFollow(slug: slug, name: slug));
+                    },
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                      child: Icon(Icons.add, size: 16, color: _green),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final kickFollows = ref.watch(
       preferencesProvider.select((p) => p.kickFollows),
     );
     final followedChannelsAsync = ref.watch(followedChannelsProvider);
+    final kickAuth = ref.watch(kickAuthProvider);
 
     return Material(
       color: _page,
@@ -156,18 +228,28 @@ class KickHomeView extends ConsumerWidget {
                       ),
                     ),
                     if (box.maxWidth >= 600)
-                      const Tooltip(
-                        message: 'Kick accounts are not connected',
+                      Tooltip(
+                        message: kickAuth.value != null
+                            ? 'Connected as @${kickAuth.value?.username ?? 'Kick User'}'
+                            : 'Kick accounts are not connected',
                         child: TextButton(
-                          onPressed: null,
-                          child: Text('Log in'),
+                          onPressed: kickAuth.value != null
+                              ? null
+                              : () => showKickSessionWarningDialog(context),
+                          child: Text(
+                            kickAuth.value != null ? 'Connected' : 'Log in',
+                          ),
                         ),
                       ),
-                    const Tooltip(
-                      message: 'Kick accounts are not connected',
+                    Tooltip(
+                      message: kickAuth.value != null
+                          ? 'Connected as @${kickAuth.value?.username ?? 'Kick User'}'
+                          : 'Kick accounts are not connected',
                       child: Icon(
-                        Icons.account_circle_outlined,
-                        color: Colors.white70,
+                        kickAuth.value != null
+                            ? Icons.account_circle
+                            : Icons.account_circle_outlined,
+                        color: kickAuth.value != null ? _green : Colors.white70,
                       ),
                     ),
                   ],
@@ -187,192 +269,21 @@ class KickHomeView extends ConsumerWidget {
                       child: ListView(
                         padding: const EdgeInsets.all(24),
                         children: [
-                          if (kickFollows.isEmpty) ...[
-                            // Account / follows prompt card
-                            Container(
-                              padding: const EdgeInsets.all(20),
-                              decoration: BoxDecoration(
-                                color: _surface,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: _line),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Container(
-                                        width: 44,
-                                        height: 44,
-                                        decoration: BoxDecoration(
-                                          color: _page,
-                                          borderRadius: BorderRadius.circular(
-                                            10,
-                                          ),
-                                          border: Border.all(color: _line),
-                                        ),
-                                        child: const Icon(
-                                          Icons.account_circle_outlined,
-                                          color: _green,
-                                          size: 24,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 16),
-                                      const Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              'Kick account not connected',
-                                              style: TextStyle(
-                                                color: Colors.white,
-                                                fontWeight: FontWeight.bold,
-                                                fontSize: 15,
-                                              ),
-                                            ),
-                                            SizedBox(height: 4),
-                                            Text(
-                                              'Sign in to Kick to sync your account, or follow streamers in Viewmux to track their live streams and see preview cards here.',
-                                              style: TextStyle(
-                                                color: Color(0xffa9adb5),
-                                                fontSize: 13,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      const SizedBox(width: 12),
-                                      const Tooltip(
-                                        message:
-                                            'Kick accounts are not connected',
-                                        child: FilledButton.tonal(
-                                          onPressed: null,
-                                          child: Text('Connect'),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 16),
-                                  const Divider(color: _line, height: 1),
-                                  const SizedBox(height: 16),
-                                  Wrap(
-                                    spacing: 8,
-                                    runSpacing: 8,
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    children: [
-                                      const Text(
-                                        'Suggested channels:',
-                                        style: TextStyle(
-                                          color: Color(0xffa9adb5),
-                                          fontSize: 13,
-                                        ),
-                                      ),
-                                      for (final slug in const [
-                                        'xqc',
-                                        'trainwreckstv',
-                                        'westcol',
-                                      ])
-                                        Container(
-                                          decoration: BoxDecoration(
-                                            color: _page,
-                                            borderRadius: BorderRadius.circular(
-                                              20,
-                                            ),
-                                            border: Border.all(color: _line),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              InkWell(
-                                                borderRadius:
-                                                    const BorderRadius.horizontal(
-                                                      left: Radius.circular(20),
-                                                    ),
-                                                onTap: () =>
-                                                    _openChannel(ref, slug),
-                                                child: Padding(
-                                                  padding:
-                                                      const EdgeInsets.fromLTRB(
-                                                        10,
-                                                        6,
-                                                        8,
-                                                        6,
-                                                      ),
-                                                  child: Row(
-                                                    mainAxisSize:
-                                                        MainAxisSize.min,
-                                                    children: [
-                                                      const Icon(
-                                                        Icons.tv,
-                                                        size: 14,
-                                                        color: Colors.white54,
-                                                      ),
-                                                      const SizedBox(width: 6),
-                                                      Text(
-                                                        slug,
-                                                        style: const TextStyle(
-                                                          color: Colors.white,
-                                                          fontSize: 12,
-                                                          fontWeight:
-                                                              FontWeight.w500,
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                ),
-                                              ),
-                                              Container(
-                                                width: 1,
-                                                height: 16,
-                                                color: _line,
-                                              ),
-                                              Tooltip(
-                                                message: 'Follow $slug',
-                                                child: InkWell(
-                                                  borderRadius:
-                                                      const BorderRadius.horizontal(
-                                                        right: Radius.circular(
-                                                          20,
-                                                        ),
-                                                      ),
-                                                  onTap: () {
-                                                    ref
-                                                        .read(
-                                                          preferencesProvider
-                                                              .notifier,
-                                                        )
-                                                        .toggleKickFollow(
-                                                          KickFollow(
-                                                            slug: slug,
-                                                            name: slug,
-                                                          ),
-                                                        );
-                                                  },
-                                                  child: const Padding(
-                                                    padding:
-                                                        EdgeInsets.symmetric(
-                                                          horizontal: 8,
-                                                          vertical: 6,
-                                                        ),
-                                                    child: Icon(
-                                                      Icons.add,
-                                                      size: 16,
-                                                      color: _green,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ] else ...[
+                          _KickAccountStatusCard(
+                            auth: kickAuth,
+                            onConnect: () =>
+                                showKickSessionWarningDialog(context),
+                            onSync: () => ref
+                                .read(kickAuthProvider.notifier)
+                                .syncFollows(),
+                            onDisconnect: () =>
+                                ref.read(kickAuthProvider.notifier).signOut(),
+                            suggestedChannels: kickFollows.isEmpty
+                                ? _buildSuggestedChannels(ref)
+                                : null,
+                          ),
+                          if (kickFollows.isNotEmpty) ...[
+                            const SizedBox(height: 24),
                             // Followed streams preview / states
                             followedChannelsAsync.when(
                               loading: () => Container(
@@ -1405,6 +1316,236 @@ class _FeatureCard extends StatelessWidget {
               height: 1.4,
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _KickAccountStatusCard extends StatelessWidget {
+  const _KickAccountStatusCard({
+    required this.auth,
+    required this.onConnect,
+    required this.onSync,
+    required this.onDisconnect,
+    this.suggestedChannels,
+  });
+
+  final AsyncValue<KickAccount?> auth;
+  final VoidCallback onConnect;
+  final VoidCallback onSync;
+  final VoidCallback onDisconnect;
+  final Widget? suggestedChannels;
+
+  @override
+  Widget build(BuildContext context) {
+    if (auth.isLoading) {
+      return Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: _surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: _line),
+        ),
+        child: const Row(
+          children: [
+            SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2, color: _green),
+            ),
+            SizedBox(width: 16),
+            Text(
+              'Connecting Kick account...',
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
+                fontSize: 14,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (auth.value case final account?) {
+      return Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: _surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: _line),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: _page,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: _line),
+                  ),
+                  child: const Icon(
+                    Icons.account_circle,
+                    color: _green,
+                    size: 26,
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            'Connected as @${account.username ?? 'Kick User'}',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                            ),
+                          ),
+                          Tooltip(
+                            message: 'Using private session token stored in OS keychain.',
+                            child: Chip(
+                              avatar: const Icon(
+                                Icons.warning_amber_rounded,
+                                size: 16,
+                                color: Colors.amber,
+                              ),
+                              label: const Text(
+                                'Private Session Active',
+                                style: TextStyle(
+                                  color: Colors.amber,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              backgroundColor: Colors.amber.withValues(
+                                alpha: 0.15,
+                              ),
+                              side: const BorderSide(color: Colors.amber),
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Followed channels automatically synced from kick.com.',
+                        style: TextStyle(
+                          color: Color(0xffa9adb5),
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: _line),
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: onSync,
+                      child: const Text('Sync Follows'),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        foregroundColor: const Color(0xffa9adb5),
+                      ),
+                      onPressed: onDisconnect,
+                      child: const Text('Disconnect'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            if (suggestedChannels != null) ...[
+              const SizedBox(height: 16),
+              const Divider(color: _line, height: 1),
+              const SizedBox(height: 16),
+              suggestedChannels!,
+            ],
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: _surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: _page,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: _line),
+                ),
+                child: const Icon(
+                  Icons.account_circle_outlined,
+                  color: _green,
+                  size: 24,
+                ),
+              ),
+              const SizedBox(width: 16),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Kick account not connected',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                      ),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      'Connect with your Kick session token to automatically sync your followed channels and live stream previews.',
+                      style: TextStyle(color: Color(0xffa9adb5), fontSize: 13),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              FilledButton.tonal(
+                onPressed: onConnect,
+                child: const Text('Connect Kick Account'),
+              ),
+            ],
+          ),
+          if (suggestedChannels != null) ...[
+            const SizedBox(height: 16),
+            const Divider(color: _line, height: 1),
+            const SizedBox(height: 16),
+            suggestedChannels!,
+          ],
         ],
       ),
     );

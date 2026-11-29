@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 // ignore: depend_on_referenced_packages
@@ -9,11 +10,29 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 import 'package:viewmux/config/preferences.dart';
 import 'package:viewmux/config/providers.dart';
 import 'package:viewmux/data/repositories/kick_follows_repository.dart';
+import 'package:viewmux/domain/models/kick_account.dart';
 import 'package:viewmux/domain/models/kick_follow.dart';
 import 'package:viewmux/domain/models/resolved_video.dart';
+import 'package:viewmux/ui/auth/controllers/kick_auth_controller.dart';
 import 'package:viewmux/ui/home/widgets/kick_home_view.dart';
 import 'package:viewmux/ui/player/controllers/video_loader.dart';
 import 'package:viewmux/ui/player/widgets/kick_channel_view.dart';
+
+class FakeSignedOutKickAuth extends KickAuthController {
+  @override
+  Future<KickAccount?> build() async => null;
+}
+
+class FakeSignedInKickAuth extends KickAuthController {
+  @override
+  Future<KickAccount?> build() async {
+    return KickAccount(
+      sessionToken: 'mock_session_token_123',
+      username: 'test_streamer',
+      connectedAt: DateTime.now(),
+    );
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -21,6 +40,7 @@ void main() {
   late SharedPreferencesWithCache cache;
 
   setUp(() async {
+    FlutterSecureStorage.setMockInitialValues({});
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
     cache = await SharedPreferencesWithCache.create(
@@ -42,7 +62,10 @@ void main() {
       tester,
     ) async {
       final container = ProviderContainer(
-        overrides: [sharedPreferencesProvider.overrideWithValue(cache)],
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(cache),
+          kickAuthProvider.overrideWith(FakeSignedOutKickAuth.new),
+        ],
       );
       addTearDown(container.dispose);
 
@@ -55,12 +78,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      expect(find.text('Kick account not connected'), findsOneWidget);
       expect(
         find.text(
-          'Sign in to Kick to sync your account, or follow streamers in Viewmux to track their live streams and see preview cards here.',
+          'Connect with your Kick session token to automatically sync your followed channels and live stream previews.',
         ),
         findsOneWidget,
       );
+      expect(find.text('Connect Kick Account'), findsOneWidget);
       expect(find.text('xqc'), findsWidgets);
       expect(find.text('trainwreckstv'), findsWidgets);
       expect(find.text('westcol'), findsWidgets);
@@ -78,6 +103,41 @@ void main() {
             .any((f) => f.slug == 'xqc'),
         isTrue,
       );
+    });
+
+    testWidgets('shows signed-in account card with session warning badge', (
+      tester,
+    ) async {
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(cache),
+          kickAuthProvider.overrideWith(FakeSignedInKickAuth.new),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await tester.pumpWidget(
+        buildApp(const KickHomeView(tabId: 1), container),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Connected as @test_streamer'), findsOneWidget);
+      expect(
+        find.text('Followed channels automatically synced from kick.com.'),
+        findsOneWidget,
+      );
+      expect(find.text('Private Session Active'), findsOneWidget);
+      expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
+      expect(
+        find.byTooltip('Using private session token stored in OS keychain.'),
+        findsOneWidget,
+      );
+      expect(find.text('Sync Follows'), findsOneWidget);
+      expect(find.text('Disconnect'), findsOneWidget);
     });
 
     testWidgets(
@@ -108,6 +168,7 @@ void main() {
           overrides: [
             sharedPreferencesProvider.overrideWithValue(cache),
             kickFollowsRepositoryProvider.overrideWithValue(mockRepo),
+            kickAuthProvider.overrideWith(FakeSignedOutKickAuth.new),
           ],
         );
         addTearDown(container.dispose);

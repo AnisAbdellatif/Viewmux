@@ -19,6 +19,11 @@ import 'dart:io';
 /// Nothing is bundled in the repository: a browser is far too large to vendor,
 /// and redistributing one raises questions that downloading does not.
 final class ManagedBrowserService {
+  ManagedBrowserService({Directory? profileDirectory})
+    : _profileDirectory = profileDirectory;
+
+  final Directory? _profileDirectory;
+
   /// Forgejo API on LibreWolf's own host; `tag_name` is the version that
   /// builds the download URL. Resolved each time rather than pinned, since a
   /// pinned version rots into a dead link.
@@ -37,7 +42,8 @@ final class ManagedBrowserService {
     return Directory('$base/Viewmux');
   }
 
-  Directory get profileDirectory => Directory('${home.path}/browser-profile');
+  Directory get profileDirectory =>
+      _profileDirectory ?? Directory('${home.path}/browser-profile');
 
   Directory get _installDirectory => Directory('${home.path}/librewolf');
 
@@ -82,10 +88,16 @@ final class ManagedBrowserService {
   String get cookiesArgument => 'firefox:${profileDirectory.path}';
 
   /// Opens YouTube in the managed profile so the viewer can sign in.
+  Future<void> openSignIn() => openUrl('https://www.youtube.com/');
+
+  /// Opens Kick login in the managed profile so the viewer can sign in.
+  Future<void> openKickSignIn() => openUrl('https://kick.com/login');
+
+  /// Opens [url] in the managed profile.
   ///
   /// `-no-remote` keeps this from being handed to an already-running instance,
   /// which would open a tab in their profile instead of ours.
-  Future<void> openSignIn() async {
+  Future<void> openUrl(String url) async {
     final binary = executable;
     if (binary == null) {
       throw const BrowserSetupException('The browser is not set up yet.');
@@ -96,7 +108,7 @@ final class ManagedBrowserService {
       '-no-remote',
       '-profile',
       profileDirectory.path,
-      'https://www.youtube.com/',
+      url,
     ]);
     // Read and thrown away. Nothing here wants Gecko's console chatter, but
     // a pipe nobody reads fills up — 64 KB on Linux — and the browser then
