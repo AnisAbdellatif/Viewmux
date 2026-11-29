@@ -54,7 +54,7 @@ class _StatsPanelState extends ConsumerState<StatsPanel> {
   void _read() {
     if (!mounted) return;
     final stats = ref.read(playbackProvider(widget.tabId).notifier).stats();
-    if (stats.measuredBitrateKbps case final kbps?) {
+    if (stats?.measuredBitrateKbps case final kbps?) {
       _recent
         ..add(kbps)
         ..removeRange(0, (_recent.length - _window).clamp(0, _window));
