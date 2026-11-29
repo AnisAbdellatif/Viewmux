@@ -18,6 +18,7 @@ final class Preferences {
     this.cacheWindow = defaultCacheWindow,
     this.startBuffer = defaultStartBuffer,
     this.kickLowLatency = true,
+    this.kickMaxMbps,
     this.kickFollows = const [],
   });
 
@@ -80,6 +81,18 @@ final class Preferences {
   /// Ignored for live streams, which are kept at the edge and would only be
   /// pushed further behind by waiting.
   final Duration startBuffer;
+
+  /// Hard ceiling on Kick's download rate in Mbps, or null for none. Kick
+  /// sends 2-second segments that arrive in bursts far above the stream's own
+  /// bitrate (about 8.4 Mbps nominal); with a cap, segments are paced through
+  /// the local proxy. Set it below the stream's bitrate and the picture will
+  /// stall — that is what a hard cap means.
+  final int? kickMaxMbps;
+
+  static const offeredKickMaxMbps = <int?>[null, 10, 12, 15, 20, 30];
+
+  static String kickMaxMbpsLabel(int? value) =>
+      value == null ? 'Unlimited' : '$value Mbps';
 
   /// Play Kick broadcasts a few seconds behind the streamer instead of ten or
   /// more, by reading the segments still being encoded. On by default, since
@@ -174,6 +187,7 @@ final class Preferences {
     Object? cacheWindow = _keep,
     Duration? startBuffer,
     bool? kickLowLatency,
+    Object? kickMaxMbps = _keep,
     List<KickFollow>? kickFollows,
   }) => Preferences(
     maxHeight: identical(maxHeight, _keep) ? this.maxHeight : maxHeight as int?,
@@ -192,6 +206,9 @@ final class Preferences {
         : cacheWindow as Duration?,
     startBuffer: startBuffer ?? this.startBuffer,
     kickLowLatency: kickLowLatency ?? this.kickLowLatency,
+    kickMaxMbps: identical(kickMaxMbps, _keep)
+        ? this.kickMaxMbps
+        : kickMaxMbps as int?,
     kickFollows: kickFollows ?? this.kickFollows,
   );
 
@@ -218,6 +235,7 @@ final class Preferences {
           cacheWindow == other.cacheWindow &&
           startBuffer == other.startBuffer &&
           kickLowLatency == other.kickLowLatency &&
+          kickMaxMbps == other.kickMaxMbps &&
           _listEquals(kickFollows, other.kickFollows);
 
   @override
@@ -230,6 +248,7 @@ final class Preferences {
     cacheWindow,
     startBuffer,
     kickLowLatency,
+    kickMaxMbps,
     Object.hashAll(kickFollows),
   );
 }

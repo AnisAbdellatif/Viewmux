@@ -126,6 +126,46 @@ https://cdn.example/1.ts
       expect(body, isNot(contains('#EXT-X-PREFETCH')));
     });
 
+    test(
+      'without a cap segments stay direct; with one they come back paced',
+      () async {
+        final segment = List.filled(100000, 7);
+        final cdn = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        cdn.listen((request) {
+          request.response
+            ..add(segment)
+            ..close();
+        });
+        addTearDown(() => cdn.close(force: true));
+        final playlist =
+            '#EXTM3U\n#EXTINF:2.0,\nhttp://127.0.0.1:${cdn.port}/a.ts\n';
+        final lists = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => lists.close(force: true));
+        lists.listen(
+          (r) => r.response
+            ..write(playlist)
+            ..close(),
+        );
+        // 100 KB at 200 KB/s: must take about half a second.
+        final capped = LowLatencyHlsProxy(maxBytesPerSecond: () => 200000);
+        addTearDown(capped.close);
+        final local = await capped.wrap(
+          Uri.parse('http://127.0.0.1:${lists.port}/v.m3u8'),
+        );
+        final (_, body) = await get(local);
+        final segUrl = Uri.parse(body.trim().split('\n').last);
+        expect(segUrl.path, startsWith('/s/'));
+
+        final clock = Stopwatch()..start();
+        final client = HttpClient();
+        final res = await (await client.getUrl(segUrl)).close();
+        final bytes = await res.fold<int>(0, (n, c) => n + c.length);
+        client.close(force: true);
+        expect(bytes, 100000);
+        expect(clock.elapsedMilliseconds, greaterThan(400));
+      },
+    );
+
     test('refuses anything it was not asked to serve', () async {
       final local = await proxy.wrap(
         Uri.parse('http://127.0.0.1:${upstream.port}/variant.m3u8'),

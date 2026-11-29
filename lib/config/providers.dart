@@ -181,7 +181,14 @@ final kickChatRepositoryProvider = Provider<KickChatRepository>(
 
 /// One loopback server for the whole app, started on first use.
 final lowLatencyHlsProxyProvider = Provider<LowLatencyHlsProxy>((ref) {
-  final proxy = LowLatencyHlsProxy();
+  // read, not watch: the cap is consulted per request, so changing it must
+  // not tear down the server a playing channel is reading from.
+  final proxy = LowLatencyHlsProxy(
+    maxBytesPerSecond: () {
+      final mbps = ref.read(preferencesProvider).kickMaxMbps;
+      return mbps == null ? null : mbps * 125000;
+    },
+  );
   ref.onDispose(proxy.close);
   return proxy;
 });
@@ -193,14 +200,11 @@ final videoRepositoryProvider = Provider<VideoRepository>(
   (ref) => VideoRepository(
     ytDlp: ref.watch(ytDlpServiceProvider),
     kick: ref.watch(kickApiProvider),
-    lowLatency:
-        ref.watch(
-          preferencesProvider.select(
-            (preferences) => preferences.kickLowLatency,
-          ),
-        )
-        ? ref.watch(lowLatencyHlsProxyProvider)
-        : null,
+    lowLatency: ref.watch(lowLatencyHlsProxyProvider),
+    useLowLatency: ref.watch(
+      preferencesProvider.select((p) => p.kickLowLatency),
+    ),
+    capped: ref.watch(preferencesProvider.select((p) => p.kickMaxMbps != null)),
   ),
 );
 

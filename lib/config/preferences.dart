@@ -16,6 +16,7 @@ abstract final class PreferenceKeys {
   static const cacheSeconds = 'playback.cacheSeconds';
   static const startBufferMs = 'playback.startBufferMs';
   static const kickLowLatency = 'playback.kickLowLatency';
+  static const kickMaxMbps = 'playback.kickMaxMbps';
   static const kickFollows = 'kick.follows';
 
   static const all = {
@@ -27,6 +28,7 @@ abstract final class PreferenceKeys {
     cacheSeconds,
     startBufferMs,
     kickLowLatency,
+    kickMaxMbps,
     kickFollows,
   };
 }
@@ -68,6 +70,7 @@ final class PreferencesController extends Notifier<Preferences> {
         _ => Preferences.defaultStartBuffer,
       },
       kickLowLatency: store.getBool(PreferenceKeys.kickLowLatency) ?? true,
+      kickMaxMbps: store.getInt(PreferenceKeys.kickMaxMbps),
       kickFollows: KickFollow.decodeList(
         store.getString(PreferenceKeys.kickFollows),
       ),
@@ -146,6 +149,18 @@ final class PreferencesController extends Notifier<Preferences> {
     ref
         .read(sharedPreferencesProvider)
         .setBool(PreferenceKeys.kickLowLatency, value);
+  }
+
+  /// Null means no cap. The proxy reads it per playlist reload, so a change
+  /// reaches a channel that is already playing within a couple of seconds.
+  void setKickMaxMbps(int? value) {
+    state = state.copyWith(kickMaxMbps: value);
+    final store = ref.read(sharedPreferencesProvider);
+    if (value == null) {
+      store.remove(PreferenceKeys.kickMaxMbps);
+    } else {
+      store.setInt(PreferenceKeys.kickMaxMbps, value);
+    }
   }
 
   Future<void> setKickFollows(List<KickFollow> follows) async {
