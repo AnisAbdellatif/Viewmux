@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:kicksdk/io.dart' as sdk;
+
 import '../../domain/models/kick_follow.dart';
 import 'managed_browser_service.dart';
 import 'secure_storage_service.dart';
@@ -122,59 +124,35 @@ class KickSessionService {
     }
   }
 
+  /// Every followed channel, paged through by kicksdk (Kick returns five a page).
   Future<List<KickFollow>> fetchFollowedChannels(String sessionToken) async {
-    final client = _client ?? HttpClient();
+    final List<Map<String, dynamic>> channels;
+    // An honest User-Agent: Kick's Cloudflare rejects a spoofed browser one.
+    final own = _client == null;
+    final http = _client ?? (HttpClient()..userAgent = 'Viewmux/1.0');
     try {
-      final request = await client.getUrl(
-        Uri.https('kick.com', '/api/v2/channels/followed'),
-      );
-      request.headers.set('Cookie', 'session_token=$sessionToken');
-      request.headers.set('User-Agent', 'Viewmux/1.0');
-      request.headers.set('Accept', 'application/json');
-
-      final response = await request.close();
-      if (response.statusCode == 401 || response.statusCode == 403) {
+      channels = await sdk.fetchAllFollowed(sessionToken, http: http);
+    } on sdk.KickException catch (e) {
+      if (e.status == 401 || e.status == 403) {
         throw const KickAuthException(
           'Kick session token is invalid or expired. Please sign in again.',
         );
       }
-      if (response.statusCode != 200) {
-        throw KickAuthException(
-          'Kick returned HTTP ${response.statusCode} while fetching followed channels.',
-        );
-      }
-
-      final body = await response.transform(utf8.decoder).join();
-      final decoded = jsonDecode(body);
-      final List<Object?> rawList;
-      if (decoded is List) {
-        rawList = decoded;
-      } else if (decoded is Map<String, Object?> &&
-          decoded['channels'] is List) {
-        rawList = decoded['channels']! as List;
-      } else {
-        rawList = const [];
-      }
-
-      final follows = <KickFollow>[];
-      for (final item in rawList) {
-        if (item is! Map) continue;
-        final map = item.cast<String, Object?>();
-        final slug =
-            (map['channel_slug'] ?? map['slug'] ?? map['user_username'])
-                as String?;
-        if (slug == null || slug.trim().isEmpty) continue;
-        final name = (map['user_username'] ?? map['name']) as String?;
-        final avatarUrl = (map['profile_picture'] ?? map['avatar']) as String?;
-        follows.add(
-          KickFollow(slug: slug.trim(), name: name, avatarUrl: avatarUrl),
-        );
-      }
-      return follows;
+      throw KickAuthException(
+        'Kick failed while fetching followed channels: ${e.message}',
+      );
     } finally {
-      if (_client == null) {
-        client.close(force: true);
-      }
+      if (own) http.close(force: true);
     }
+    return [
+      for (final c in channels)
+        if ((c['channel_slug'] ?? c['slug']) case final String slug
+            when slug.trim().isNotEmpty)
+          KickFollow(
+            slug: slug.trim(),
+            name: (c['user_username'] ?? c['username']) as String?,
+            avatarUrl: c['profile_picture'] as String?,
+          ),
+    ];
   }
 }

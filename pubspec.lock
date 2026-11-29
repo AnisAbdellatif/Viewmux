@@ -105,6 +105,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.1.7"
+  emoji_picker_flutter:
+    dependency: "direct main"
+    description:
+      name: emoji_picker_flutter
+      sha256: "50f4da413a3dc5d2f59f2b0835ab3b3cce76c0779eb275058213506e6709503b"
+      url: "https://pub.dev"
+    source: hosted
+    version: "4.5.4"
   fake_async:
     dependency: transitive
     description:
@@ -345,10 +353,10 @@ packages:
     dependency: "direct main"
     description:
       name: kicksdk
-      sha256: "7656fbd01aa4a269b7050cbc1cd62036ad21d24fa6b7c7bc3618b55c0716ac1e"
+      sha256: "56d9ffb9ee0f8a339b5c6570b746430462d44f230d44ecdb5b86b6ae9deceb9a"
       url: "https://pub.dev"
     source: hosted
-    version: "0.2.0"
+    version: "0.4.0-beta.2"
   leak_tracker:
     dependency: transitive
     description:

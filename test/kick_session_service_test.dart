@@ -22,11 +22,10 @@ class FakeHttpClient extends Fake implements HttpClient {
   final int responseStatus;
   final String responseBody;
   String? capturedCookie;
-  String? capturedUserAgent;
   String? capturedAccept;
 
   @override
-  Future<HttpClientRequest> getUrl(Uri url) async {
+  Future<HttpClientRequest> openUrl(String method, Uri url) async {
     return FakeHttpClientRequest(this);
   }
 }
@@ -40,8 +39,7 @@ class FakeHttpClientRequest extends Fake implements HttpClientRequest {
 
   @override
   Future<HttpClientResponse> close() async {
-    client.capturedCookie = headers.value('Cookie');
-    client.capturedUserAgent = headers.value('User-Agent');
+    client.capturedCookie = headers.value('authorization');
     client.capturedAccept = headers.value('Accept');
     return FakeHttpClientResponse(client.responseStatus, client.responseBody);
   }
@@ -219,9 +217,9 @@ void main() {
             'profile_picture': 'https://example.com/avatar1.jpg',
           },
           {
-            'slug': 'streamer_two',
-            'name': 'StreamerTwo',
-            'avatar': 'https://example.com/avatar2.jpg',
+            'channel_slug': 'streamer_two',
+            'user_username': 'StreamerTwo',
+            'profile_picture': 'https://example.com/avatar2.jpg',
           },
         ],
       });
@@ -243,37 +241,8 @@ void main() {
       expect(follows[1].name, 'StreamerTwo');
       expect(follows[1].avatarUrl, 'https://example.com/avatar2.jpg');
 
-      expect(fakeClient.capturedCookie, 'session_token=token_abc123');
-      expect(fakeClient.capturedUserAgent, 'Viewmux/1.0');
-      expect(fakeClient.capturedAccept, 'application/json');
+      expect(fakeClient.capturedCookie, 'Bearer token_abc123');
     });
-
-    test(
-      'fetches and parses followed channels from direct list JSON',
-      () async {
-        final responseJson = jsonEncode([
-          {
-            'user_username': 'xqc',
-            'profile_picture': 'https://example.com/xqc.jpg',
-          },
-        ]);
-
-        final fakeClient = FakeHttpClient(200, responseJson);
-        final service = KickSessionService(
-          managedBrowser: ManagedBrowserService(),
-          secureStorage: SecureStorageService(),
-          client: fakeClient,
-        );
-
-        final follows = await service.fetchFollowedChannels(
-          'token_direct_list',
-        );
-        expect(follows.length, 1);
-        expect(follows[0].slug, 'xqc');
-        expect(follows[0].name, 'xqc');
-        expect(follows[0].avatarUrl, 'https://example.com/xqc.jpg');
-      },
-    );
 
     test('throws KickAuthException on 401 or 403 status', () async {
       final fakeClient = FakeHttpClient(401, 'Unauthorized');
@@ -309,7 +278,7 @@ void main() {
           isA<KickAuthException>().having(
             (e) => e.message,
             'message',
-            contains('Kick returned HTTP 500'),
+            contains('Kick failed while fetching followed channels'),
           ),
         ),
       );
