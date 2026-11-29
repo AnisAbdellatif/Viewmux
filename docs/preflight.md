@@ -41,7 +41,8 @@ gh workflow run release.yml --ref <branch>
 gh run watch
 ```
 
-The dry run plans and builds; it publishes nothing.
+The dry run plans and builds; it publishes nothing. `workflow_dispatch` only works
+once `release.yml` exists on `main` (the default branch); before that, `gh` gets a 404.
 
 ## Before tagging
 
