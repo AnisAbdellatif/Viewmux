@@ -1,12 +1,11 @@
 /// Build-time settings for the web build (`--dart-define=NAME=value`).
 library;
 
-/// The chat relay (server/): a WebSocket that speaks BetterChat's FeedRelay
-/// frames. A browser cannot reach Kick's realtime feed itself because Kick
-/// only accepts `Origin: https://kick.com`, so a server does it.
-const relayUrl = String.fromEnvironment(
-  'RELAY_URL',
-  defaultValue: 'ws://localhost:8787/feed',
+/// Where BetterChat is served. Its `FRAME_ANCESTORS` must list this app's
+/// origin, or the browser refuses to show the framed chat.
+const betterChatUrl = String.fromEnvironment(
+  'BETTERCHAT_URL',
+  defaultValue: 'https://betterchat.tech',
 );
 
 /// Where the Amazon IVS Player files are served from (fetched by

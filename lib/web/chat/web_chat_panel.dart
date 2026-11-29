@@ -1,169 +1,72 @@
+import 'dart:ui_web' as ui_web;
+
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:web/web.dart' as web;
 
-import '../../ui/chat/widgets/chat_look.dart';
-import '../../ui/chat/widgets/chat_pin_banner.dart';
-import '../../ui/chat/widgets/chat_user_card.dart';
-import 'web_chat_composer.dart';
-import 'web_chat_controller.dart';
-import 'web_chat_message_list.dart';
+import '../config.dart';
 
-/// A Kick channel's live chat for the web page: BetterChat's core runs in the
-/// browser, [WebKickChatController] folds its ops, and the shared chat widgets
-/// draw them. Read-only.
-class WebKickChatPanel extends ConsumerStatefulWidget {
+const _line = Color(0xff24272c);
+
+/// The chat column: BetterChat's own page, framed. We own BetterChat, so its
+/// `FRAME_ANCESTORS` names this app's origin and there is no second chat
+/// implementation to keep in step with it (the desktop app still needs one,
+/// since a native view cannot frame a page cheaply).
+class WebKickChatPanel extends StatelessWidget {
   const WebKickChatPanel({required this.channel, this.onClose, super.key});
 
-  /// The Kick channel slug, e.g. `somechannel`.
   final String channel;
   final VoidCallback? onClose;
 
-  @override
-  ConsumerState<WebKickChatPanel> createState() => _WebKickChatPanelState();
-}
+  /// One factory per channel; registering a viewType twice throws.
+  static final _registered = <String>{};
 
-class _WebKickChatPanelState extends ConsumerState<WebKickChatPanel> {
-  final _cardPortal = OverlayPortalController();
-
-  /// Where the open user card is anchored, in the overlay's coordinates.
-  Offset? _cardAt;
-
-  WebKickChatController get _chat =>
-      ref.read(webKickChatProvider(widget.channel).notifier);
-
-  @override
-  void initState() {
-    super.initState();
-    // Opening the column is the request, as it is for comments. After the
-    // frame, because opening moves the provider's state, and doing that while
-    // this widget builds would be a rebuild inside a build.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _chat
-        ..closeUserCard()
-        ..open(widget.channel);
-    });
-  }
-
-  void _openCard(String username, Offset global) {
-    final overlay =
-        Overlay.of(context).context.findRenderObject() as RenderBox?;
-    setState(() => _cardAt = overlay?.globalToLocal(global) ?? global);
-    _cardPortal.show();
-    _chat.openUserCard(username);
-  }
-
-  void _closeCard() {
-    _cardPortal.hide();
-    setState(() => _cardAt = null);
-    _chat.closeUserCard();
+  static String _viewType(String channel) {
+    final type = 'betterchat-$channel';
+    if (_registered.add(type)) {
+      ui_web.platformViewRegistry.registerViewFactory(type, (int _) {
+        // `embed=1` is the page's own flag for a framed copy.
+        return web.HTMLIFrameElement()
+          ..src = '$betterChatUrl/${Uri.encodeComponent(channel)}?embed=1'
+          ..allow = 'clipboard-write'
+          ..referrerPolicy = 'strict-origin-when-cross-origin'
+          ..style.border = 'none'
+          ..style.width = '100%'
+          ..style.height = '100%';
+      });
+    }
+    return type;
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final chat = ref.watch(
-      webKickChatProvider(widget.channel).select(
-        (s) => (
-          failure: s.failure,
-          settings: s.settings,
-          verified: s.verified,
-          pin: s.pin,
-          pinCollapsed: s.pinCollapsed,
-        ),
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        border: Border(left: BorderSide(color: _line)),
       ),
-    );
-    final look = ChatLook(
-      settings: chat.settings,
-      isVerified: (part) => part.verified || chat.verified.contains(part.key),
-      onUserTap: chat.settings.userCards ? _openCard : null,
-    );
-
-    final Widget body;
-    if (chat.failure case final failure?) {
-      body = Padding(
-        padding: const EdgeInsets.all(16),
-        child: Text(
-          failure,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.error,
-          ),
-        ),
-      );
-    } else {
-      body = ColoredBox(
-        color: look.background,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (chat.pin case final pin? when chat.settings.showPinned)
-              ChatPinBanner(
-                pin: pin,
-                collapsed: chat.pinCollapsed,
-                onCollapsed: _chat.setPinCollapsed,
-                look: look,
-              ),
-            Expanded(
-              child: WebChatMessageList(channel: widget.channel, onUserTap: _openCard),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return Material(
-      color: const Color(0xFF090B0F),
-      child: OverlayPortal(
-        controller: _cardPortal,
-        overlayChildBuilder: (context) => Consumer(
-          builder: (context, ref, _) {
-            final card = ref.watch(
-              webKickChatProvider(widget.channel).select((s) => s.userCard),
-            );
-            final at = _cardAt;
-            if (card == null || at == null) return const SizedBox.shrink();
-            return Positioned.fill(
-              child: ChatUserCardLayer(
-                card: card,
-                anchor: at,
-                look: look,
-                onClose: _closeCard,
-              ),
-            );
-          },
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+      child: Column(
+        children: [
+          if (onClose != null)
+            SizedBox(
+              height: 40,
               child: Row(
                 children: [
+                  const SizedBox(width: 12),
                   const Expanded(
                     child: Text(
-                      'Stream chat',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                      ),
+                      'Chat',
+                      style: TextStyle(fontWeight: FontWeight.w700),
                     ),
                   ),
-                  if (widget.onClose != null)
-                    IconButton(
-                      iconSize: 18,
-                      visualDensity: VisualDensity.compact,
-                      tooltip: 'Hide chat',
-                      icon: const Icon(Icons.close, color: Color(0xFFA9ADB5)),
-                      onPressed: widget.onClose,
-                    ),
+                  IconButton(
+                    tooltip: 'Close chat',
+                    icon: const Icon(Icons.close, size: 18),
+                    onPressed: onClose,
+                  ),
                 ],
               ),
             ),
-            const Divider(height: 1),
-            Expanded(child: body),
-            WebChatComposer(channel: widget.channel),
-          ],
-        ),
+          Expanded(child: HtmlElementView(viewType: _viewType(channel))),
+        ],
       ),
     );
   }

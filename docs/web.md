@@ -9,18 +9,18 @@ or `data/services/*`.
 The URL is the navigation: `/` is the home (featured live channels),
 `/<channel>` is a channel.
 
-Player, chat and relay sections are filled in by their own tasks.
-
 ## Build and run
 
 ```
+tool/fetch_ivs.sh
 flutter build web -t lib/web/main.dart --release
-flutter run -d chrome -t lib/web/main.dart --dart-define=RELAY_URL=ws://localhost:8787/feed
+flutter run -d chrome -t lib/web/main.dart
 ```
 
-Defines (`--dart-define=NAME=value`): `RELAY_URL` (chat relay WebSocket, default
-`ws://localhost:8787/feed`), `IVS_BASE` (where the Amazon IVS Player files are
-served from, default `/ivs/1.56.2`).
+Defines (`--dart-define=NAME=value`): `BETTERCHAT_URL` (where BetterChat is
+served, default `https://betterchat.tech`; use `https://dev.betterchat.tech`
+against the dev deployment) and `IVS_BASE` (where the Amazon IVS Player files
+are served from, default `/ivs/1.56.2`).
 
 ## Hosting: SPA fallback
 
@@ -47,8 +47,21 @@ viewmux.example {
 
 ## Player
 
-(to be written)
+The web player drives the Amazon IVS Player Web SDK (what kick.com itself uses) on a `<video>` element, with Flutter controls drawn over it (`lib/web/player/`).
 
-## Chat relay
+- Run `tool/fetch_ivs.sh` before `flutter build web`. It downloads the SDK into `web/ivs/<version>/` (`IVS_VERSION` overrides the default 1.56.2).
+- `--dart-define=IVS_BASE=/ivs/1.56.2` is where the page serves those files from; keep it in step with `IVS_VERSION`.
+- Licence: the SDK is AWS Content under the AWS Customer Agreement, so it is fetched at build time and never committed (`/web/ivs/` is git-ignored).
+- Fullscreen fullscreens the document and moves the player into a full-window route, because a platform view cannot be overlaid on another element.
+- Tokens last about ten minutes: on a fatal player error the controller re-resolves the channel with backoff (1 s doubling to 30 s) and reloads; an offline channel shows "Stream ended" with Retry.
 
-(to be written)
+## Chat
+
+The chat column is BetterChat's own page, framed (`lib/web/chat/web_chat_panel.dart`):
+`<BETTERCHAT_URL>/<channel>?embed=1`. BetterChat's `FRAME_ANCESTORS` setting must
+list this app's origin (`config/deploy*.yml` in the BetterChat repo), otherwise
+the browser refuses to show the frame. The page runs its own feed relay, so
+nothing in this repo serves chat.
+
+`server/` is the earlier in-house chat relay and static server, kept for now; the
+web build no longer uses its `/feed` route.
