@@ -1,0 +1,234 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'kick_player_controller.dart';
+
+/// The video plus every overlay. Thin: all state lives in the controller.
+class KickPlayerSurface extends StatefulWidget {
+  const KickPlayerSurface({
+    required this.controller,
+    required this.viewType,
+    super.key,
+  });
+  final KickPlayerController controller;
+  final String viewType;
+
+  @override
+  State<KickPlayerSurface> createState() => _KickPlayerSurfaceState();
+}
+
+class _KickPlayerSurfaceState extends State<KickPlayerSurface> {
+  final _focus = FocusNode();
+  bool _hover = false;
+
+  KickPlayerController get _c => widget.controller;
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  // Keys count only while the pointer is over the player, so typing a chat
+  // message elsewhere never triggers them.
+  KeyEventResult _onKey(FocusNode _, KeyEvent e) {
+    if (!_hover || e is! KeyDownEvent) return KeyEventResult.ignored;
+    final k = e.logicalKey;
+    if (k == LogicalKeyboardKey.space) {
+      _c.togglePlay();
+    } else if (k == LogicalKeyboardKey.keyF) {
+      _c.toggleFullscreen();
+    } else if (k == LogicalKeyboardKey.keyM) {
+      _c.toggleMute();
+    } else {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: _c,
+      builder: (context, _) {
+        final visible = _c.controlsVisible;
+        return Focus(
+          focusNode: _focus,
+          onKeyEvent: _onKey,
+          child: MouseRegion(
+            cursor: visible ? MouseCursor.defer : SystemMouseCursors.none,
+            onEnter: (_) => _hover = true,
+            onExit: (_) => _hover = false,
+            onHover: (_) => _c.pointerActivity(),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                const ColoredBox(color: Colors.black),
+                HtmlElementView(viewType: widget.viewType),
+                GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: () {
+                    _focus.requestFocus();
+                    _c.togglePlay();
+                  },
+                  onDoubleTap: _c.toggleFullscreen,
+                ),
+                if (_c.buffering && !_c.ended)
+                  const Center(child: CircularProgressIndicator()),
+                if (_c.needsUnmute) _UnmuteButton(onPressed: _c.unmute),
+                if (_c.ended || _c.error != null) _Message(controller: _c),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: IgnorePointer(
+                    ignoring: !visible,
+                    child: AnimatedOpacity(
+                      opacity: visible ? 1 : 0,
+                      duration: const Duration(milliseconds: 200),
+                      child: _Controls(controller: _c),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _UnmuteButton extends StatelessWidget {
+  const _UnmuteButton({required this.onPressed});
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: FilledButton.icon(
+      onPressed: onPressed,
+      icon: const Icon(Icons.volume_off),
+      label: const Text('Click to unmute'),
+    ),
+  );
+}
+
+class _Message extends StatelessWidget {
+  const _Message({required this.controller});
+  final KickPlayerController controller;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: Colors.black87,
+    child: Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            controller.error ?? 'Stream ended',
+            style: const TextStyle(color: Colors.white, fontSize: 18),
+          ),
+          const SizedBox(height: 12),
+          FilledButton(onPressed: controller.retry, child: const Text('Retry')),
+        ],
+      ),
+    ),
+  );
+}
+
+class _Controls extends StatelessWidget {
+  const _Controls({required this.controller});
+  final KickPlayerController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    const white = TextStyle(color: Colors.white);
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Colors.transparent, Colors.black87],
+        ),
+      ),
+      child: IconTheme(
+        data: const IconThemeData(color: Colors.white),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 24, 8, 4),
+          child: Row(
+            children: [
+              IconButton(
+                tooltip: c.paused ? 'Play (space)' : 'Pause (space)',
+                onPressed: c.togglePlay,
+                icon: Icon(c.paused ? Icons.play_arrow : Icons.pause),
+              ),
+              IconButton(
+                tooltip: 'Mute (m)',
+                onPressed: c.toggleMute,
+                icon: Icon(
+                  c.muted || c.volume == 0 ? Icons.volume_off : Icons.volume_up,
+                ),
+              ),
+              SizedBox(
+                width: 100,
+                child: Slider(
+                  value: c.muted ? 0 : c.volume.clamp(0, 1),
+                  onChanged: c.setVolume,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: Colors.red,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  c.latency > 0
+                      ? 'LIVE · ${c.latency.toStringAsFixed(1)} s'
+                      : 'LIVE',
+                  style: white.copyWith(fontWeight: FontWeight.bold),
+                ),
+              ),
+              if (c.behindLive)
+                TextButton(onPressed: c.goLive, child: const Text('Go live')),
+              const Spacer(),
+              PopupMenuButton<int>(
+                tooltip: 'Quality',
+                icon: const Icon(Icons.settings),
+                onOpened: () => c.setMenuOpen(true),
+                onCanceled: () => c.setMenuOpen(false),
+                // A null value would read as a dismissal, so Auto is -1.
+                onSelected: (q) {
+                  c.setMenuOpen(false);
+                  c.selectQuality(q < 0 ? null : c.qualities[q]);
+                },
+                itemBuilder: (_) => [
+                  CheckedPopupMenuItem<int>(
+                    value: -1,
+                    checked: c.autoQuality,
+                    child: const Text('Auto'),
+                  ),
+                  for (final (i, q) in c.qualities.indexed)
+                    CheckedPopupMenuItem<int>(
+                      value: i,
+                      checked: !c.autoQuality && q.name == c.quality?.name,
+                      child: Text(q.name),
+                    ),
+                ],
+              ),
+              IconButton(
+                tooltip: 'Fullscreen (f)',
+                onPressed: c.toggleFullscreen,
+                icon: Icon(
+                  c.fullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

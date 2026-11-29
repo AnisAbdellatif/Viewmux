@@ -74,3 +74,6 @@ graphify-out/cost.json
 
 # Local dependency overrides (e.g. a sibling kicksdk checkout); never committed.
 pubspec_overrides.yaml
+
+# Amazon IVS Player SDK: AWS Content, fetched by tool/fetch_ivs.sh, never committed.
+/web/ivs/
