@@ -38,6 +38,16 @@ class _SearchFieldState extends State<SearchField> {
     _controller.addListener(_onTextChanged);
   }
 
+  // The tab navigated (a channel opened from results, back/forward): show
+  // where it is now, like an address bar.
+  @override
+  void didUpdateWidget(SearchField old) {
+    super.didUpdateWidget(old);
+    if (widget.initialText != old.initialText) {
+      _controller.text = widget.initialText;
+    }
+  }
+
   @override
   void dispose() {
     _controller

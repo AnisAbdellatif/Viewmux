@@ -150,17 +150,22 @@ class KickSessionService {
     }
   }
 
-  /// The account's own username, or null if Kick will not say.
+  /// The account's own username and picture, null where Kick will not say.
   ///
-  /// Never fatal: a missing name only costs the greeting.
-  Future<String?> fetchUsername(String sessionToken) async {
+  /// Never fatal: a missing name or picture only costs the greeting.
+  Future<({String? username, String? avatarUrl})> fetchProfile(
+    String sessionToken,
+  ) async {
     final own = _client == null;
     final http = _client ?? (HttpClient()..userAgent = 'Viewmux/1.0');
     try {
       final user = await sdk.fetchSessionUser(sessionToken, http: http);
-      return user['username'] as String?;
+      return (
+        username: user['username'] as String?,
+        avatarUrl: user['profile_picture'] as String?,
+      );
     } on Object {
-      return null;
+      return (username: null, avatarUrl: null);
     } finally {
       if (own) http.close(force: true);
     }

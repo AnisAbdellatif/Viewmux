@@ -71,3 +71,6 @@ graphify-out/*.html
 graphify-out/.graphify_python
 graphify-out/.graphify_root
 graphify-out/cost.json
+
+# Local dependency overrides (e.g. a sibling kicksdk checkout); never committed.
+pubspec_overrides.yaml

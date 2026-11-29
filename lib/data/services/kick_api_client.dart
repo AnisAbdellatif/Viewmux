@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:kicksdk/io.dart' as sdk;
 
+import '../../domain/models/kick_channel_about.dart';
 import '../../domain/models/kick_emote.dart';
 import '../../domain/models/kick_follow.dart';
 import '../../domain/models/media_ref.dart';
@@ -45,7 +46,16 @@ final class KickApiClient {
 
   Future<KickChannelStatus> channelStatus(String slug) async {
     final channel = await _channel(slug.toLowerCase());
-    return KickChannelStatus.fromChannel(slug, channel);
+    return KickChannelStatus.fromChannel(
+      slug,
+      channel,
+      thumbnailUrl: switch (channel['id']) {
+        // The address the channel answer carries is refused to a plain
+        // client; kicksdk knows the one kick.com's own cards use.
+        final int id => sdk.Website.thumbnailUrl(id, height: 360),
+        _ => null,
+      },
+    );
   }
 
   Future<ResolvedVideo> resolve(String slug) async {
@@ -97,6 +107,49 @@ final class KickApiClient {
       ],
       resolvedAt: DateTime.now(),
     );
+  }
+
+  /// The live channels kick.com's sidebar recommends: personal with a session,
+  /// the featured list without one. A session Kick refuses falls back to the
+  /// featured list rather than an empty sidebar.
+  Future<List<KickChannelStatus>> recommended({String? sessionToken}) async {
+    Future<List<Map<String, Object?>>> fetch(String? session) async => [
+      for (final c in await sdk.fetchRecommended(
+        session: session == null ? null : _decoded(session),
+        http: _client,
+      ))
+        Map<String, Object?>.from(c),
+    ];
+    try {
+      List<Map<String, Object?>> cards;
+      try {
+        cards = await fetch(sessionToken);
+      } on sdk.KickException catch (e) {
+        if (sessionToken == null || (e.status != 401 && e.status != 403)) {
+          rethrow;
+        }
+        cards = await fetch(null);
+      }
+      return [for (final c in cards) ?KickChannelStatus.fromRecommended(c)];
+    } on sdk.KickException catch (e) {
+      throw _failure(e);
+    } on SocketException catch (e) {
+      throw KickException('Could not reach Kick: ${e.message}');
+    } on TimeoutException {
+      throw const KickException('Kick did not answer in time.');
+    }
+  }
+
+  /// The channel page's About section: bio, followers, socials and cards.
+  /// The cards are their own request and optional: failing to read them costs
+  /// the cards, not the rest.
+  Future<KickChannelAbout> channelAbout(String slug) async {
+    final lower = slug.toLowerCase();
+    final links = sdk
+        .fetchChannelLinks(lower, http: _client)
+        .then((l) => [for (final c in l) Map<String, Object?>.from(c)])
+        .catchError((Object _) => <Map<String, Object?>>[]);
+    return KickChannelAbout.fromJson(await _channel(lower), await links);
   }
 
   /// Emote sets usable in [slug]'s chat: the channel's own, Kick's global set

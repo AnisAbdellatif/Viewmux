@@ -36,9 +36,24 @@ class KickAccountButton extends ConsumerWidget {
           ),
         ),
       ],
-      child: const Padding(
-        padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Text('Connected'),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircleAvatar(
+              radius: 12,
+              backgroundImage: account.avatarUrl != null
+                  ? NetworkImage(account.avatarUrl!)
+                  : null,
+              child: account.avatarUrl == null
+                  ? const Icon(Icons.person, size: 14)
+                  : null,
+            ),
+            const SizedBox(width: 8),
+            const Text('Connected'),
+          ],
+        ),
       ),
     );
   }

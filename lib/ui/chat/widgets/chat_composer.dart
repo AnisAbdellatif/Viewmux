@@ -27,7 +27,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
   /// Kick's own limit for a chat message.
   static const _maxLength = 500;
 
-  final _text = TextEditingController();
+  final _text = _EmoteTextController();
   final _focus = FocusNode();
   var _pickerOpen = false;
   var _sending = false;
@@ -35,7 +35,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
 
   /// Matches `:smi` just before the cursor, at the start or after a space.
   static final _trigger = RegExp(r'(?:^|\s)(:[\w+-]{2,})$');
-  static const _maxSuggestions = 6;
+  static const _maxSuggestions = 5;
 
   List<_Suggestion> _suggestions = const [];
 
@@ -99,7 +99,8 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
     final start = _trigger.firstMatch(_text.text.substring(0, at))?.start;
     if (start == null) return;
     final colon = _text.text.indexOf(':', start);
-    final value = '${suggestion.insert} ';
+    final emote = suggestion.emote;
+    final value = '${emote == null ? suggestion.insert : _text.encode(emote)} ';
     _text.value = TextEditingValue(
       text: _text.text.replaceRange(colon, at, value),
       selection: TextSelection.collapsed(offset: colon + value.length),
@@ -108,7 +109,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
   }
 
   Future<void> _send() async {
-    final text = _text.text.trim();
+    final text = _text.wire.trim();
     if (text.isEmpty || _sending) return;
     setState(() {
       _sending = true;
@@ -144,99 +145,116 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
   Widget build(BuildContext context) {
     final signedIn = ref.watch(kickAuthProvider.select((a) => a.value != null));
     final theme = Theme.of(context);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (_pickerOpen && signedIn)
-          SizedBox(
-            height: 440,
-            child: _Picker(
-              channel: widget.channel,
-              text: _text,
-              onEmote: (e) => _insert('${e.token} '),
-            ),
-          ),
-        Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (_suggestions.isNotEmpty)
-                _SuggestionList(items: _suggestions, onPick: _accept),
-              Focus(
-                // Tab takes the first suggestion instead of moving focus.
-                onKeyEvent: (_, event) {
-                  if (event is KeyDownEvent &&
-                      event.logicalKey == LogicalKeyboardKey.tab &&
-                      _suggestions.isNotEmpty) {
-                    _accept(_suggestions.first);
-                    return KeyEventResult.handled;
-                  }
-                  return KeyEventResult.ignored;
-                },
-                child: TextField(
-                  controller: _text,
-                  focusNode: _focus,
-                  enabled: signedIn,
-                  maxLength: _maxLength,
-                  maxLines: 1,
-                  textInputAction: TextInputAction.send,
-                  onSubmitted: (_) => _send(),
-                  decoration: InputDecoration(
-                    border: const OutlineInputBorder(),
-                    counterText: '',
-                    hintText: signedIn
-                        ? 'Send a message'
-                        : 'Sign in to Kick in Settings to chat',
-                    prefixIcon: IconButton(
-                      tooltip: 'Emotes and emoji',
-                      icon: Icon(
-                        _pickerOpen
-                            ? Icons.keyboard
-                            : Icons.sentiment_satisfied_alt,
-                      ),
-                      onPressed: signedIn
-                          ? () => setState(() => _pickerOpen = !_pickerOpen)
-                          : null,
-                    ),
-                    suffixIcon: IconButton(
-                      tooltip: 'Send',
-                      icon: _sending
-                          ? const SizedBox.square(
-                              dimension: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.send),
-                      onPressed: signedIn && !_sending ? _send : null,
-                    ),
-                  ),
+    // Scrolls rather than overflows when the window is too short for the
+    // picker or the suggestions; reversed so the box itself stays in view.
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.6,
+      ),
+      child: SingleChildScrollView(
+        reverse: true,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_pickerOpen && signedIn)
+              SizedBox(
+                height: 440,
+                child: _Picker(
+                  channel: widget.channel,
+                  text: _text,
+                  onEmote: (e) => _insert('${_text.encode(e)} '),
                 ),
               ),
-              if (_error case final error?)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(
-                    error,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.error,
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_suggestions.isNotEmpty)
+                    _SuggestionList(items: _suggestions, onPick: _accept),
+                  Focus(
+                    // Tab takes the first suggestion instead of moving focus.
+                    onKeyEvent: (_, event) {
+                      if (event is KeyDownEvent &&
+                          event.logicalKey == LogicalKeyboardKey.tab &&
+                          _suggestions.isNotEmpty) {
+                        _accept(_suggestions.first);
+                        return KeyEventResult.handled;
+                      }
+                      return KeyEventResult.ignored;
+                    },
+                    child: TextField(
+                      controller: _text,
+                      focusNode: _focus,
+                      enabled: signedIn,
+                      maxLength: _maxLength,
+                      maxLines: 1,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => _send(),
+                      decoration: InputDecoration(
+                        border: const OutlineInputBorder(),
+                        counterText: '',
+                        hintText: signedIn
+                            ? 'Send a message'
+                            : 'Sign in to Kick in Settings to chat',
+                        prefixIcon: IconButton(
+                          tooltip: 'Emotes and emoji',
+                          icon: Icon(
+                            _pickerOpen
+                                ? Icons.keyboard
+                                : Icons.sentiment_satisfied_alt,
+                          ),
+                          onPressed: signedIn
+                              ? () => setState(() => _pickerOpen = !_pickerOpen)
+                              : null,
+                        ),
+                        suffixIcon: IconButton(
+                          tooltip: 'Send',
+                          icon: _sending
+                              ? const SizedBox.square(
+                                  dimension: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.send),
+                          onPressed: signedIn && !_sending ? _send : null,
+                        ),
+                      ),
                     ),
                   ),
-                ),
-            ],
-          ),
+                  if (_error case final error?)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        error,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.error,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }
 
 /// One autocomplete candidate: a Kick emote or a Unicode emoji.
 final class _Suggestion {
-  const _Suggestion({required this.label, required this.insert, this.url});
+  const _Suggestion({
+    required this.label,
+    required this.insert,
+    this.url,
+    this.emote,
+  });
 
   _Suggestion.emote(KickEmote e)
-    : this(label: e.name, insert: e.token, url: e.url);
+    : this(label: e.name, insert: e.token, url: e.url, emote: e);
 
   _Suggestion.emoji(Emoji e) : this(label: e.name, insert: e.emoji);
 
@@ -244,6 +262,8 @@ final class _Suggestion {
 
   /// What replaces the typed `:query`.
   final String insert;
+
+  final KickEmote? emote;
 
   /// Set for an emote; an emoji is drawn as its own character.
   final String? url;
@@ -429,5 +449,74 @@ class _EmoteGrid extends ConsumerWidget {
               ],
             ),
     );
+  }
+}
+
+/// A text controller that draws emotes as pictures.
+///
+/// Each emote in the field is one private-use character, so it is one code
+/// unit like the image that replaces it and the cursor, selection and
+/// backspace all behave as for any other character. [wire] turns them back
+/// into the `[emote:id:name]` text Kick expects.
+final class _EmoteTextController extends TextEditingController {
+  static const _first = 0xE000;
+  static const _size = 22.0;
+
+  final _byChar = <int, KickEmote>{};
+  final _charOf = <int, int>{};
+
+  String encode(KickEmote emote) {
+    final code = _charOf.putIfAbsent(emote.id, () {
+      final next = _first + _byChar.length;
+      _byChar[next] = emote;
+      return next;
+    });
+    return String.fromCharCode(code);
+  }
+
+  String get wire =>
+      text.runes.map((r) => _byChar[r]?.token ?? String.fromCharCode(r)).join();
+
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    TextStyle? style,
+    required bool withComposing,
+  }) {
+    if (_byChar.isEmpty) {
+      return super.buildTextSpan(
+        context: context,
+        style: style,
+        withComposing: withComposing,
+      );
+    }
+    final children = <InlineSpan>[];
+    final plain = StringBuffer();
+    void flush() {
+      if (plain.isEmpty) return;
+      children.add(TextSpan(text: plain.toString()));
+      plain.clear();
+    }
+
+    for (final unit in text.codeUnits) {
+      if (_byChar[unit] case final emote?) {
+        flush();
+        children.add(
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: ChatImage(
+              url: emote.url,
+              height: _size,
+              width: _size,
+              fallback: emote.name,
+            ),
+          ),
+        );
+      } else {
+        plain.writeCharCode(unit);
+      }
+    }
+    flush();
+    return TextSpan(style: style, children: children);
   }
 }

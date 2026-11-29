@@ -19,6 +19,9 @@ final class SearchRepository {
   final YtDlpService _ytDlp;
   final _cache = <String, List<FeedVideo>>{};
 
+  /// Drops a cached query so the next [search] runs again (refresh).
+  void forget(String query) => _cache.remove(query.trim());
+
   Future<List<FeedVideo>> search(String query) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty) return const [];

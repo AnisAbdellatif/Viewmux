@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show listEquals;
+
 import 'media_ref.dart';
 
 /// A followed Kick channel, stored in user preferences.
@@ -71,25 +73,54 @@ final class KickChannelStatus {
     this.name,
     this.avatarUrl,
     this.live,
+    this.verified = false,
   });
 
   final String slug;
   final String? name;
   final String? avatarUrl;
   final KickLiveSession? live;
+  final bool verified;
 
   bool get isLive => live != null;
 
   MediaRef get ref => MediaRef.kick(slug);
 
   /// From kicksdk's parsed channel (`Website.parseChannel`).
-  factory KickChannelStatus.fromChannel(String slug, Map<String, Object?> c) {
+  factory KickChannelStatus.fromChannel(
+    String slug,
+    Map<String, Object?> c, {
+    String? thumbnailUrl,
+  }) {
     final live = c['live'] == true;
     return KickChannelStatus(
       slug: slug.toLowerCase(),
       name: c['username'] as String?,
       avatarUrl: c['profile_pic'] as String?,
-      live: live ? KickLiveSession.fromChannel(c) : null,
+      verified: c['verified'] == true,
+      live: live
+          ? KickLiveSession.fromChannel(c, thumbnailUrl: thumbnailUrl)
+          : null,
+    );
+  }
+
+  /// From kicksdk's recommendation cards (`fetchRecommended`): live channels
+  /// Kick suggests, with only what the card carries.
+  static KickChannelStatus? fromRecommended(Map<String, Object?> c) {
+    final slug = c['slug'];
+    if (slug is! String || slug.isEmpty) return null;
+    return KickChannelStatus(
+      slug: slug.toLowerCase(),
+      name: c['username'] as String?,
+      avatarUrl: c['profile_picture'] as String?,
+      live: c['live'] == true
+          ? KickLiveSession(
+              title: c['title'] as String?,
+              viewerCount: c['viewers'] as int?,
+              category: c['category'] as String?,
+              thumbnailUrl: c['thumbnail'] as String?,
+            )
+          : null,
     );
   }
 
@@ -100,10 +131,11 @@ final class KickChannelStatus {
           slug == other.slug &&
           name == other.name &&
           avatarUrl == other.avatarUrl &&
+          verified == other.verified &&
           live == other.live;
 
   @override
-  int get hashCode => Object.hash(slug, name, avatarUrl, live);
+  int get hashCode => Object.hash(slug, name, avatarUrl, live, verified);
 
   @override
   String toString() =>
@@ -118,6 +150,8 @@ final class KickLiveSession {
     this.thumbnailUrl,
     this.category,
     this.startedAt,
+    this.language,
+    this.tags = const [],
   });
 
   final String? title;
@@ -126,7 +160,14 @@ final class KickLiveSession {
   final String? category;
   final DateTime? startedAt;
 
-  factory KickLiveSession.fromChannel(Map<String, Object?> c) {
+  /// The stream's spoken language by name, and its category's tags.
+  final String? language;
+  final List<String> tags;
+
+  factory KickLiveSession.fromChannel(
+    Map<String, Object?> c, {
+    String? thumbnailUrl,
+  }) {
     // Kick writes UTC without a zone ("2026-11-29 10:30:00").
     final started = c['started_at'] as String?;
     final zoned =
@@ -134,8 +175,10 @@ final class KickLiveSession {
     return KickLiveSession(
       title: c['session_title'] as String?,
       viewerCount: (c['viewer_count'] as num?)?.toInt(),
-      thumbnailUrl: c['thumbnail_url'] as String?,
+      thumbnailUrl: thumbnailUrl ?? c['thumbnail_url'] as String?,
       category: c['category'] as String?,
+      language: c['language'] as String?,
+      tags: [...?(c['category_tags'] as List?)?.whereType<String>()],
       startedAt: started == null
           ? null
           : DateTime.tryParse(
@@ -152,11 +195,20 @@ final class KickLiveSession {
           viewerCount == other.viewerCount &&
           thumbnailUrl == other.thumbnailUrl &&
           category == other.category &&
-          startedAt == other.startedAt;
+          startedAt == other.startedAt &&
+          language == other.language &&
+          listEquals(tags, other.tags);
 
   @override
-  int get hashCode =>
-      Object.hash(title, viewerCount, thumbnailUrl, category, startedAt);
+  int get hashCode => Object.hash(
+    title,
+    viewerCount,
+    thumbnailUrl,
+    category,
+    startedAt,
+    language,
+    Object.hashAll(tags),
+  );
 
   @override
   String toString() =>

@@ -17,9 +17,11 @@ class KickAuthController extends AsyncNotifier<KickAccount?> {
     try {
       final follows = await service.fetchFollowedChannels(token);
       await ref.read(preferencesProvider.notifier).setKickFollows(follows);
+      final profile = await service.fetchProfile(token);
       return KickAccount(
         sessionToken: token,
-        username: await service.fetchUsername(token),
+        username: profile.username,
+        avatarUrl: profile.avatarUrl,
         connectedAt: DateTime.now(),
       );
     } on KickAuthException {
@@ -43,9 +45,11 @@ class KickAuthController extends AsyncNotifier<KickAccount?> {
       final follows = await service.fetchFollowedChannels(token);
       await service.saveSession(token);
       await ref.read(preferencesProvider.notifier).setKickFollows(follows);
+      final profile = await service.fetchProfile(token);
       final account = KickAccount(
         sessionToken: token,
-        username: await service.fetchUsername(token),
+        username: profile.username,
+        avatarUrl: profile.avatarUrl,
         connectedAt: DateTime.now(),
       );
       state = AsyncData(account);
@@ -64,9 +68,11 @@ class KickAuthController extends AsyncNotifier<KickAccount?> {
       final follows = await service.fetchFollowedChannels(token);
       await service.saveSession(token);
       await ref.read(preferencesProvider.notifier).setKickFollows(follows);
+      final profile = await service.fetchProfile(token);
       final account = KickAccount(
         sessionToken: token,
-        username: await service.fetchUsername(token),
+        username: profile.username,
+        avatarUrl: profile.avatarUrl,
         connectedAt: DateTime.now(),
       );
       state = AsyncData(account);

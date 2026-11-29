@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../config/providers.dart';
 import '../../../domain/models/feed_video.dart';
 import '../../../domain/models/media_ref.dart';
 import '../../../domain/models/tab_route.dart';
@@ -13,6 +14,7 @@ import '../../player/controllers/fullscreen_controller.dart';
 import '../../player/controllers/video_loader.dart';
 import '../../player/widgets/search_field.dart';
 import '../../player/widgets/watch_view.dart';
+import '../../search/controllers/search_controller.dart';
 import '../../search/widgets/search_view.dart';
 import '../controllers/navigation_controller.dart';
 
@@ -41,6 +43,8 @@ class TabView extends ConsumerWidget {
             navigator.back,
         const SingleActivator(LogicalKeyboardKey.arrowRight, alt: true):
             navigator.forward,
+        const SingleActivator(LogicalKeyboardKey.f5): () =>
+            _refresh(ref, navigation.current),
       },
       child: Column(
         children: [
@@ -67,6 +71,11 @@ class TabView extends ConsumerWidget {
                         ? null
                         : () => navigator.go(const HomeRoute()),
                     icon: const Icon(Icons.home_outlined),
+                  ),
+                  IconButton(
+                    tooltip: 'Refresh (F5)',
+                    onPressed: () => _refresh(ref, navigation.current),
+                    icon: const Icon(Icons.refresh),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -114,6 +123,21 @@ class TabView extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  /// Reloads whatever the tab is showing, bypassing session caches.
+  void _refresh(WidgetRef ref, TabRoute route) {
+    switch (route) {
+      case WatchRoute(:final media):
+        ref.read(videoLoaderProvider(tabId).notifier).load(media, fresh: true);
+      case SearchRoute(:final query):
+        ref.read(searchRepositoryProvider).forget(query);
+        ref.invalidate(searchProvider(query));
+      case ProviderHomeRoute(site: MediaSite.kick):
+        ref.read(followedChannelsProvider.notifier).refresh();
+      case HomeRoute() || ProviderHomeRoute():
+        break;
+    }
   }
 
   /// A link opens; anything else is searched for. Deciding here rather than

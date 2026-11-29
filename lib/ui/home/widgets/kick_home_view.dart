@@ -391,12 +391,18 @@ class KickHomeView extends ConsumerWidget {
                                             size: 18,
                                             color: Colors.white70,
                                           ),
-                                          onPressed: () => ref
-                                              .read(
-                                                followedChannelsProvider
-                                                    .notifier,
-                                              )
-                                              .refresh(),
+                                          onPressed: () {
+                                            // Previews change under a fixed
+                                            // address; drop the cached ones.
+                                            PaintingBinding.instance.imageCache
+                                                .clear();
+                                            ref
+                                                .read(
+                                                  followedChannelsProvider
+                                                      .notifier,
+                                                )
+                                                .refresh();
+                                          },
                                         ),
                                       ],
                                     ),
@@ -961,71 +967,7 @@ class _Sidebar extends ConsumerWidget {
             padding: EdgeInsets.symmetric(vertical: 8),
             child: Divider(color: _line, height: 1),
           ),
-          if (follows.isEmpty) ...[
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 8, 16, 8),
-              child: Text(
-                'SAMPLE CHANNELS',
-                style: TextStyle(
-                  color: Color(0xffa9adb5),
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1,
-                ),
-              ),
-            ),
-            for (final (name, slug, category, icon) in [
-              ('Studio North', 'studionorth', 'Music', Icons.headphones),
-              (
-                'Pixel Arcade',
-                'pixelarcade',
-                'Gaming',
-                Icons.sports_esports_outlined,
-              ),
-              ('Field Notes', 'fieldnotes', 'IRL', Icons.landscape_outlined),
-            ])
-              InkWell(
-                onTap: () => onSelectChannel(slug),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  child: Row(
-                    children: [
-                      CircleAvatar(
-                        radius: 14,
-                        backgroundColor: _surface,
-                        child: Icon(icon, size: 16, color: _green),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              name,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            Text(
-                              category,
-                              style: const TextStyle(
-                                color: Color(0xffa9adb5),
-                                fontSize: 11,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-          ] else ...[
+          if (follows.isNotEmpty) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
               child: Text(
@@ -1120,8 +1062,97 @@ class _Sidebar extends ConsumerWidget {
                 ),
               ),
           ],
+          _RecommendedChannels(onSelectChannel: onSelectChannel),
         ],
       ),
+    );
+  }
+}
+
+class _RecommendedChannels extends ConsumerWidget {
+  const _RecommendedChannels({required this.onSelectChannel});
+
+  final ValueChanged<String> onSelectChannel;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Nothing while loading or when Kick cannot be reached: the sidebar is a
+    // convenience, not a place to show an error.
+    final channels = ref.watch(recommendedChannelsProvider).value;
+    if (channels == null || channels.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+          child: Text(
+            'RECOMMENDED',
+            style: TextStyle(
+              color: Color(0xffa9adb5),
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 1,
+            ),
+          ),
+        ),
+        for (final channel in channels)
+          InkWell(
+            onTap: () => onSelectChannel(channel.slug),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 14,
+                    backgroundColor: _surface,
+                    backgroundImage: channel.avatarUrl != null
+                        ? NetworkImage(channel.avatarUrl!)
+                        : null,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          channel.name ?? channel.slug,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        Text(
+                          channel.live?.category ?? 'Live',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Color(0xffa9adb5),
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (channel.live?.viewerCount != null) ...[
+                    const SizedBox(width: 6),
+                    const Icon(Icons.circle, size: 8, color: _green),
+                    const SizedBox(width: 6),
+                    Text(
+                      _formatShortViewers(channel.live!.viewerCount!),
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -1381,11 +1412,23 @@ class _KickAccountStatusCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: _line),
                   ),
-                  child: const Icon(
-                    Icons.account_circle,
-                    color: _green,
-                    size: 26,
-                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: account.avatarUrl == null
+                      ? const Icon(
+                          Icons.account_circle,
+                          color: _green,
+                          size: 26,
+                        )
+                      : Image.network(
+                          account.avatarUrl!,
+                          fit: BoxFit.cover,
+                          cacheWidth: 88,
+                          errorBuilder: (_, _, _) => const Icon(
+                            Icons.account_circle,
+                            color: _green,
+                            size: 26,
+                          ),
+                        ),
                 ),
                 const SizedBox(width: 16),
                 Expanded(

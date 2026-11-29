@@ -166,11 +166,13 @@ final class VideoLoader extends AsyncNotifier<ResolvedVideo?> {
     state = AsyncValue.data(state.value);
   }
 
-  Future<void> load(MediaRef media) async {
+  Future<void> load(MediaRef media, {bool fresh = false}) async {
     final request = ++_request;
     state = const AsyncValue.loading();
     final result = await AsyncValue.guard(() async {
-      final video = await ref.read(videoRepositoryProvider).resolve(media);
+      final video = await ref
+          .read(videoRepositoryProvider)
+          .resolve(media, fresh: fresh);
       // Resolving takes a second or two, long enough to close the tab.
       // Reading its player now would rebuild the providers release() has
       // just freed: a fresh libmdk player, playing to a tab that no longer
