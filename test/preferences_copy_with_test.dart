@@ -1,3 +1,11 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+import 'package:viewmux/config/preferences.dart';
+import 'package:viewmux/domain/models/kick_follow.dart';
 import 'package:viewmux/domain/models/preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -7,15 +15,16 @@ import 'package:flutter_test/flutter_test.dart';
 /// the kind of machinery that breaks quietly when a field is added, so the
 /// distinction is pinned down here.
 void main() {
-  const full = Preferences(
+  final full = Preferences(
     maxHeight: 1080,
     defaultVolume: 0.5,
     audioLanguage: 'de',
     cookieSource: Preferences.managedBrowser,
     cookieFile: '/tmp/cookies.txt',
-    cacheWindow: Duration(minutes: 2),
-    startBuffer: Duration(seconds: 3),
+    cacheWindow: const Duration(minutes: 2),
+    startBuffer: const Duration(seconds: 3),
     kickLowLatency: false,
+    kickFollows: [KickFollow(slug: 'initial')],
   );
 
   test('an empty copy changes nothing', () {
@@ -39,6 +48,10 @@ void main() {
       Duration.zero,
     );
     expect(full.copyWith(kickLowLatency: true).kickLowLatency, isTrue);
+    expect(
+      full.copyWith(kickFollows: [KickFollow(slug: 'other')]).kickFollows,
+      [KickFollow(slug: 'other')],
+    );
   });
 
   test('null is a value, not an omission', () {
@@ -76,6 +89,7 @@ void main() {
       full.copyWith(cacheWindow: null),
       full.copyWith(startBuffer: Duration.zero),
       full.copyWith(kickLowLatency: true),
+      full.copyWith(kickFollows: const []),
     ];
     for (final variant in variants) {
       expect(variant, isNot(full));
@@ -83,5 +97,40 @@ void main() {
     }
     expect(full.copyWith(), full);
     expect(full.copyWith().hashCode, full.hashCode);
+  });
+
+  group('PreferencesController kick follows', () {
+    test('toggleKickFollow adds and removes follows, isKickFollowed checks slug', () async {
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.empty();
+      final cache = await SharedPreferencesWithCache.create(
+        cacheOptions: const SharedPreferencesWithCacheOptions(
+          allowList: PreferenceKeys.all,
+        ),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(cache),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final controller = container.read(preferencesProvider.notifier);
+      expect(controller.isKickFollowed('xqc'), isFalse);
+      expect(container.read(preferencesProvider).kickFollows, isEmpty);
+
+      final follow = KickFollow(slug: 'XqC', name: 'xQc');
+      await controller.toggleKickFollow(follow);
+
+      expect(controller.isKickFollowed('XQC'), isTrue);
+      expect(controller.isKickFollowed('xqc'), isTrue);
+      expect(container.read(preferencesProvider).kickFollows.length, 1);
+      expect(container.read(preferencesProvider).kickFollows.first.slug, 'xqc');
+
+      // Toggle again to remove
+      await controller.toggleKickFollow(KickFollow(slug: 'xqc'));
+      expect(controller.isKickFollowed('xqc'), isFalse);
+      expect(container.read(preferencesProvider).kickFollows, isEmpty);
+    });
   });
 }

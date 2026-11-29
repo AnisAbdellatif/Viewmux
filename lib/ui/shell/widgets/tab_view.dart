@@ -3,9 +3,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/models/feed_video.dart';
+import '../../../domain/models/media_ref.dart';
 import '../../../domain/models/tab_route.dart';
 import '../../../domain/media_link.dart';
 import '../../home/widgets/home_view.dart';
+import '../../home/widgets/kick_home_view.dart';
+import '../../home/widgets/provider_picker.dart';
 import '../../player/controllers/fullscreen_controller.dart';
 import '../../player/controllers/video_loader.dart';
 import '../../player/widgets/search_field.dart';
@@ -96,7 +99,11 @@ class TabView extends ConsumerWidget {
           ],
           Expanded(
             child: switch (navigation.current) {
-              HomeRoute() => const HomeView(),
+              HomeRoute() => ProviderPickerView(tabId: tabId),
+              ProviderHomeRoute(site: MediaSite.youtube) => const HomeView(),
+              ProviderHomeRoute(site: MediaSite.kick) => KickHomeView(
+                tabId: tabId,
+              ),
               SearchRoute(:final query) => SearchView(
                 query: query,
                 onOpenVideo: (video) => _open(ref, video),

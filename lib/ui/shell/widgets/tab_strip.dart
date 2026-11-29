@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/models/app_tab.dart';
+import '../../../domain/models/media_ref.dart';
 import '../../../domain/models/tab_route.dart';
 import '../../player/controllers/playback_controller.dart';
 import '../../player/controllers/video_loader.dart';
@@ -167,6 +168,10 @@ class _PlayerTab extends ConsumerWidget {
     );
     final title = switch (route) {
       HomeRoute() => null,
+      ProviderHomeRoute(:final site) => switch (site) {
+        MediaSite.youtube => 'YouTube',
+        MediaSite.kick => 'Kick',
+      },
       SearchRoute(:final query) => query,
       // The feed knows the title before the stream resolves; fall back to
       // whatever the loader eventually reports for a pasted link.

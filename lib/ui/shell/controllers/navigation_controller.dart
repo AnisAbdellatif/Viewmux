@@ -39,31 +39,34 @@ final class NavigationController extends Notifier<TabNavigation> {
 
   void go(TabRoute route) {
     if (route == state.current) return;
+    final previous = state.current;
     // Anything ahead of the cursor is a future the viewer has just replaced.
     final stack = [...state.stack.take(state.index + 1), route];
     state = TabNavigation(stack: stack, index: stack.length - 1);
-    _pauseIfLeavingWatch(route);
+    _pauseIfLeavingWatch(from: previous, to: route);
   }
 
   void back() {
     if (!state.canGoBack) return;
+    final previous = state.current;
     final index = state.index - 1;
     state = TabNavigation(stack: state.stack, index: index);
-    _arrive(state.stack[index]);
+    _arrive(previous: previous, destination: state.stack[index]);
   }
 
   void forward() {
     if (!state.canGoForward) return;
+    final previous = state.current;
     final index = state.index + 1;
     state = TabNavigation(stack: state.stack, index: index);
-    _arrive(state.stack[index]);
+    _arrive(previous: previous, destination: state.stack[index]);
   }
 
   /// Back and forward can land on a watch page for a video the player no
   /// longer holds; the page shows whatever the player has, so without a
   /// reload the route would name one video while another plays under it.
-  void _arrive(TabRoute destination) {
-    _pauseIfLeavingWatch(destination);
+  void _arrive({required TabRoute previous, required TabRoute destination}) {
+    _pauseIfLeavingWatch(from: previous, to: destination);
     if (destination is! WatchRoute) return;
     final loader = ref.read(videoLoaderProvider(tabId).notifier);
     if (ref.read(videoLoaderProvider(tabId)).value?.ref == destination.media) {
@@ -79,8 +82,8 @@ final class NavigationController extends Notifier<TabNavigation> {
   /// background *tab* is still a place you are; a video you have navigated
   /// away from inside a tab is not, and audio from it would have no visible
   /// source anywhere.
-  void _pauseIfLeavingWatch(TabRoute destination) {
-    if (destination is WatchRoute) return;
+  void _pauseIfLeavingWatch({required TabRoute from, required TabRoute to}) {
+    if (from is! WatchRoute || to is WatchRoute) return;
     ref.read(fvpPlayerProvider(tabId)).pause();
   }
 }

@@ -13,6 +13,7 @@ import '../data/repositories/auth_repository.dart';
 import '../data/repositories/channel_repository.dart';
 import '../data/repositories/comments_repository.dart';
 import '../data/repositories/kick_chat_repository.dart';
+import '../data/repositories/kick_follows_repository.dart';
 import '../data/repositories/search_repository.dart';
 import '../data/repositories/video_repository.dart';
 import '../data/services/google_oauth_service.dart';
@@ -23,6 +24,7 @@ import '../data/services/secure_storage_service.dart';
 import '../data/services/window_service.dart';
 import '../data/services/youtube_api_client.dart';
 import '../data/services/yt_dlp_service.dart';
+import '../domain/models/kick_follow.dart';
 import '../domain/models/preferences.dart';
 import '../playback/fvp_player.dart';
 import 'preferences.dart';
@@ -122,6 +124,40 @@ final searchRepositoryProvider = Provider<SearchRepository>(
 );
 
 final kickApiProvider = Provider<KickApiClient>((ref) => KickApiClient());
+
+final kickApiClientProvider = kickApiProvider;
+
+final kickFollowsRepositoryProvider = Provider<KickFollowsRepository>((ref) {
+  final client = ref.watch(kickApiClientProvider);
+  return KickFollowsRepository(fetch: client.channelStatus);
+});
+
+final class FollowedChannelsController
+    extends AsyncNotifier<List<KickChannelStatus>> {
+  @override
+  Future<List<KickChannelStatus>> build() async {
+    final follows = ref.watch(
+      preferencesProvider.select((p) => p.kickFollows),
+    );
+    if (follows.isEmpty) return const [];
+    final repo = ref.watch(kickFollowsRepositoryProvider);
+    return repo.check(follows);
+  }
+
+  Future<void> refresh() async {
+    state = const AsyncValue.loading();
+    state = await AsyncValue.guard(() async {
+      final follows = ref.read(preferencesProvider).kickFollows;
+      final repo = ref.read(kickFollowsRepositoryProvider);
+      return repo.check(follows, force: true);
+    });
+  }
+}
+
+final followedChannelsProvider = AsyncNotifierProvider<
+    FollowedChannelsController, List<KickChannelStatus>>(
+  FollowedChannelsController.new,
+);
 
 /// BetterChat's chat core, read from the assets once and started afresh for
 /// every chat. Every chat runs on BetterChat's defaults until there are

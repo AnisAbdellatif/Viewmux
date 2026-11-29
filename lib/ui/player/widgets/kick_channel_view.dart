@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../config/preferences.dart';
+import '../../../domain/models/kick_follow.dart';
 import '../../../domain/models/media_ref.dart';
 import '../../chat/widgets/kick_chat_panel.dart';
 import '../controllers/playback_controller.dart';
@@ -55,10 +57,11 @@ class _KickChannelViewState extends ConsumerState<KickChannelView> {
         ],
       ),
     );
-    if (mounted && slug != null)
+    if (mounted && slug != null) {
       await ref
           .read(videoLoaderProvider(widget.tabId).notifier)
           .load(MediaRef.kick(slug));
+    }
   }
 
   @override
@@ -98,13 +101,7 @@ class _KickChannelViewState extends ConsumerState<KickChannelView> {
                       backgroundColor: _green,
                       visualDensity: VisualDensity.compact,
                     ),
-                    const Tooltip(
-                      message: 'Kick account not connected',
-                      child: FilledButton(
-                        onPressed: null,
-                        child: Text('Follow'),
-                      ),
-                    ),
+                    KickFollowButton(channel: widget.channel),
                     const OutlinedButton(
                       onPressed: null,
                       child: Text('Subscribe'),
@@ -118,12 +115,13 @@ class _KickChannelViewState extends ConsumerState<KickChannelView> {
                             text: 'https://kick.com/${widget.channel}',
                           ),
                         );
-                        if (context.mounted)
+                        if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
                               content: Text('Channel link copied'),
                             ),
                           );
+                        }
                       },
                     ),
                   ],
@@ -348,6 +346,37 @@ class _Sidebar extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class KickFollowButton extends ConsumerWidget {
+  const KickFollowButton({required this.channel, super.key});
+
+  final String channel;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isFollowed = ref.watch(
+      preferencesProvider.select(
+        (p) => p.kickFollows.any((f) => f.slug == channel.toLowerCase()),
+      ),
+    );
+    return Tooltip(
+      message: isFollowed ? 'Unfollow channel' : 'Follow channel',
+      child: FilledButton(
+        style: FilledButton.styleFrom(
+          backgroundColor: isFollowed ? _surface : _green,
+          foregroundColor: isFollowed ? Colors.white : Colors.black,
+          side: isFollowed ? const BorderSide(color: _line) : null,
+        ),
+        onPressed: () {
+          ref
+              .read(preferencesProvider.notifier)
+              .toggleKickFollow(KickFollow(slug: channel, name: channel));
+        },
+        child: Text(isFollowed ? 'Following' : 'Follow'),
       ),
     );
   }

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../domain/models/kick_follow.dart';
 import '../domain/models/preferences.dart';
 
 /// Keys written to disk. Named as a set so the cache can be told exactly what
@@ -15,6 +16,7 @@ abstract final class PreferenceKeys {
   static const cacheSeconds = 'playback.cacheSeconds';
   static const startBufferMs = 'playback.startBufferMs';
   static const kickLowLatency = 'playback.kickLowLatency';
+  static const kickFollows = 'kick.follows';
 
   static const all = {
     maxHeight,
@@ -25,6 +27,7 @@ abstract final class PreferenceKeys {
     cacheSeconds,
     startBufferMs,
     kickLowLatency,
+    kickFollows,
   };
 }
 
@@ -65,6 +68,9 @@ final class PreferencesController extends Notifier<Preferences> {
         _ => Preferences.defaultStartBuffer,
       },
       kickLowLatency: store.getBool(PreferenceKeys.kickLowLatency) ?? true,
+      kickFollows: KickFollow.decodeList(
+        store.getString(PreferenceKeys.kickFollows),
+      ),
     );
   }
 
@@ -141,6 +147,24 @@ final class PreferencesController extends Notifier<Preferences> {
         .read(sharedPreferencesProvider)
         .setBool(PreferenceKeys.kickLowLatency, value);
   }
+
+  Future<void> toggleKickFollow(KickFollow follow) async {
+    final current = state.kickFollows;
+    final normalized = follow.slug.toLowerCase();
+    final exists = current.any((f) => f.slug == normalized);
+    final updated = exists
+        ? current.where((f) => f.slug != normalized).toList(growable: false)
+        : [...current, follow];
+    state = state.copyWith(kickFollows: updated);
+    final store = ref.read(sharedPreferencesProvider);
+    await store.setString(
+      PreferenceKeys.kickFollows,
+      KickFollow.encodeList(updated),
+    );
+  }
+
+  bool isKickFollowed(String slug) =>
+      state.kickFollows.any((f) => f.slug == slug.toLowerCase());
 
   /// Absent, not empty — so "unset" survives a restart rather than reading
   /// back as a deliberate empty value.

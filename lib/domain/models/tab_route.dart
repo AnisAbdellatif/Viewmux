@@ -19,6 +19,20 @@ final class HomeRoute extends TabRoute {
   int get hashCode => (HomeRoute).hashCode;
 }
 
+/// The landing page for a specific provider.
+final class ProviderHomeRoute extends TabRoute {
+  const ProviderHomeRoute(this.site);
+  final MediaSite site;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ProviderHomeRoute && site == other.site;
+
+  @override
+  int get hashCode => Object.hash(ProviderHomeRoute, site);
+}
+
 /// Results for a query.
 final class SearchRoute extends TabRoute {
   const SearchRoute(this.query);

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../../domain/models/kick_follow.dart';
 import '../../domain/models/media_ref.dart';
 import '../../domain/models/media_track.dart';
 import '../../domain/models/resolved_video.dart';
@@ -35,6 +36,13 @@ final class KickApiClient {
   static const _userAgent = 'Viewmux/1.0';
 
   static const _timeout = Duration(seconds: 15);
+
+  Future<KickChannelStatus> channelStatus(String slug) async {
+    final json = await _getJson(
+      Uri.https('kick.com', '/api/v2/channels/${slug.toLowerCase()}'),
+    );
+    return KickChannelStatus.fromChannelJson(slug, json);
+  }
 
   Future<ResolvedVideo> resolve(String slug) async {
     final channel = await _getJson(
