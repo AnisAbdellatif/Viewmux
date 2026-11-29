@@ -25,6 +25,7 @@ void main() {
     startBuffer: const Duration(seconds: 3),
     kickLowLatency: false,
     hardwareDecoding: false,
+    kickMaxMbps: 12,
     kickFollows: [KickFollow(slug: 'initial')],
   );
 
@@ -39,6 +40,8 @@ void main() {
     expect(full.copyWith(defaultVolume: 0.2).defaultVolume, 0.2);
     expect(full.copyWith(audioLanguage: 'fr').audioLanguage, 'fr');
     expect(full.copyWith(cookieSource: 'x').cookieSource, 'x');
+    expect(full.copyWith(kickMaxMbps: null).kickMaxMbps, isNull);
+    expect(full.copyWith(kickLowLatency: true).kickMaxMbps, 12);
     expect(full.copyWith(cookieFile: '/other').cookieFile, '/other');
     expect(
       full.copyWith(cacheWindow: const Duration(minutes: 5)).cacheWindow,

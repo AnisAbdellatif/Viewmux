@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../config/preferences.dart';
@@ -156,6 +157,16 @@ class PlaybackPreferencesSection extends ConsumerWidget {
           ),
         ),
         SettingsField(
+          label: 'Max bandwidth (Kick)',
+          hint:
+              'A hard ceiling on how fast Kick video is downloaded. '
+              'Segments normally arrive in bursts far above the stream rate '
+              '(about 8.4 Mbps), which shows as spikes of 100 Mbps; with a '
+              'cap they are paced through a local proxy. Below the stream '
+              'rate the picture will stall. Applies within a few seconds.',
+          child: const _KickBandwidthField(),
+        ),
+        SettingsField(
           label: 'Default volume',
           hint:
               'Where a newly opened tab starts. Tabs already open keep '
@@ -177,6 +188,98 @@ class PlaybackPreferencesSection extends ConsumerWidget {
             ],
           ),
         ),
+      ],
+    );
+  }
+}
+
+/// A preset list plus a free-form Mbps value. View-local state because
+/// "Custom" is a mode of the field, not a value: typing 12 is the same
+/// preference as picking 12.
+class _KickBandwidthField extends ConsumerStatefulWidget {
+  const _KickBandwidthField();
+
+  @override
+  ConsumerState<_KickBandwidthField> createState() =>
+      _KickBandwidthFieldState();
+}
+
+class _KickBandwidthFieldState extends ConsumerState<_KickBandwidthField> {
+  static const _custom = -1;
+  static const _fallbackMbps = 12;
+
+  late bool _isCustom;
+  late final TextEditingController _text;
+
+  @override
+  void initState() {
+    super.initState();
+    final mbps = ref.read(preferencesProvider).kickMaxMbps;
+    _isCustom = mbps != null && !Preferences.offeredKickMaxMbps.contains(mbps);
+    _text = TextEditingController(text: mbps?.toString() ?? '');
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _select(int? value) {
+    final controller = ref.read(preferencesProvider.notifier);
+    if (value == _custom) {
+      final current = ref.read(preferencesProvider).kickMaxMbps;
+      setState(() => _isCustom = true);
+      _text.text = '${current ?? _fallbackMbps}';
+      controller.setKickMaxMbps(current ?? _fallbackMbps);
+    } else {
+      setState(() => _isCustom = false);
+      controller.setKickMaxMbps(value);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mbps = ref.watch(preferencesProvider).kickMaxMbps;
+    final style = Theme.of(context).textTheme.bodySmall;
+    return Row(
+      children: [
+        DropdownMenu<int?>(
+          initialSelection: _isCustom ? _custom : mbps,
+          onSelected: _select,
+          textStyle: style,
+          dropdownMenuEntries: [
+            for (final preset in Preferences.offeredKickMaxMbps)
+              DropdownMenuEntry(
+                value: preset,
+                label: Preferences.kickMaxMbpsLabel(preset),
+              ),
+            const DropdownMenuEntry(value: _custom, label: 'Custom…'),
+          ],
+        ),
+        if (_isCustom) ...[
+          const SizedBox(width: 12),
+          SizedBox(
+            width: 80,
+            child: TextField(
+              controller: _text,
+              style: style,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: const InputDecoration(isDense: true),
+              // Zero or empty would be "no cap" by accident; ignore until
+              // there is a real number.
+              onChanged: (text) {
+                final value = int.tryParse(text);
+                if (value != null && value > 0) {
+                  ref.read(preferencesProvider.notifier).setKickMaxMbps(value);
+                }
+              },
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text('Mbps', style: style),
+        ],
       ],
     );
   }

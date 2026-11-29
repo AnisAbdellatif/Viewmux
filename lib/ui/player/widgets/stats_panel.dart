@@ -30,6 +30,14 @@ class _StatsPanelState extends ConsumerState<StatsPanel> {
   Timer? _timer;
   PlaybackStats? _stats;
 
+  /// libmdk's `bitRate` is bytes read over the span of media read so far, not
+  /// a wire rate: when a segment lands whole, or the span is momentarily
+  /// short, a single reading can be hundreds of times the stream's bitrate
+  /// (4000+ Mbps seen). The median of the last ten readings is the figure
+  /// that means something.
+  static const _window = 10;
+  final _recent = <int>[];
+
   @override
   void initState() {
     super.initState();
@@ -45,9 +53,13 @@ class _StatsPanelState extends ConsumerState<StatsPanel> {
 
   void _read() {
     if (!mounted) return;
-    setState(
-      () => _stats = ref.read(playbackProvider(widget.tabId).notifier).stats(),
-    );
+    final stats = ref.read(playbackProvider(widget.tabId).notifier).stats();
+    if (stats?.measuredBitrateKbps case final kbps?) {
+      _recent
+        ..add(kbps)
+        ..removeRange(0, (_recent.length - _window).clamp(0, _window));
+    }
+    setState(() => _stats = stats);
   }
 
   @override
@@ -200,12 +212,19 @@ class _StatsPanelState extends ConsumerState<StatsPanel> {
   }
 
   /// What the format claimed against what libmdk is measuring now.
-  static String _bitrate(PlaybackStats stats) {
+  String _bitrate(PlaybackStats stats) {
     final nominal = stats.track?.bitrateKbps;
-    final measured = stats.measuredBitrateKbps;
+    final sorted = [..._recent]..sort();
+    // libmdk's figure is unusable on a broadcast: it read 2000–5000 Mbps on a
+    // Kick stream whose real download was steady at the nominal rate. Leave
+    // it out rather than show a number that is not a measurement of anything
+    // the viewer would recognise.
+    final measured = stats.isLive || sorted.isEmpty
+        ? null
+        : sorted[sorted.length ~/ 2];
     final parts = [
       if (nominal != null) '${_mbps(nominal)} nominal',
-      if (measured != null) '${_mbps(measured.toDouble())} now',
+      if (measured != null) '${_mbps(measured.toDouble())} now (median)',
     ];
     return parts.isEmpty ? 'unknown' : parts.join(' · ');
   }

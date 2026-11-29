@@ -56,10 +56,11 @@ class KickAuthController extends AsyncNotifier<KickAccount?> {
     }
   }
 
-  Future<KickAccount> connectWithToken(String token) async {
+  Future<KickAccount> connectWithToken(String pasted) async {
     state = const AsyncLoading();
     try {
       final service = ref.read(kickSessionServiceProvider);
+      final token = KickSessionService.normalizeToken(pasted);
       final follows = await service.fetchFollowedChannels(token);
       await service.saveSession(token);
       await ref.read(preferencesProvider.notifier).setKickFollows(follows);

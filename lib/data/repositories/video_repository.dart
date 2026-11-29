@@ -15,14 +15,18 @@ import '../services/yt_dlp_service.dart';
 /// minutes, and a channel can go offline at any moment; asking again costs
 /// two small requests.
 final class VideoRepository {
-  /// [lowLatency] is null when the viewer has turned Kick's low latency off.
+  /// Kick goes through [lowLatency] only when it has a job: prefetch
+  /// segments ([useLowLatency]) or a bandwidth cap ([capped]).
   VideoRepository({
     required YtDlpService ytDlp,
     required KickApiClient kick,
     LowLatencyHlsProxy? lowLatency,
+    bool useLowLatency = true,
+    bool capped = false,
   }) : _ytDlp = ytDlp,
        _kick = kick,
-       _lowLatency = lowLatency;
+       _lowLatency = (useLowLatency || capped) ? lowLatency : null,
+       _prefetch = useLowLatency;
 
   /// Comfortably inside googlevideo's expiry window.
   static const _cacheLifetime = Duration(hours: 2);
@@ -36,6 +40,7 @@ final class VideoRepository {
   final YtDlpService _ytDlp;
   final KickApiClient _kick;
   final LowLatencyHlsProxy? _lowLatency;
+  final bool _prefetch;
   final _cache = <MediaRef, ResolvedVideo>{};
 
   /// [fresh] skips the cache: a reconnect wants new URLs, since googlevideo
@@ -60,8 +65,8 @@ final class VideoRepository {
     if (proxy == null) return video;
     return video.withVideoTracks([
       for (final track in video.videoTracks)
-        track.withUrl(await proxy.wrap(track.url)),
-    ], isLowLatency: true);
+        track.withUrl(await proxy.wrap(track.url, prefetch: _prefetch)),
+    ], isLowLatency: _prefetch);
   }
 
   bool _isStale(ResolvedVideo video) =>
