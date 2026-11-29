@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:test/test.dart';
 import 'package:viewmux_relay/relay_server.dart';
 
@@ -30,35 +34,181 @@ void main() {
     });
   });
 
-  test('parseFeedQuery', () {
-    expect(parseFeedQuery({'chatroom': '668', 'channel': '4'}), (
-      chatroomId: 668,
-      channelId: 4,
-    ));
-    expect(
-      parseFeedQuery({'chatroom': '668', 'channel': 'x'})?.channelId,
-      isNull,
-    );
-    for (final bad in <Map<String, String>>[
-      {},
-      {'chatroom': '0'},
-      {'chatroom': 'a'},
-      {'chatroom': '-3'},
-    ]) {
-      expect(parseFeedQuery(bad), isNull);
+  test('parseSlug', () {
+    expect(parseSlug('XQC'), 'xqc');
+    expect(parseSlug('a_b-9'), 'a_b-9');
+    for (final bad in ['', 'a b', 'a/b', '..', 'a.b', 'x' * 41, 'é']) {
+      expect(parseSlug(bad), isNull, reason: bad);
     }
   });
 
-  test('ClientLimiter enforces per-IP and global caps and releases', () {
-    final l = ClientLimiter(perIp: 2, total: 3);
-    expect(l.tryAdmit('a'), AdmitResult.ok);
-    expect(l.tryAdmit('a'), AdmitResult.ok);
-    expect(l.tryAdmit('a'), AdmitResult.perIp);
-    expect(l.tryAdmit('b'), AdmitResult.ok);
-    expect(l.tryAdmit('c'), AdmitResult.full);
-    l.release('a');
-    expect(l.tryAdmit('c'), AdmitResult.ok);
-    l.release('zzz'); // unknown: no effect
+  test('masterUrlAllowed is https on live-video.net only', () {
+    bool ok(String u) => masterUrlAllowed(Uri.parse(u));
+    expect(ok('https://x.playback.live-video.net/a.m3u8?token=t'), isTrue);
+    expect(ok('http://x.playback.live-video.net/a.m3u8'), isFalse);
+    expect(ok('https://live-video.net.evil.com/a'), isFalse);
+    expect(ok('https://evillive-video.net/a'), isFalse);
+    expect(ok('https://127.0.0.1/a'), isFalse);
+  });
+
+  group('planChannel', () {
+    const pb = 'https://a.playback.live-video.net/m.m3u8?token=t';
+    String json(Object? ls, Object? p) =>
+        jsonEncode({'livestream': ls, 'playback_url': p});
+    test('live', () {
+      final p = planChannel(200, json({'id': 1}, pb));
+      expect(p, isA<PlayAt>());
+    });
+    test('offline and unknown', () {
+      expect((planChannel(200, json(null, pb)) as Refuse).body, 'offline');
+      expect((planChannel(200, json({}, null)) as Refuse).status, 404);
+      expect((planChannel(404, '') as Refuse).body, 'unknown channel');
+    });
+    test('upstream trouble is 502', () {
+      expect((planChannel(403, '') as Refuse).status, 502);
+      expect((planChannel(200, 'nope') as Refuse).status, 502);
+      expect((planChannel(200, '[]') as Refuse).status, 502);
+      final bad = planChannel(200, json({}, 'https://evil.com/m.m3u8'));
+      expect((bad as Refuse).status, 502);
+    });
+  });
+
+  group('HlsResolver', () {
+    const pb = 'https://a.playback.live-video.net/m.m3u8?token=t';
+    final live = jsonEncode({'livestream': {}, 'playback_url': pb});
+    test('caches 5 s and coalesces concurrent calls', () async {
+      var now = DateTime(2026);
+      final gate = Completer<void>();
+      final urls = <Uri>[];
+      final r = HlsResolver((u, _) async {
+        urls.add(u);
+        await gate.future;
+        return u.host == 'kick.com'
+            ? (status: 200, body: live)
+            : (status: 200, body: '#EXTM3U');
+      }, now: () => now);
+      final a = r.resolve('xqc');
+      final b = r.resolve('xqc');
+      gate.complete();
+      expect((await a).body, '#EXTM3U');
+      expect((await b).status, 200);
+      expect(urls.length, 2);
+      now = now.add(const Duration(seconds: 4));
+      await r.resolve('xqc');
+      expect(urls.length, 2);
+      now = now.add(const Duration(seconds: 2));
+      await r.resolve('xqc');
+      expect(urls.length, 4);
+    });
+    test('fetch errors and bad playlist status map to 502', () async {
+      final logs = <String>[];
+      final boom = HlsResolver(
+        (_, _) async => throw const SocketException('x'),
+        log: logs.add,
+      );
+      expect((await boom.resolve('a')).status, 502);
+      expect(logs.join(), isNot(contains('token')));
+      final bad = HlsResolver(
+        (u, _) async => u.host == 'kick.com'
+            ? (status: 200, body: live)
+            : (status: 403, body: ''),
+      );
+      expect((await bad.resolve('a')).status, 502);
+    });
+    test('offline is 404', () async {
+      final r = HlsResolver(
+        (_, _) async => (status: 200, body: '{"livestream":null}'),
+      );
+      expect((await r.resolve('a')).body, 'offline');
+    });
+  });
+
+  test('RateLimiter: per address, per minute window', () {
+    var now = DateTime(2026);
+    final l = RateLimiter(2, now: () => now);
+    expect(l.allow('a'), isTrue);
+    expect(l.allow('a'), isTrue);
+    expect(l.allow('a'), isFalse);
+    expect(l.allow('b'), isTrue);
+    now = now.add(const Duration(minutes: 1));
+    expect(l.allow('a'), isTrue);
+  });
+
+  group('GET /hls over HTTP', () {
+    late RelayServer server;
+    late HttpClient http;
+    const pb = 'https://a.playback.live-video.net/m.m3u8?token=t';
+    setUp(() async {
+      server = RelayServer(
+        const RelayConfig(host: '127.0.0.1', port: 0, hlsRatePerMin: 3),
+        fetch: (u, _) async => u.host == 'kick.com'
+            ? u.path.endsWith('/gone')
+                  ? (status: 404, body: '')
+                  : (
+                      status: 200,
+                      body: jsonEncode({'livestream': {}, 'playback_url': pb}),
+                    )
+            : (status: 200, body: '#EXTM3U\n'),
+        log: (_) {},
+      );
+      await server.start();
+      http = HttpClient();
+    });
+    tearDown(() async {
+      http.close(force: true);
+      await server.stop();
+    });
+
+    Future<(HttpClientResponse, String)> call(
+      String method,
+      String path, {
+      String? origin,
+    }) async {
+      final req = await http.openUrl(
+        method,
+        Uri.parse('http://127.0.0.1:${server.port}$path'),
+      );
+      if (origin != null) req.headers.set('origin', origin);
+      final res = await req.close();
+      return (res, await utf8.decodeStream(res));
+    }
+
+    test('same-origin: playlist, no CORS headers', () async {
+      final (res, body) = await call('GET', '/hls/XQC.m3u8');
+      expect(res.statusCode, 200);
+      expect(body, '#EXTM3U\n');
+      expect(
+        res.headers.contentType?.mimeType,
+        'application/vnd.apple.mpegurl',
+      );
+      expect(res.headers.value('cache-control'), 'no-store');
+      expect(res.headers.value('access-control-allow-origin'), isNull);
+    });
+
+    test('allowed origin is echoed; others get 403; preflight 204', () async {
+      const o = 'http://localhost:8080';
+      final (res, _) = await call('GET', '/hls/xqc.m3u8', origin: o);
+      expect(res.headers.value('access-control-allow-origin'), o);
+      expect(res.headers.value('vary'), 'Origin');
+      final (bad, _) = await call(
+        'GET',
+        '/hls/xqc.m3u8',
+        origin: 'https://evil.com',
+      );
+      expect(bad.statusCode, 403);
+      final (pre, _) = await call('OPTIONS', '/hls/xqc.m3u8', origin: o);
+      expect(pre.statusCode, 204);
+      expect(pre.headers.value('access-control-allow-methods'), 'GET');
+      expect(pre.headers.value('access-control-allow-origin'), o);
+    });
+
+    test('bad slug 404, unknown channel 404, rate limit 429', () async {
+      expect((await call('GET', '/hls/a.b.m3u8')).$1.statusCode, 404);
+      final (gone, body) = await call('GET', '/hls/gone.m3u8');
+      expect((gone.statusCode, body), (404, 'unknown channel'));
+      await call('GET', '/hls/xqc.m3u8');
+      expect((await call('GET', '/hls/xqc.m3u8')).$1.statusCode, 429);
+    });
   });
 
   test('clientIp honours X-Forwarded-For only when trusted', () {

@@ -1,97 +1,84 @@
 # viewmux_relay
 
-Browsers cannot open Kick's realtime chat feed: Kick only accepts
-`Origin: https://kick.com` there. This relay holds that connection for them
-(through the `kicksdk` package, which uses a native library over `dart:ffi`) and
-hands the browser BetterChat's `FeedRelay` protocol over WebSocket: JSON text
-frames `relay:connected`, `relay:subscribed`, `relay:unsubscribed`,
-`relay:ping` / `relay:pong`, and `{event, channel, data}` per Kick event.
+Server side of the Kick-only web app. Its one job: serve Kick's HLS **master**
+playlist. Kick's master answers CORS only for origins in the stream token's
+list (kick.com and friends), so a browser on another origin gets "Failed to
+fetch". The variant playlists and media segments send
+`access-control-allow-origin: *` and the token has no IP claim, so only the
+master passes through here (a few KB per channel open); all video bytes go
+browser to Kick directly.
 
-One Kick connection per `(chatroom, channel)` is shared by every browser on that
-chat; it closes 30 s after the last browser leaves. Message contents are never
-logged.
+It also serves `GET /healthz` and, optionally, the built Flutter web app from
+`STATIC_DIR` (SPA fallback, so `https://host/<slug>` works).
 
 ## Run
 
     dart pub get
     PORT=8787 dart run bin/relay.dart
 
-Endpoints: `GET /feed?chatroom=<int>&channel=<int>` (WebSocket; `channel` is
-optional), `GET /healthz`.
+## Endpoint
+
+`GET /hls/<slug>.m3u8` — slug `[A-Za-z0-9_-]{1,40}`, lower-cased. The slug is
+the only input that reaches Kick; the server fetches
+`https://kick.com/api/v2/channels/<slug>` (User-Agent `Viewmux/1.0`; Kick's
+Cloudflare rejects a faked browser UA), then the `playback_url` it names, which
+must be https on `*.live-video.net`. Responses:
+
+| Status | Meaning |
+| --- | --- |
+| 200 | Playlist verbatim, `application/vnd.apple.mpegurl`, `no-store` |
+| 404 | `offline`, `unknown channel`, or a bad slug |
+| 403 | `Origin` present but not allowed |
+| 429 | Per-address rate limit |
+| 502 | Kick or its CDN failed, or answered something unexpected |
+
+A request with an `Origin` header must be on the allow-list; the response then
+carries `Access-Control-Allow-Origin: <origin>` and `Vary: Origin`, and
+`OPTIONS` is answered 204 with `Access-Control-Allow-Methods: GET`. No `Origin`
+(same-origin fetch) is allowed and gets no CORS headers. Results, including
+refusals, are cached 5 s per slug and concurrent requests share one upstream
+fetch. Logs carry slug and status only, never the token.
 
 ## Configuration (environment)
 
 | Variable | Default | Meaning |
-|---|---|---|
+| --- | --- | --- |
 | `PORT` | `8787` | Listen port |
 | `HOST` | `0.0.0.0` | Listen address |
-| `ALLOWED_ORIGINS` | unset | Comma list of exact origins allowed to open `/feed`. Unset: only `http://localhost:*` and `http://127.0.0.1:*` (logged at startup). A request with no Origin is refused. |
-| `MAX_CLIENTS_PER_IP` | `10` | WebSocket cap per client address (429 over) |
-| `MAX_CLIENTS` | `2000` | Global WebSocket cap (503 over) |
-| `STATIC_DIR` | unset | Directory of the built Flutter web app to serve |
-| `TRUST_PROXY` | unset | `1`: take the client address from the last `X-Forwarded-For` hop |
+| `ALLOWED_ORIGINS` | unset | Comma list of exact origins allowed cross-origin. Unset: only `http://localhost:*` and `http://127.0.0.1:*`. |
+| `HLS_RATE_PER_MIN` | `60` | Requests per minute per client address (429 over) |
+| `STATIC_DIR` | unset | Directory of the built web app to serve |
+| `TRUST_PROXY` | unset | `1`: client address is the last `X-Forwarded-For` hop. Set only when the server is reachable solely through the proxy, or clients can spoof their address. |
 
-Incoming frames over 4 KB, binary frames, and clients that keep sending
-non-protocol frames are dropped.
+## Behind Caddy
 
-## Browser side
-
-Build the web app with the relay's address:
-
-    flutter build web --dart-define=RELAY_URL=wss://chat.example.com/feed
-
-## Single-host mode
-
-Set `STATIC_DIR` to the `build/web` output. The same process serves the app and
-`/feed`. Paths with no file extension that are not files fall back to
-`index.html`, so `https://host/<slug>` works. `index.html`,
-`flutter_bootstrap.js`, `flutter_service_worker.js` and `version.json` are
-`no-cache`; everything else is `public, max-age=3600`.
-
-## Behind Caddy (TLS, wss)
-
-    chat.example.com {
+    example.com {
         reverse_proxy 127.0.0.1:8787
     }
 
-Run the relay with `TRUST_PROXY=1 ALLOWED_ORIGINS=https://chat.example.com`.
-Caddy upgrades WebSockets automatically. For nginx set
-`proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade;
-proxy_set_header Connection "upgrade"; proxy_set_header X-Forwarded-For
-$remote_addr;` and a long `proxy_read_timeout`. Only set `TRUST_PROXY=1` when
-the relay is reachable solely through the proxy, or clients can spoof their
-address.
+Run with `TRUST_PROXY=1`. If the app is served from the same host, requests are
+same-origin and `ALLOWED_ORIGINS` is not needed.
 
 ## Docker
 
     docker build -t viewmux-relay server
-    docker run -p 8787:8787 -e ALLOWED_ORIGINS=https://chat.example.com viewmux-relay
+    docker run -p 8787:8787 -e STATIC_DIR=/web -v ./build/web:/web viewmux-relay
 
-The image uses `dart build cli` (not `dart compile exe`, which cannot bundle
-native assets). **It has not been built or run**: whether the bundle finds
-`libkicksdk_ffi.so` at runtime is unverified.
+The image is a plain `dart compile exe` (no native assets). **It has not been
+built or run here.**
 
 ## Tests
 
     dart test
 
-Fakes only; nothing connects to Kick. On macOS with Dart 3.14, the build hook's
-precompiled `libkicksdk_ffi.dylib` fails dartdev's install-name rewrite
-(`larger updated load commands do not fit`), so `dart test` there needs, in
-`pubspec.yaml`:
-
-    hooks:
-      user_defines:
-        kicksdk:
-          build_from_source: true
-
-(requires Rust). Linux was not tried.
+Fakes only; nothing connects to Kick.
 
 ## Caveats
 
-- Kick's realtime endpoints are unofficial and may change without notice.
-- Kick's guest-token rate limits apply per server IP; many distinct chats from
-  one relay can hit them. Sharing one connection per chat is the mitigation.
-- kicksdk reconnects forever; after terminal refusals it waits minutes, during
-  which clients only see `relay:unsubscribed`.
-- Real Kick connectivity was not exercised here.
+- `kick.com/api/v2/channels/<slug>` is unofficial and may change or break
+  without notice.
+- Kick's Cloudflare may challenge or block datacenter IPs; it accepts the
+  honest `Viewmux/1.0` agent from residential addresses, but that is not
+  verified from a hosting provider.
+- The 5 s cache is per process; several instances multiply upstream requests.
+- Real Kick connectivity was not exercised by the tests.

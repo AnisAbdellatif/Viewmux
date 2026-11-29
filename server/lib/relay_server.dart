@@ -1,12 +1,14 @@
-/// HTTP front for the relay: `/feed` WebSocket, `/healthz`, optional static
-/// hosting of the built Flutter web app.
+/// HTTP front for the web app's one server-side need: Kick's HLS *master*
+/// playlist, which answers CORS only for kick.com-ish origins. Everything
+/// after it (variant playlists, segments) is CORS-open, so video bytes never
+/// pass through here. Also `/healthz` and optional static hosting.
 library;
 
 import 'dart:async';
+import 'dart:collection';
+import 'dart:typed_data';
 import 'dart:convert';
 import 'dart:io';
-
-import 'chat_hub.dart';
 
 /// Runtime configuration, read from env by `bin/relay.dart`.
 final class RelayConfig {
@@ -14,8 +16,7 @@ final class RelayConfig {
     this.host = '0.0.0.0',
     this.port = 8787,
     this.allowedOrigins,
-    this.maxClientsPerIp = 10,
-    this.maxClients = 2000,
+    this.hlsRatePerMin = 60,
     this.staticDir,
     this.trustProxy = false,
   });
@@ -23,15 +24,13 @@ final class RelayConfig {
   final String host;
   final int port;
 
-  /// Exact origins allowed to open the socket; null means dev origins only.
+  /// Exact origins allowed to fetch playlists; null means dev origins only.
   final List<String>? allowedOrigins;
-  final int maxClientsPerIp;
-  final int maxClients;
+  final int hlsRatePerMin;
   final String? staticDir;
   final bool trustProxy;
 
   factory RelayConfig.fromEnv(Map<String, String> env) {
-    int intOf(String k, int d) => int.tryParse(env[k] ?? '') ?? d;
     final origins = env['ALLOWED_ORIGINS']
         ?.split(',')
         .map((o) => o.trim())
@@ -39,10 +38,9 @@ final class RelayConfig {
         .toList();
     return RelayConfig(
       host: env['HOST'] ?? '0.0.0.0',
-      port: intOf('PORT', 8787),
+      port: int.tryParse(env['PORT'] ?? '') ?? 8787,
       allowedOrigins: origins == null || origins.isEmpty ? null : origins,
-      maxClientsPerIp: intOf('MAX_CLIENTS_PER_IP', 10),
-      maxClients: intOf('MAX_CLIENTS', 2000),
+      hlsRatePerMin: int.tryParse(env['HLS_RATE_PER_MIN'] ?? '') ?? 60,
       staticDir: (env['STATIC_DIR'] ?? '').isEmpty ? null : env['STATIC_DIR'],
       trustProxy: env['TRUST_PROXY'] == '1',
     );
@@ -51,53 +49,188 @@ final class RelayConfig {
 
 final _devOrigin = RegExp(r'^http://(localhost|127\.0\.0\.1)(:\d{1,5})?$');
 
-/// Whether a browser at [origin] may open the feed. A missing Origin is
-/// refused: browsers always send one on a WebSocket, so only scripts omit it.
+/// Whether a browser at [origin] may call us. A missing Origin is refused
+/// here; the HLS route treats "no Origin" (same-origin fetch) separately.
 bool originAllowed(String? origin, List<String>? allowed) {
   if (origin == null) return false;
   if (allowed == null) return _devOrigin.hasMatch(origin);
   return allowed.contains(origin);
 }
 
-/// Parses `?chatroom=&channel=`. Null when the chatroom is not a positive int;
-/// a bad channel only costs the channel's own events, as in the desktop app.
-FeedKey? parseFeedQuery(Map<String, String> q) {
-  final chatroom = int.tryParse(q['chatroom'] ?? '');
-  if (chatroom == null || chatroom <= 0) return null;
-  final channel = int.tryParse(q['channel'] ?? '');
-  return (
-    chatroomId: chatroom,
-    channelId: channel != null && channel > 0 ? channel : null,
-  );
+final _slugRe = RegExp(r'^[A-Za-z0-9_-]{1,40}$');
+
+/// The lower-cased channel slug, or null. It is the only request input that
+/// ever reaches Kick: a URL taken from the request would be an open proxy.
+String? parseSlug(String s) => _slugRe.hasMatch(s) ? s.toLowerCase() : null;
+
+/// Defence in depth: the master URL comes from Kick's JSON, but we still only
+/// fetch https on IVS's own domain.
+bool masterUrlAllowed(Uri u) =>
+    u.scheme == 'https' &&
+    (u.host == 'live-video.net' || u.host.endsWith('.live-video.net'));
+
+/// A channel's JSON mapped to what we do next.
+sealed class ChannelPlan {}
+
+final class PlayAt extends ChannelPlan {
+  PlayAt(this.master);
+  final Uri master;
 }
 
-enum AdmitResult { ok, perIp, full }
+final class Refuse extends ChannelPlan {
+  Refuse(this.status, this.body);
+  final int status;
+  final String body;
+}
 
-/// Connection caps, per address and global.
-final class ClientLimiter {
-  ClientLimiter({required this.perIp, required this.total});
-  final int perIp;
-  final int total;
-  final _byIp = <String, int>{};
-  var _count = 0;
+/// Mirrors the web client's `live` rule: a non-null `livestream` object plus
+/// a usable `playback_url`.
+ChannelPlan planChannel(int status, String body) {
+  if (status == 404) return Refuse(404, 'unknown channel');
+  if (status != 200) return Refuse(502, 'kick answered $status');
+  final Object? json;
+  try {
+    json = jsonDecode(body);
+  } on FormatException {
+    return Refuse(502, 'bad channel data');
+  }
+  if (json is! Map) return Refuse(502, 'bad channel data');
+  final pb = json['playback_url'];
+  if (json['livestream'] is! Map || pb is! String || pb.isEmpty) {
+    return Refuse(404, 'offline');
+  }
+  final u = Uri.tryParse(pb);
+  if (u == null || !masterUrlAllowed(u)) {
+    return Refuse(502, 'unexpected playback host');
+  }
+  return PlayAt(u);
+}
 
-  AdmitResult tryAdmit(String ip) {
-    if (_count >= total) return AdmitResult.full;
-    if ((_byIp[ip] ?? 0) >= perIp) return AdmitResult.perIp;
-    _byIp[ip] = (_byIp[ip] ?? 0) + 1;
-    _count++;
-    return AdmitResult.ok;
+/// What [HlsResolver] hands the HTTP layer.
+final class HlsResult {
+  const HlsResult(this.status, this.body);
+  final int status;
+
+  /// The playlist for 200, else a short text.
+  final String body;
+}
+
+typedef FetchResult = ({int status, String body});
+
+/// One GET; throws on network error, timeout or a body over [maxBytes].
+typedef Fetcher = Future<FetchResult> Function(Uri url, int maxBytes);
+
+/// The real fetcher: honest app UA (Kick's Cloudflare rejects a faked browser
+/// one), https only, no redirects (they could leave the allowed hosts).
+Future<FetchResult> httpFetch(Uri url, int maxBytes) async {
+  if (url.scheme != 'https') throw ArgumentError('https only');
+  final client = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 10)
+    ..userAgent = 'Viewmux/1.0';
+  try {
+    final req = await client.getUrl(url).timeout(const Duration(seconds: 10));
+    req.followRedirects = false;
+    final res = await req.close().timeout(const Duration(seconds: 10));
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in res.timeout(const Duration(seconds: 10))) {
+      bytes.add(chunk);
+      if (bytes.length > maxBytes) throw StateError('body too large');
+    }
+    return (
+      status: res.statusCode,
+      body: utf8.decode(bytes.takeBytes(), allowMalformed: true),
+    );
+  } finally {
+    client.close(force: true);
+  }
+}
+
+/// Slug -> master playlist, cached briefly and coalesced so many viewers or
+/// a reload loop cost Kick one request pair per [ttl].
+final class HlsResolver {
+  HlsResolver(
+    this._fetch, {
+    this.ttl = const Duration(seconds: 5),
+    DateTime Function()? now,
+    void Function(String)? log,
+  }) : _now = now ?? DateTime.now,
+       _log = log ?? ((_) {});
+
+  static const maxPlaylistBytes = 256 * 1024;
+  static const _maxChannelBytes = 2 * 1024 * 1024;
+
+  final Fetcher _fetch;
+  final Duration ttl;
+  final DateTime Function() _now;
+  final void Function(String) _log;
+  final _cache = <String, (DateTime, HlsResult)>{};
+  final _inflight = <String, Future<HlsResult>>{};
+
+  Future<HlsResult> resolve(String slug) {
+    final hit = _cache[slug];
+    if (hit != null && _now().difference(hit.$1) < ttl) {
+      return Future.value(hit.$2);
+    }
+    return _inflight[slug] ??= _load(slug).whenComplete(() {
+      _inflight.remove(slug);
+    });
   }
 
-  void release(String ip) {
-    final n = _byIp[ip];
-    if (n == null) return;
-    _count--;
-    if (n <= 1) {
-      _byIp.remove(ip);
-    } else {
-      _byIp[ip] = n - 1;
+  Future<HlsResult> _load(String slug) async {
+    final HlsResult result;
+    try {
+      result = await _fetchMaster(slug);
+    } on Object catch (e) {
+      // Type only: messages could carry URLs, and the URL carries the token.
+      _log('hls $slug: upstream failure (${e.runtimeType})');
+      return const HlsResult(502, 'upstream unavailable');
     }
+    _log('hls $slug: ${result.status}');
+    final now = _now();
+    // shortcut: expiry sweep only when large, enough for random-slug floods.
+    if (_cache.length > 500) {
+      _cache.removeWhere((_, v) => now.difference(v.$1) >= ttl);
+    }
+    _cache[slug] = (now, result);
+    return result;
+  }
+
+  Future<HlsResult> _fetchMaster(String slug) async {
+    final ch = await _fetch(
+      Uri.https('kick.com', '/api/v2/channels/$slug'),
+      _maxChannelBytes,
+    );
+    final plan = planChannel(ch.status, ch.body);
+    if (plan is Refuse) return HlsResult(plan.status, plan.body);
+    final m = await _fetch((plan as PlayAt).master, maxPlaylistBytes);
+    if (m.status != 200) return const HlsResult(502, 'playlist unavailable');
+    return HlsResult(200, m.body);
+  }
+}
+
+/// Fixed one-minute window per address.
+final class RateLimiter {
+  RateLimiter(this.perMinute, {DateTime Function()? now})
+    : _now = now ?? DateTime.now;
+  final int perMinute;
+  final DateTime Function() _now;
+  final _windows = HashMap<String, (DateTime, int)>();
+
+  bool allow(String ip) {
+    final now = _now();
+    if (_windows.length > 5000) {
+      _windows.removeWhere(
+        (_, w) => now.difference(w.$1) >= const Duration(minutes: 1),
+      );
+    }
+    final w = _windows[ip];
+    if (w == null || now.difference(w.$1) >= const Duration(minutes: 1)) {
+      _windows[ip] = (now, 1);
+      return true;
+    }
+    if (w.$2 >= perMinute) return false;
+    _windows[ip] = (w.$1, w.$2 + 1);
+    return true;
   }
 }
 
@@ -162,23 +295,23 @@ String cacheControlFor(String rel) => _noCache.contains(rel.split('/').last)
     ? 'no-cache'
     : 'public, max-age=3600';
 
+final _hlsPath = RegExp(r'^/hls/([^/]+)\.m3u8$');
+
 final class RelayServer {
-  RelayServer(this.config, this.hub, {void Function(String)? log})
-    : _log = log ?? ((l) => stderr.writeln(l)),
-      _limiter = ClientLimiter(
-        perIp: config.maxClientsPerIp,
-        total: config.maxClients,
-      );
+  RelayServer(
+    this.config, {
+    Fetcher fetch = httpFetch,
+    void Function(String)? log,
+  }) : _log = log ?? ((l) => stderr.writeln(l)),
+       _rate = RateLimiter(config.hlsRatePerMin) {
+    _resolver = HlsResolver(fetch, log: _log);
+  }
 
   final RelayConfig config;
-  final ChatHub hub;
   final void Function(String) _log;
-  final ClientLimiter _limiter;
+  final RateLimiter _rate;
+  late final HlsResolver _resolver;
   late final HttpServer _http;
-  final _sockets = <WebSocket>{};
-
-  /// WebSocket frames bigger than this are not the relay's protocol.
-  static const maxFrameBytes = 4096;
 
   int get port => _http.port;
 
@@ -188,7 +321,7 @@ final class RelayServer {
     if (config.allowedOrigins == null) {
       _log(
         'ALLOWED_ORIGINS unset: only http://localhost:* and '
-        'http://127.0.0.1:* may open /feed',
+        'http://127.0.0.1:* may call /hls cross-origin',
       );
     } else {
       _log('allowed origins: ${config.allowedOrigins!.join(', ')}');
@@ -196,7 +329,7 @@ final class RelayServer {
     if (config.staticDir != null) _log('serving static ${config.staticDir}');
     _http.listen(
       (r) => _handle(r).catchError((Object e) {
-        _log('request error: $e');
+        _log('request error: ${e.runtimeType}');
         try {
           r.response.statusCode = 500;
           r.response.close();
@@ -207,18 +340,12 @@ final class RelayServer {
     );
   }
 
-  Future<void> stop() async {
-    hub.closeAll();
-    for (final s in _sockets.toList()) {
-      await s.close(WebSocketStatus.goingAway);
-    }
-    await _http.close(force: true);
-  }
+  Future<void> stop() => _http.close(force: true);
 
   Future<void> _handle(HttpRequest req) async {
     final path = req.uri.path;
     if (path == '/healthz') return _text(req, 200, 'ok');
-    if (path == '/feed') return _feed(req);
+    if (path.startsWith('/hls/')) return _hls(req);
     if (config.staticDir != null &&
         (req.method == 'GET' || req.method == 'HEAD')) {
       return _static(req);
@@ -226,61 +353,38 @@ final class RelayServer {
     return _text(req, 404, 'not found');
   }
 
-  Future<void> _feed(HttpRequest req) async {
-    if (!WebSocketTransformer.isUpgradeRequest(req)) {
-      return _text(req, 400, 'websocket upgrade required');
-    }
-    if (!originAllowed(req.headers.value('origin'), config.allowedOrigins)) {
+  Future<void> _hls(HttpRequest req) async {
+    final origin = req.headers.value('origin');
+    // No Origin = same-origin fetch (or a script): allowed, no CORS headers.
+    if (origin != null && !originAllowed(origin, config.allowedOrigins)) {
       return _text(req, 403, 'origin not allowed');
     }
-    final key = parseFeedQuery(req.uri.queryParameters);
-    if (key == null) return _text(req, 400, 'bad chatroom');
+    final cors = <String, String>{
+      'access-control-allow-origin': ?origin,
+      'vary': ?(origin == null ? null : 'Origin'),
+    };
+    if (req.method == 'OPTIONS') {
+      return _text(req, 204, '', {
+        ...cors,
+        'access-control-allow-methods': 'GET',
+      });
+    }
+    if (req.method != 'GET') return _text(req, 405, 'method not allowed', cors);
     final ip = clientIp(
       req.connectionInfo?.remoteAddress.address ?? '?',
       req.headers.value('x-forwarded-for'),
       trustProxy: config.trustProxy,
     );
-    switch (_limiter.tryAdmit(ip)) {
-      case AdmitResult.perIp:
-        return _text(req, 429, 'too many connections');
-      case AdmitResult.full:
-        return _text(req, 503, 'relay full');
-      case AdmitResult.ok:
-    }
-    final WebSocket ws;
-    try {
-      ws = await WebSocketTransformer.upgrade(req);
-    } on Object {
-      _limiter.release(ip);
-      return;
-    }
-    // Detects browsers that vanished without a close.
-    ws.pingInterval = const Duration(seconds: 30);
-    _sockets.add(ws);
-    final client = hub.join(key, (frame) {
-      if (ws.readyState == WebSocket.open) ws.add(frame);
-    });
-    _log('client joined (${_sockets.length} connected)');
-    void done() {
-      client.leave();
-      _limiter.release(ip);
-      if (_sockets.remove(ws)) {
-        _log('client left (${_sockets.length} connected)');
-      }
-    }
-
-    ws.listen(
-      (data) {
-        if (data is! String ||
-            data.length > maxFrameBytes ||
-            !client.receive(data)) {
-          ws.close(WebSocketStatus.policyViolation);
-        }
-      },
-      onDone: done,
-      onError: (_) => done(),
-      cancelOnError: true,
-    );
+    if (!_rate.allow(ip)) return _text(req, 429, 'too many requests', cors);
+    final m = _hlsPath.firstMatch(req.uri.path);
+    final slug = m == null ? null : parseSlug(m.group(1)!);
+    if (slug == null) return _text(req, 404, 'unknown channel', cors);
+    final r = await _resolver.resolve(slug);
+    if (r.status != 200) return _text(req, r.status, r.body, cors);
+    return _text(req, 200, r.body, {
+      ...cors,
+      'cache-control': 'no-store',
+    }, 'application/vnd.apple.mpegurl');
   }
 
   Future<void> _static(HttpRequest req) async {
@@ -300,13 +404,23 @@ final class RelayServer {
     await res.close();
   }
 
-  Future<void> _text(HttpRequest req, int status, String body) async {
+  Future<void> _text(
+    HttpRequest req,
+    int status,
+    String body, [
+    Map<String, String> headers = const {},
+    String? type,
+  ]) async {
     final bytes = utf8.encode(body);
-    req.response
+    final res = req.response
       ..statusCode = status
-      ..headers.contentType = ContentType.text
-      ..contentLength = bytes.length
-      ..add(bytes);
-    await req.response.close();
+      ..headers.contentType = type == null
+          ? ContentType.text
+          : ContentType.parse(type)
+      ..contentLength = bytes.length;
+    // Headers must be set before the first byte is added.
+    headers.forEach(res.headers.set);
+    res.add(bytes);
+    await res.close();
   }
 }

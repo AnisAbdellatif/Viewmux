@@ -1,12 +1,9 @@
 name: viewmux_relay
-description: WebSocket relay between browsers and Kick's chat feed (BetterChat FeedRelay protocol).
+description: CORS shim for Kick HLS master playlists, plus optional static hosting.
 publish_to: none
 
 environment:
   sdk: ^3.13.2
-
-dependencies:
-  kicksdk: 0.4.0-beta.4
 
 dev_dependencies:
   lints: ^6.0.0

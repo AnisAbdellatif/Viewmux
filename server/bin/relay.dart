@@ -1,14 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:viewmux_relay/chat_hub.dart';
-import 'package:viewmux_relay/kicksdk_connector.dart';
 import 'package:viewmux_relay/relay_server.dart';
 
 Future<void> main() async {
   final config = RelayConfig.fromEnv(Platform.environment);
-  final hub = ChatHub(connect: connectKicksdk, log: stderr.writeln);
-  final server = RelayServer(config, hub);
+  final server = RelayServer(config);
   await server.start();
 
   final stopped = Completer<void>();
