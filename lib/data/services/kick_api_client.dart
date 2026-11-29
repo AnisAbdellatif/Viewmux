@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:kicksdk/io.dart' as sdk;
+
+import '../../domain/models/kick_emote.dart';
 import '../../domain/models/kick_follow.dart';
 import '../../domain/models/media_ref.dart';
 import '../../domain/models/media_track.dart';
@@ -25,7 +28,10 @@ final class KickException implements Exception {
 /// variants each carry their own audio, so a resolved channel is a list of
 /// muxed tracks and nothing to attach.
 final class KickApiClient {
-  KickApiClient({HttpClient? client}) : _client = client ?? HttpClient();
+  KickApiClient({HttpClient? client}) : _client = client ?? HttpClient() {
+    // kicksdk's requests carry no User-Agent of their own.
+    _client.userAgent = _userAgent;
+  }
 
   final HttpClient _client;
 
@@ -38,99 +44,151 @@ final class KickApiClient {
   static const _timeout = Duration(seconds: 15);
 
   Future<KickChannelStatus> channelStatus(String slug) async {
-    final json = await _getJson(
-      Uri.https('kick.com', '/api/v2/channels/${slug.toLowerCase()}'),
-    );
-    return KickChannelStatus.fromChannelJson(slug, json);
+    final channel = await _channel(slug.toLowerCase());
+    return KickChannelStatus.fromChannel(slug, channel);
   }
 
   Future<ResolvedVideo> resolve(String slug) async {
-    final channel = await _getJson(
-      Uri.https('kick.com', '/api/v2/channels/$slug'),
-    );
-
-    final livestream = channel['livestream'] as Map<String, Object?>?;
+    final channel = await _channel(slug);
+    final name = channel['username'] as String? ?? slug;
     final playbackUrl = channel['playback_url'] as String?;
-    final user = channel['user'] as Map<String, Object?>?;
-    final name = user?['username'] as String? ?? slug;
-    if (livestream == null || playbackUrl == null) {
+    if (channel['live'] != true || playbackUrl == null) {
       throw KickException('$name is offline.');
     }
 
-    final master = Uri.parse(playbackUrl);
-    final tracks = _variants(master, await _getText(master));
-    if (tracks.isEmpty) {
+    // The player is handed one variant's own playlist, never the master:
+    // FFmpeg's HLS demuxer downloads the segments of every variant in a
+    // master playlist it is given.
+    final variants = sdk.Website.parseHlsMaster(
+      playbackUrl,
+      await _getText(Uri.parse(playbackUrl)),
+    );
+    if (variants.isEmpty) {
       throw const KickException('Kick returned no playable stream variants.');
     }
 
     return ResolvedVideo(
       id: slug,
       site: MediaSite.kick,
-      title: switch (livestream['session_title']) {
+      title: switch (channel['session_title']) {
         final String title when title.trim().isNotEmpty => title.trim(),
         _ => '$name on Kick',
       },
       uploader: name,
-      bio: user?['bio'] as String?,
-      avatarUrl: user?['profile_pic'] as String?,
+      bio: channel['bio'] as String?,
+      avatarUrl: channel['profile_pic'] as String?,
       isLive: true,
-      videoTracks: tracks,
+      videoTracks: [
+        for (final v in variants)
+          VideoTrack(
+            formatId: v['id'] as String,
+            url: Uri.parse(v['url'] as String),
+            codec: v['codec'] as String? ?? 'unknown',
+            height: v['height'] as int?,
+            fps: v['fps'] as int?,
+            bitrateKbps: switch (v['bandwidth']) {
+              final int b => b / 1000,
+              _ => null,
+            },
+            // Every variant is muxed: audio rides along in the same segments.
+            hasAudio: true,
+            isAdaptive: true,
+          ),
+      ],
       resolvedAt: DateTime.now(),
     );
   }
 
-  /// The variants in an HLS master playlist, highest bandwidth first.
-  ///
-  /// The player is handed one variant's own playlist, never the master:
-  /// FFmpeg's HLS demuxer downloads the segments of every variant in a master
-  /// playlist it is given, which multiplies the traffic by the number of
-  /// rungs on the ladder.
-  static List<VideoTrack> _variants(Uri master, String playlist) {
-    final tracks = <VideoTrack>[];
-    final lines = const LineSplitter().convert(playlist);
-    for (var i = 0; i < lines.length - 1; i++) {
-      const tag = '#EXT-X-STREAM-INF:';
-      if (!lines[i].startsWith(tag)) continue;
-      final uri = lines[i + 1].trim();
-      if (uri.isEmpty || uri.startsWith('#')) continue;
-
-      final attributes = _attributes(lines[i].substring(tag.length));
-      final codecs = attributes['CODECS']?.split(',') ?? const <String>[];
-      final bandwidth = int.tryParse(attributes['BANDWIDTH'] ?? '');
-      tracks.add(
-        VideoTrack(
-          // The rendition's group id (`chunked` for the source, `720p60`,
-          // `480p30`, ...), which is stable across resolves where the signed
-          // playlist URL is not.
-          formatId: attributes['VIDEO'] ?? attributes['RESOLUTION'] ?? uri,
-          url: master.resolve(uri),
-          codec: codecs.firstWhere(
-            (c) => !c.startsWith('mp4a'),
-            orElse: () => codecs.firstOrNull ?? 'unknown',
-          ),
-          height: int.tryParse(attributes['RESOLUTION']?.split('x').last ?? ''),
-          fps: double.tryParse(attributes['FRAME-RATE'] ?? '')?.round(),
-          bitrateKbps: bandwidth == null ? null : bandwidth / 1000,
-          // Every variant is muxed: audio rides along in the same segments.
-          hasAudio: true,
-          isAdaptive: true,
-        ),
-      );
+  /// Emote sets usable in [slug]'s chat: the channel's own, Kick's global set
+  /// and its emoji. Unauthenticated, like the rest of the reads here.
+  Future<List<KickEmoteSet>> emoteSets(String slug) async {
+    try {
+      final sets = await sdk.fetchEmotes(slug.toLowerCase(), http: _client);
+      return [for (final set in sets) ?KickEmoteSet.tryParse(set)];
+    } on sdk.KickException catch (e) {
+      throw _failure(e);
     }
-    tracks.sort((a, b) => (b.bitrateKbps ?? 0).compareTo(a.bitrateKbps ?? 0));
-    return tracks;
   }
 
-  static final _attributePattern = RegExp(r'([A-Z0-9-]+)=("[^"]*"|[^,]*)');
+  final _chatroomIds = <String, int>{};
 
-  static Map<String, String> _attributes(String list) => {
-    for (final m in _attributePattern.allMatches(list))
-      m.group(1)!: m.group(2)!.replaceAll('"', ''),
-  };
+  /// Posts [content] to [slug]'s chat as the account behind [sessionToken].
+  ///
+  /// Cookie-based and unofficial: this is the call kick.com's own chat box
+  /// makes, so it can change without notice. It is the only place that knows
+  /// how a message is sent — swap it for Kick's OAuth chat API
+  /// (`POST /public/v1/chat`) here and nothing above it changes. The message
+  /// is not echoed back: it arrives through the chat feed like anyone's.
+  Future<void> sendChatMessage(
+    String slug,
+    String content, {
+    required String sessionToken,
+  }) async {
+    final lower = slug.toLowerCase();
+    final room = _chatroomIds[lower] ??= await _chatroomId(lower);
+    try {
+      await sdk.sendChatMessage(
+        _decoded(sessionToken),
+        room,
+        content,
+        http: _client,
+      );
+    } on sdk.KickException catch (e) {
+      throw switch (e.status) {
+        401 || 419 => const KickException(
+          'Kick did not accept your session. Sign in again in Settings.',
+        ),
+        429 => const KickException('Slow down — Kick is rate limiting you.'),
+        _ => _failure(e),
+      };
+    } on SocketException catch (e) {
+      throw KickException('Could not reach Kick: ${e.message}');
+    } on HttpException catch (e) {
+      throw KickException('Could not reach Kick: ${e.message}');
+    } on TimeoutException {
+      throw const KickException('Kick did not answer in time.');
+    }
+  }
 
-  Future<Map<String, Object?>> _getJson(Uri uri) async {
-    final body = await _get(uri, accept: 'application/json', notFound: true);
-    return jsonDecode(body) as Map<String, Object?>;
+  Future<int> _chatroomId(String slug) async {
+    final channel = await _channel(slug);
+    if (channel['chatroom_id'] case final int id) return id;
+    throw const KickException('That channel has no chat room.');
+  }
+
+  Future<Map<String, Object?>> _channel(String slug) async {
+    try {
+      return await sdk.fetchChannel(slug, http: _client);
+    } on sdk.KickException catch (e) {
+      throw e.status == 404
+          ? const KickException('There is no Kick channel by that name.')
+          : _failure(e);
+    } on SocketException catch (e) {
+      throw KickException('Could not reach Kick: ${e.message}');
+    } on TimeoutException {
+      throw const KickException('Kick did not answer in time.');
+    }
+  }
+
+  /// kicksdk's message already leads with Kick's own reason (slow mode,
+  /// followers-only, banned...) when the body had one.
+  static KickException _failure(sdk.KickException e) => KickException(
+    e.message
+            .replaceFirst(RegExp(r'^Kick answered \d+:?\s*'), '')
+            .trim()
+            .isEmpty
+        ? 'Kick returned HTTP ${e.status}.'
+        : e.message.replaceFirst(RegExp(r'^Kick answered \d+:?\s*'), ''),
+  );
+
+  /// The cookie is URL-encoded as the browser stores it; the Authorization
+  /// header wants it plain.
+  static String _decoded(String token) {
+    try {
+      return Uri.decodeComponent(token);
+    } on ArgumentError {
+      return token;
+    }
   }
 
   Future<String> _getText(Uri uri) => _get(uri, accept: '*/*');

@@ -30,6 +30,8 @@ final class PlaybackState {
     this.volume = 1,
     this.decoder,
     this.errorMessage,
+    this.connectionLost = false,
+    this.reconnectReason,
   });
 
   factory PlaybackState.of(FvpPlayer player) => PlaybackState(
@@ -48,6 +50,8 @@ final class PlaybackState {
     volume: player.volume,
     decoder: player.decoder,
     errorMessage: player.errorMessage,
+    connectionLost: player.connectionLost,
+    reconnectReason: player.reconnectReason,
   );
 
   final PlaybackPhase phase;
@@ -83,6 +87,11 @@ final class PlaybackState {
   /// The decoder libmdk actually opened, e.g. `MFT`, `VAAPI`, `FFmpeg`.
   final String? decoder;
   final String? errorMessage;
+
+  /// The stream dropped and is being reconnected; see
+  /// [FvpPlayer.connectionLost].
+  final bool connectionLost;
+  final String? reconnectReason;
 
   bool get isPlaying => phase == PlaybackPhase.playing;
   bool get isBusy =>
@@ -123,7 +132,9 @@ final class PlaybackState {
           isLive == other.isLive &&
           volume == other.volume &&
           decoder == other.decoder &&
-          errorMessage == other.errorMessage;
+          errorMessage == other.errorMessage &&
+          connectionLost == other.connectionLost &&
+          reconnectReason == other.reconnectReason;
 
   @override
   int get hashCode => Object.hash(
@@ -142,6 +153,8 @@ final class PlaybackState {
     volume,
     decoder,
     errorMessage,
+    connectionLost,
+    reconnectReason,
   );
 }
 
@@ -164,6 +177,9 @@ final class PlaybackController extends Notifier<PlaybackState> {
     player.startBuffer = ref.watch(
       preferencesProvider.select((preferences) => preferences.startBuffer),
     );
+    player.hardwareDecoding = ref.watch(
+      preferencesProvider.select((preferences) => preferences.hardwareDecoding),
+    );
     void sync() => state = PlaybackState.of(player);
     player.addListener(sync);
     ref.onDispose(() => player.removeListener(sync));
@@ -176,7 +192,12 @@ final class PlaybackController extends Notifier<PlaybackState> {
     ResolvedVideo video, {
     VideoTrack? track,
     AudioTrack? audio,
-  }) => _player.open(video, track: track, audio: audio);
+    Duration resumeAt = Duration.zero,
+  }) => _player.open(video, track: track, audio: audio, resumeAt: resumeAt);
+
+  void setReconnectReason(String? reason) => _player.reconnectReason = reason;
+
+  void abandonReconnect() => _player.abandonReconnect();
 
   Future<void> selectTrack(VideoTrack track) => _player.selectTrack(track);
 
@@ -187,8 +208,9 @@ final class PlaybackController extends Notifier<PlaybackState> {
   Future<void> seek(Duration position) => _player.seek(position);
 
   /// Moves by [delta] from the current position, clamped by the player.
-  Future<void> skip(Duration delta) =>
-      _player.hasVideo ? _player.seek(_player.position + delta) : Future.value();
+  Future<void> skip(Duration delta) => _player.hasVideo
+      ? _player.seek(_player.position + delta)
+      : Future.value();
 
   void setVolume(double value) => _player.volume = value;
 

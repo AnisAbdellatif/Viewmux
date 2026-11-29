@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../config/preferences.dart';
 import '../../../domain/models/preferences.dart';
 import 'cookie_file_field.dart';
@@ -27,7 +28,8 @@ class PlaybackPreferencesSection extends ConsumerWidget {
       children: [
         SettingsField(
           label: 'Maximum quality',
-          hint: 'Applied when a video opens. Higher tiers cost bandwidth as '
+          hint:
+              'Applied when a video opens. Higher tiers cost bandwidth as '
               'much as decode: 4K VP9 runs around 17 Mbps.',
           child: DropdownMenu<int?>(
             initialSelection: prefs.maxHeight,
@@ -42,7 +44,8 @@ class PlaybackPreferencesSection extends ConsumerWidget {
         ),
         SettingsField(
           label: 'Audio language',
-          hint: 'YouTube ships dubs as extra audio tracks and does not always '
+          hint:
+              'YouTube ships dubs as extra audio tracks and does not always '
               'default to the original. A video without the language you pick '
               'falls back to its original.',
           child: DropdownMenu<String?>(
@@ -58,7 +61,8 @@ class PlaybackPreferencesSection extends ConsumerWidget {
         ),
         SettingsField(
           label: 'Browser cookies',
-          hint: "Signs yt-dlp in, which is what unlocks member-only formats "
+          hint:
+              "Signs yt-dlp in, which is what unlocks member-only formats "
               "such as 1080p Premium. Leave on None to stay anonymous.",
           child: DropdownMenu<String?>(
             initialSelection: prefs.cookieSource,
@@ -83,7 +87,8 @@ class PlaybackPreferencesSection extends ConsumerWidget {
           const CookieFileField(),
         SettingsField(
           label: 'Cache',
-          hint: 'How much of a video to keep, centred on where you are — half '
+          hint:
+              'How much of a video to keep, centred on where you are — half '
               'read ahead, half kept behind — so seeking either way reuses '
               'what was already downloaded. Held in memory at the bitrate of '
               'the stream: a minute of 4K is around 210 MB, per tab, and '
@@ -104,7 +109,8 @@ class PlaybackPreferencesSection extends ConsumerWidget {
         ),
         SettingsField(
           label: 'Buffer before playing',
-          hint: 'How much to hold before the picture starts, so a video opens '
+          hint:
+              'How much to hold before the picture starts, so a video opens '
               'with something in hand instead of decoding the first frame '
               'that arrives. The same threshold applies again if playback '
               'runs dry mid-video. Live streams ignore it — waiting would '
@@ -126,7 +132,8 @@ class PlaybackPreferencesSection extends ConsumerWidget {
         ),
         SettingsField(
           label: 'Low latency (Kick)',
-          hint: 'Plays Kick broadcasts a few seconds behind the streamer, as '
+          hint:
+              'Plays Kick broadcasts a few seconds behind the streamer, as '
               "Kick's own player does, by reading segments while they are "
               'still being made. Off, a broadcast runs ten seconds or more '
               'behind but has more in hand when the connection hiccups. '
@@ -137,8 +144,21 @@ class PlaybackPreferencesSection extends ConsumerWidget {
           ),
         ),
         SettingsField(
+          label: 'Hardware acceleration',
+          hint:
+              'Decodes video on the GPU. Turn it off if the picture is '
+              'corrupted, green or black; software decoding works everywhere '
+              'but uses far more CPU, especially at 4K. Applies to the next '
+              'video you open.',
+          child: Switch(
+            value: prefs.hardwareDecoding,
+            onChanged: controller.setHardwareDecoding,
+          ),
+        ),
+        SettingsField(
           label: 'Default volume',
-          hint: 'Where a newly opened tab starts. Tabs already open keep '
+          hint:
+              'Where a newly opened tab starts. Tabs already open keep '
               'whatever they are set to.',
           child: Row(
             children: [

@@ -4,18 +4,14 @@ import 'media_ref.dart';
 
 /// A followed Kick channel, stored in user preferences.
 final class KickFollow {
-  KickFollow({
-    required String slug,
-    this.name,
-    this.avatarUrl,
-  }) : slug = slug.toLowerCase();
+  KickFollow({required String slug, this.name, this.avatarUrl})
+    : slug = slug.toLowerCase();
 
   final String slug;
   final String? name;
   final String? avatarUrl;
 
-  String get label =>
-      (name != null && name!.trim().isNotEmpty) ? name! : slug;
+  String get label => (name != null && name!.trim().isNotEmpty) ? name! : slug;
 
   MediaRef get ref => MediaRef.kick(slug);
 
@@ -86,21 +82,14 @@ final class KickChannelStatus {
 
   MediaRef get ref => MediaRef.kick(slug);
 
-  factory KickChannelStatus.fromChannelJson(
-    String slug,
-    Map<String, Object?> json,
-  ) {
-    final user = json['user'] is Map ? (json['user'] as Map) : null;
-    final livestream = json['livestream'] is Map
-        ? (json['livestream'] as Map).cast<String, Object?>()
-        : null;
-    final isLive = livestream != null && livestream['is_live'] != false;
-
+  /// From kicksdk's parsed channel (`Website.parseChannel`).
+  factory KickChannelStatus.fromChannel(String slug, Map<String, Object?> c) {
+    final live = c['live'] == true;
     return KickChannelStatus(
       slug: slug.toLowerCase(),
-      name: user?['username'] as String?,
-      avatarUrl: user?['profile_pic'] as String?,
-      live: isLive ? KickLiveSession.fromJson(livestream) : null,
+      name: c['username'] as String?,
+      avatarUrl: c['profile_pic'] as String?,
+      live: live ? KickLiveSession.fromChannel(c) : null,
     );
   }
 
@@ -137,24 +126,21 @@ final class KickLiveSession {
   final String? category;
   final DateTime? startedAt;
 
-  factory KickLiveSession.fromJson(Map<String, Object?> json) {
-    final thumbnail = json['thumbnail'] is Map ? json['thumbnail'] as Map : null;
-    final categories = json['categories'];
-    String? category;
-    if (categories is List && categories.isNotEmpty) {
-      final first = categories.first;
-      if (first is Map) {
-        category = first['name'] as String?;
-      }
-    }
-    final startTimeStr = json['start_time'] as String?;
-
+  factory KickLiveSession.fromChannel(Map<String, Object?> c) {
+    // Kick writes UTC without a zone ("2026-11-29 10:30:00").
+    final started = c['started_at'] as String?;
+    final zoned =
+        started != null && RegExp(r'(Z|[+-]\d\d:?\d\d)$').hasMatch(started);
     return KickLiveSession(
-      title: json['session_title'] as String?,
-      viewerCount: (json['viewer_count'] as num?)?.toInt(),
-      thumbnailUrl: thumbnail?['url'] as String?,
-      category: category,
-      startedAt: startTimeStr != null ? DateTime.tryParse(startTimeStr) : null,
+      title: c['session_title'] as String?,
+      viewerCount: (c['viewer_count'] as num?)?.toInt(),
+      thumbnailUrl: c['thumbnail_url'] as String?,
+      category: c['category'] as String?,
+      startedAt: started == null
+          ? null
+          : DateTime.tryParse(
+              zoned ? started : '${started.replaceFirst(' ', 'T')}Z',
+            ),
     );
   }
 
@@ -169,13 +155,8 @@ final class KickLiveSession {
           startedAt == other.startedAt;
 
   @override
-  int get hashCode => Object.hash(
-    title,
-    viewerCount,
-    thumbnailUrl,
-    category,
-    startedAt,
-  );
+  int get hashCode =>
+      Object.hash(title, viewerCount, thumbnailUrl, category, startedAt);
 
   @override
   String toString() =>

@@ -36,6 +36,7 @@ final class FeedVideo {
   final String title;
   final String channelId;
   final String channelTitle;
+
   /// When it went up, where that is known.
   ///
   /// yt-dlp's search returns no date at all in flat mode — `timestamp`
@@ -71,21 +72,18 @@ final class FeedVideo {
     'isLive': isLive,
   };
 
-  FeedVideo enrichedWith({
-    Duration? duration,
-    int? viewCount,
-    bool? isLive,
-  }) => FeedVideo(
-    id: id,
-    title: title,
-    channelId: channelId,
-    channelTitle: channelTitle,
-    publishedAt: publishedAt,
-    thumbnailUrl: thumbnailUrl,
-    duration: duration ?? this.duration,
-    viewCount: viewCount ?? this.viewCount,
-    isLive: isLive ?? this.isLive,
-  );
+  FeedVideo enrichedWith({Duration? duration, int? viewCount, bool? isLive}) =>
+      FeedVideo(
+        id: id,
+        title: title,
+        channelId: channelId,
+        channelTitle: channelTitle,
+        publishedAt: publishedAt,
+        thumbnailUrl: thumbnailUrl,
+        duration: duration ?? this.duration,
+        viewCount: viewCount ?? this.viewCount,
+        isLive: isLive ?? this.isLive,
+      );
 
   /// `4:07`, or `1:02:33` past an hour.
   String get durationLabel {

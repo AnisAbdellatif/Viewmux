@@ -170,10 +170,7 @@ class _PlayerStageState extends ConsumerState<PlayerStage> {
                       else
                         Expanded(child: VideoTitleBar(tabId: widget.tabId)),
                       if (canComment && !kick)
-                        CommentsToggle(
-                          tabId: widget.tabId,
-                          label: 'Comments',
-                        ),
+                        CommentsToggle(tabId: widget.tabId, label: 'Comments'),
                     ],
                   ),
                 ),
@@ -217,10 +214,7 @@ class _TopScrim extends StatelessWidget {
           colors: [Color(0xB3000000), Color(0x00000000)],
         ),
       ),
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 18),
-        child: child,
-      ),
+      child: Padding(padding: const EdgeInsets.only(bottom: 18), child: child),
     );
   }
 }

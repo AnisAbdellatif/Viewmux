@@ -46,73 +46,49 @@ void main() {
   });
 
   group('KickChannelStatus', () {
-    test('parses live channel JSON with livestream, thumbnail, title, and viewers', () {
-      final json = <String, Object?>{
-        'user': {
+    test(
+      'reads a live channel with livestream, thumbnail, title, and viewers',
+      () {
+        final json = <String, Object?>{
           'username': 'Trainwreckstv',
           'profile_pic': 'https://kick.com/train.png',
-        },
-        'livestream': {
+          'live': true,
           'session_title': 'Late Night Gamba & Chill',
           'viewer_count': 15420,
-          'thumbnail': {
-            'url': 'https://kick.com/thumb.jpg',
-          },
-          'categories': [
-            {'id': 7, 'name': 'Slots & Casino'},
-            {'id': 12, 'name': 'Just Chatting'},
-          ],
-          'start_time': '2026-11-29T10:30:00Z',
-          'is_live': true,
-        },
-      };
+          'thumbnail_url': 'https://kick.com/thumb.jpg',
+          'category': 'Slots & Casino',
+          'started_at': '2026-11-29 10:30:00',
+        };
 
-      final status = KickChannelStatus.fromChannelJson('TRAINWRECKSTV', json);
+        final status = KickChannelStatus.fromChannel('TRAINWRECKSTV', json);
 
-      expect(status.slug, 'trainwreckstv');
-      expect(status.name, 'Trainwreckstv');
-      expect(status.avatarUrl, 'https://kick.com/train.png');
-      expect(status.isLive, isTrue);
-      expect(status.ref, const MediaRef.kick('trainwreckstv'));
+        expect(status.slug, 'trainwreckstv');
+        expect(status.name, 'Trainwreckstv');
+        expect(status.avatarUrl, 'https://kick.com/train.png');
+        expect(status.isLive, isTrue);
+        expect(status.ref, const MediaRef.kick('trainwreckstv'));
 
-      final live = status.live!;
-      expect(live.title, 'Late Night Gamba & Chill');
-      expect(live.viewerCount, 15420);
-      expect(live.thumbnailUrl, 'https://kick.com/thumb.jpg');
-      expect(live.category, 'Slots & Casino');
-      expect(live.startedAt, DateTime.parse('2026-11-29T10:30:00Z'));
-    });
+        final live = status.live!;
+        expect(live.title, 'Late Night Gamba & Chill');
+        expect(live.viewerCount, 15420);
+        expect(live.thumbnailUrl, 'https://kick.com/thumb.jpg');
+        expect(live.category, 'Slots & Casino');
+        expect(live.startedAt, DateTime.parse('2026-11-29T10:30:00Z'));
+      },
+    );
 
-    test('parses offline channel when livestream is null', () {
+    test('reads an offline channel', () {
       final json = <String, Object?>{
-        'user': {
-          'username': 'OfflineStreamer',
-          'profile_pic': 'https://kick.com/avatar.png',
-        },
-        'livestream': null,
+        'username': 'OfflineStreamer',
+        'profile_pic': 'https://kick.com/avatar.png',
+        'live': false,
       };
 
-      final status = KickChannelStatus.fromChannelJson('offlinestreamer', json);
+      final status = KickChannelStatus.fromChannel('offlinestreamer', json);
 
       expect(status.slug, 'offlinestreamer');
       expect(status.name, 'OfflineStreamer');
       expect(status.avatarUrl, 'https://kick.com/avatar.png');
-      expect(status.isLive, isFalse);
-      expect(status.live, isNull);
-    });
-
-    test('treats is_live: false as offline', () {
-      final json = <String, Object?>{
-        'user': {
-          'username': 'JustEnded',
-        },
-        'livestream': {
-          'session_title': 'Old stream',
-          'is_live': false,
-        },
-      };
-
-      final status = KickChannelStatus.fromChannelJson('justended', json);
       expect(status.isLive, isFalse);
       expect(status.live, isNull);
     });

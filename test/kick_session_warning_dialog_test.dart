@@ -39,6 +39,12 @@ class FakeKickSessionService extends Fake implements KickSessionService {
   Future<String?> extractSessionToken() async => 'browser_extracted_token_123';
 
   @override
+  Future<String?> fetchUsername(String sessionToken) async => 'streamer_abc';
+
+  @override
+  Future<void> closeKickSignIn() async {}
+
+  @override
   Future<List<KickFollow>> fetchFollowedChannels(String sessionToken) async {
     return [KickFollow(slug: 'streamer_abc', name: 'Streamer ABC')];
   }

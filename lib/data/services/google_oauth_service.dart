@@ -210,7 +210,8 @@ final class GoogleOAuthService {
     // A stalled token exchange would otherwise hang sign-in, and on startup
     // it would hang the restore that everything else waits behind.
     const timeout = Duration(seconds: 20);
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 10);
     try {
       final request = await client.postUrl(Uri.parse(_tokenEndpoint));
       request.headers.contentType = ContentType(

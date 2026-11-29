@@ -14,10 +14,10 @@ final class KickFollowsRepository {
     Duration maxAge = const Duration(seconds: 30),
     int concurrency = 4,
     DateTime Function()? now,
-  })  : _fetch = fetch,
-        _maxAge = maxAge,
-        _concurrency = concurrency,
-        _now = now ?? DateTime.now;
+  }) : _fetch = fetch,
+       _maxAge = maxAge,
+       _concurrency = concurrency,
+       _now = now ?? DateTime.now;
 
   final KickStatusFetcher _fetch;
   final Duration _maxAge;

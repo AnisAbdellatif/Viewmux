@@ -35,9 +35,7 @@ class CommentsToggle extends ConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
-                  open
-                      ? Icons.chat_bubble
-                      : Icons.chat_bubble_outline,
+                  open ? Icons.chat_bubble : Icons.chat_bubble_outline,
                   size: 15,
                   color: Colors.white,
                 ),

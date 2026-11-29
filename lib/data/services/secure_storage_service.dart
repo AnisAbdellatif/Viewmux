@@ -12,7 +12,14 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 /// KWallet) running at runtime.
 final class SecureStorageService {
   SecureStorageService({FlutterSecureStorage? storage})
-    : _storage = storage ?? const FlutterSecureStorage();
+    // macOS: the data-protection keychain (the plugin's default) needs a
+    // keychain-access-groups entitlement, which only a team-signed build has;
+    // without it every write fails with -34018. The login keychain does not.
+    : _storage =
+          storage ??
+          const FlutterSecureStorage(
+            mOptions: MacOsOptions(usesDataProtectionKeychain: false),
+          );
 
   final FlutterSecureStorage _storage;
 

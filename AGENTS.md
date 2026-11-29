@@ -296,6 +296,23 @@ position is advancing, the video is neither buffering nor ended, whatever the
 last status event claimed — `_syncPhaseWithPlayerState` is called for both. A
 status event that never arrives and one that arrives wrong need the same cure.
 
+**A dropout is detected by starvation, and healed by resolving again.**
+libmdk reports a dead connection inconsistently — a buffering spinner that
+never clears, an `end` on a video halfway through, or `invalid` mid-stream —
+so `FvpPlayer._watchConnection` ignores the reports and measures instead: a
+stream that should be playing whose position has not moved and that has
+received nothing (the buffer for a video, the live edge for a broadcast) for
+12 seconds sets `connectionLost`. The player cannot heal itself, because the
+old URLs may be dead even once the network is back (googlevideo signs for
+the requesting IP; Kick's token lasts ten minutes), so `VideoLoader._reconnect`
+resolves again with `fresh: true` and reopens at the same place, retrying with
+backoff up to 30 s until it works. A Kick channel that went offline is the
+same loop: it reopens when the channel is live again. A broadcast that
+re-resolves as no longer live is abandoned and the watchdog switched off until
+the next open — otherwise it would re-resolve an ended stream forever. There is
+no connectivity API in the tree; a resolve that succeeds *is* the network
+coming back.
+
 **Check the reported decoder, not the framerate.** libmdk announces the decoder
 it opened via a `decoder.video` event, surfaced in **stats for nerds**
 (right-click the video). `FFmpeg` means software decode; `MFT` (Windows) or
@@ -508,10 +525,22 @@ viewer could otherwise pick. `_isPlayableProtocol` is for video, `_isPlainHttp`
 is now only the fallback test for audio; do not collapse them.
 
 **The managed browser is the supported way to get cookies.**
-`ManagedBrowserService` downloads **LibreWolf's portable zip** on demand into
-the user's app data (never vendored — a browser is far too large for the repo,
-and redistributing one raises questions downloading does not), unpacks it with
-`Expand-Archive`, and runs it against a profile that belongs to Viewmux.
+`ManagedBrowserService` downloads **LibreWolf** on demand into the user's app
+data (never vendored — a browser is far too large for the repo, and
+redistributing one raises questions downloading does not) and runs it against a
+profile that belongs to Viewmux. Every desktop OS is covered: portable zip
+(`Expand-Archive`) on Windows, `.dmg` (`hdiutil` + `ditto`) on macOS, package
+tarball (`tar`) on Linux, each checked against LibreWolf's `.sha256sum`.
+`openUrl` installs a missing browser itself, so nothing needs setting up first.
+**The macOS app sandbox is off, and must stay off.** A sandboxed process cannot
+`hdiutil attach` a disk image ("Device not configured") and cannot run a
+browser or yt-dlp from outside its bundle, so both entitlements files set
+`com.apple.security.app-sandbox` to `false`. Builds are signed with team
+`N93HJMG7W4` (`macos/Runner/Configs/AppInfo.xcconfig`). Secure storage uses the
+*login* keychain (`usesDataProtectionKeychain: false`): the data-protection one
+needs a `keychain-access-groups` entitlement, a restricted one that wants a
+provisioning profile, and fails with -34018 without it. The Linux path is still unrun —
+verify it.
 
 Gecko, not Chromium: Chromium browsers encrypt their cookie store so nothing
 else can read it, and lock it while running. LibreWolf rather than Firefox

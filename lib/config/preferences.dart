@@ -16,6 +16,7 @@ abstract final class PreferenceKeys {
   static const cacheSeconds = 'playback.cacheSeconds';
   static const startBufferMs = 'playback.startBufferMs';
   static const kickLowLatency = 'playback.kickLowLatency';
+  static const hardwareDecoding = 'playback.hardwareDecoding';
   static const kickFollows = 'kick.follows';
 
   static const all = {
@@ -27,6 +28,7 @@ abstract final class PreferenceKeys {
     cacheSeconds,
     startBufferMs,
     kickLowLatency,
+    hardwareDecoding,
     kickFollows,
   };
 }
@@ -68,6 +70,7 @@ final class PreferencesController extends Notifier<Preferences> {
         _ => Preferences.defaultStartBuffer,
       },
       kickLowLatency: store.getBool(PreferenceKeys.kickLowLatency) ?? true,
+      hardwareDecoding: store.getBool(PreferenceKeys.hardwareDecoding) ?? true,
       kickFollows: KickFollow.decodeList(
         store.getString(PreferenceKeys.kickFollows),
       ),
@@ -146,6 +149,15 @@ final class PreferencesController extends Notifier<Preferences> {
     ref
         .read(sharedPreferencesProvider)
         .setBool(PreferenceKeys.kickLowLatency, value);
+  }
+
+  /// Applies to the next video opened: swapping decoders under a running
+  /// stream would mean reopening it.
+  void setHardwareDecoding(bool value) {
+    state = state.copyWith(hardwareDecoding: value);
+    ref
+        .read(sharedPreferencesProvider)
+        .setBool(PreferenceKeys.hardwareDecoding, value);
   }
 
   Future<void> setKickFollows(List<KickFollow> follows) async {

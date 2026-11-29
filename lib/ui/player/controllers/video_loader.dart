@@ -39,9 +39,125 @@ final class VideoLoader extends AsyncNotifier<ResolvedVideo?> {
     // Riverpod keeps the notifier across a rebuild, so this is reset rather
     // than set once.
     _released = false;
+    _reconnecting = false;
     ref.onDispose(() => _released = true);
+    ref.listen(
+      playbackProvider(tabId).select((state) => state.connectionLost),
+      (_, lost) {
+        if (lost) unawaited(_reconnect());
+      },
+    );
     return null;
   }
+
+  bool _reconnecting = false;
+  DateTime? _lastReconnect;
+  int _reconnectStreak = 0;
+
+  /// Resolves the playing stream again and reopens it where it was.
+  ///
+  /// Always a fresh resolve: googlevideo URLs are signed for the IP that
+  /// asked, and a Kick playlist token lasts ten minutes, so the old links may
+  /// be dead even once the network is back. A failed resolve — no network
+  /// yet, or a Kick channel offline — is retried with backoff until it
+  /// works, the viewer loads something else, or the tab closes.
+  Future<void> _reconnect() async {
+    if (_reconnecting || _released || state.isLoading) return;
+    final playback = ref.read(playbackProvider(tabId));
+    final previous = playback.video;
+    if (previous == null) return;
+    _reconnecting = true;
+    // A stream that drops again soon after reconnecting backs off further, so
+    // one that opens and immediately fails does not spin.
+    final last = _lastReconnect;
+    _reconnectStreak =
+        last != null && DateTime.now().difference(last) < _streakWindow
+        ? _reconnectStreak + 1
+        : 0;
+    final request = _request;
+    // Navigating away from the video ends the attempt too: a channel coming
+    // back online should not start playing in a tab now showing something else.
+    bool superseded() =>
+        _released ||
+        request != _request ||
+        switch (ref.read(navigationProvider(tabId)).current) {
+          WatchRoute(:final media) => media != previous.ref,
+          _ => true,
+        };
+    final controller = ref.read(playbackProvider(tabId).notifier);
+    // Clears the "reconnecting" screen when the viewer has moved on, so coming
+    // back shows the stream as it was; pressing play there stalls into a new
+    // reconnect. Not after release: that player is already disposed.
+    bool stop() {
+      if (!superseded()) return false;
+      if (!_released) controller.abandonReconnect();
+      return true;
+    }
+
+    try {
+      for (var attempt = _reconnectStreak; ; attempt++) {
+        if (attempt > 0) {
+          await Future<void>.delayed(_backoff(attempt));
+          if (stop()) return;
+        }
+        final ResolvedVideo video;
+        try {
+          video = await ref
+              .read(videoRepositoryProvider)
+              .resolve(previous.ref, fresh: true);
+        } on Object catch (error) {
+          if (stop()) return;
+          controller.setReconnectReason('$error');
+          continue;
+        }
+        if (stop()) return;
+        // The broadcast has ended rather than dropped. Opening its recording
+        // in its place is not what the viewer was watching.
+        if (previous.isLive && !video.isLive) {
+          controller.abandonReconnect();
+          return;
+        }
+        final now = ref.read(playbackProvider(tabId));
+        final track =
+            video.videoTracks
+                .where((t) => t.formatId == now.track?.formatId)
+                .firstOrNull ??
+            video.trackWithin(ref.read(preferencesProvider).maxHeight);
+        final audio =
+            video.audioTracks
+                .where((a) => a.formatId == now.audio?.formatId)
+                .firstOrNull ??
+            video.audioFor(
+              track,
+              language:
+                  now.audio?.language ??
+                  ref.read(preferencesProvider).audioLanguage,
+            );
+        _lastReconnect = DateTime.now();
+        state = AsyncValue.data(video);
+        // Not awaited: open() waits on a first frame that may never come if
+        // the network drops again, and a reconnect still in progress would
+        // swallow the next loss. open() guards against being superseded.
+        unawaited(
+          controller.open(
+            video,
+            track: track,
+            audio: audio,
+            // A broadcast is prepared at its edge regardless.
+            resumeAt: now.position,
+          ),
+        );
+        return;
+      }
+    } finally {
+      _reconnecting = false;
+    }
+  }
+
+  static const _streakWindow = Duration(minutes: 1);
+
+  static Duration _backoff(int attempt) =>
+      Duration(seconds: attempt >= 5 ? 30 : 1 << attempt);
 
   /// Abandons a resolve in flight, keeping whatever is already loaded.
   void cancel() {

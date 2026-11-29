@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -47,7 +48,9 @@ void main() {
       expect(fetchCount, 1); // No new network call
 
       // Advance clock past 30s TTL
-      currentTime = currentTime.add(const Duration(seconds: 25)); // now +35s total
+      currentTime = currentTime.add(
+        const Duration(seconds: 25),
+      ); // now +35s total
       expect(repo.cached('streamer1'), isNull);
 
       final third = await repo.check([follow]);
@@ -132,39 +135,42 @@ void main() {
   });
 
   group('KickFollowsRepository error handling', () {
-    test('recovers from failed fetch with offline placeholder or cached status', () async {
-      var fail = true;
-      final repo = KickFollowsRepository(
-        fetch: (slug) async {
-          if (fail) throw Exception('Network timeout');
-          return KickChannelStatus(
-            slug: slug,
-            name: 'StreamerOne',
-            live: const KickLiveSession(title: 'Live Now'),
-          );
-        },
-      );
+    test(
+      'recovers from failed fetch with offline placeholder or cached status',
+      () async {
+        var fail = true;
+        final repo = KickFollowsRepository(
+          fetch: (slug) async {
+            if (fail) throw Exception('Network timeout');
+            return KickChannelStatus(
+              slug: slug,
+              name: 'StreamerOne',
+              live: const KickLiveSession(title: 'Live Now'),
+            );
+          },
+        );
 
-      final follow = KickFollow(slug: 'streamer1', name: 'StreamerOne');
+        final follow = KickFollow(slug: 'streamer1', name: 'StreamerOne');
 
-      // 1. Initial fetch fails -> offline status with follow's name
-      final firstResults = await repo.check([follow]);
-      expect(firstResults.length, 1);
-      expect(firstResults[0].slug, 'streamer1');
-      expect(firstResults[0].isLive, isFalse);
-      expect(firstResults[0].name, 'StreamerOne');
+        // 1. Initial fetch fails -> offline status with follow's name
+        final firstResults = await repo.check([follow]);
+        expect(firstResults.length, 1);
+        expect(firstResults[0].slug, 'streamer1');
+        expect(firstResults[0].isLive, isFalse);
+        expect(firstResults[0].name, 'StreamerOne');
 
-      // 2. Network recovers
-      fail = false;
-      final secondResults = await repo.check([follow], force: true);
-      expect(secondResults[0].isLive, isTrue);
-      expect(secondResults[0].live?.title, 'Live Now');
+        // 2. Network recovers
+        fail = false;
+        final secondResults = await repo.check([follow], force: true);
+        expect(secondResults[0].isLive, isTrue);
+        expect(secondResults[0].live?.title, 'Live Now');
 
-      // 3. Network fails again -> falls back to previous cached status
-      fail = true;
-      final thirdResults = await repo.check([follow], force: true);
-      expect(thirdResults[0].isLive, isTrue); // Reused previous cache
-    });
+        // 3. Network fails again -> falls back to previous cached status
+        fail = true;
+        final thirdResults = await repo.check([follow], force: true);
+        expect(thirdResults[0].isLive, isTrue); // Reused previous cache
+      },
+    );
 
     test('one failing channel does not fail the batch', () async {
       final repo = KickFollowsRepository(
@@ -228,9 +234,9 @@ void main() {
       expect(fetchCount, 0);
 
       // Follow a channel
-      await container.read(preferencesProvider.notifier).toggleKickFollow(
-        KickFollow(slug: 'streamer1'),
-      );
+      await container
+          .read(preferencesProvider.notifier)
+          .toggleKickFollow(KickFollow(slug: 'streamer1'));
 
       final afterFollow = await container.read(followedChannelsProvider.future);
       expect(afterFollow.length, 1);

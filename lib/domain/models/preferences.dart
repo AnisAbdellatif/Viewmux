@@ -18,6 +18,7 @@ final class Preferences {
     this.cacheWindow = defaultCacheWindow,
     this.startBuffer = defaultStartBuffer,
     this.kickLowLatency = true,
+    this.hardwareDecoding = true,
     this.kickFollows = const [],
   });
 
@@ -86,6 +87,11 @@ final class Preferences {
   /// that is how Kick's own player behaves; the price is less in hand when
   /// the connection hiccups.
   final bool kickLowLatency;
+
+  /// Ask libmdk for the platform's hardware decoders first. Off leaves only
+  /// software decoding — slower and hotter, but the way out when a GPU driver
+  /// draws garbage or refuses a stream.
+  final bool hardwareDecoding;
 
   /// Followed Kick channels.
   final List<KickFollow> kickFollows;
@@ -174,6 +180,7 @@ final class Preferences {
     Object? cacheWindow = _keep,
     Duration? startBuffer,
     bool? kickLowLatency,
+    bool? hardwareDecoding,
     List<KickFollow>? kickFollows,
   }) => Preferences(
     maxHeight: identical(maxHeight, _keep) ? this.maxHeight : maxHeight as int?,
@@ -192,6 +199,7 @@ final class Preferences {
         : cacheWindow as Duration?,
     startBuffer: startBuffer ?? this.startBuffer,
     kickLowLatency: kickLowLatency ?? this.kickLowLatency,
+    hardwareDecoding: hardwareDecoding ?? this.hardwareDecoding,
     kickFollows: kickFollows ?? this.kickFollows,
   );
 
@@ -218,6 +226,7 @@ final class Preferences {
           cacheWindow == other.cacheWindow &&
           startBuffer == other.startBuffer &&
           kickLowLatency == other.kickLowLatency &&
+          hardwareDecoding == other.hardwareDecoding &&
           _listEquals(kickFollows, other.kickFollows);
 
   @override
@@ -230,6 +239,7 @@ final class Preferences {
     cacheWindow,
     startBuffer,
     kickLowLatency,
+    hardwareDecoding,
     Object.hashAll(kickFollows),
   );
 }

@@ -38,6 +38,8 @@ class KickSessionService {
 
   Future<void> openKickSignIn() => managedBrowser.openKickSignIn();
 
+  Future<void> closeKickSignIn() => managedBrowser.close();
+
   Future<String?> extractSessionToken() async {
     final cookieDb = File(
       '${managedBrowser.profileDirectory.path}/cookies.sqlite',
@@ -121,6 +123,22 @@ class KickSessionService {
           await tempDir.delete(recursive: true);
         }
       } catch (_) {}
+    }
+  }
+
+  /// The account's own username, or null if Kick will not say.
+  ///
+  /// Never fatal: a missing name only costs the greeting.
+  Future<String?> fetchUsername(String sessionToken) async {
+    final own = _client == null;
+    final http = _client ?? (HttpClient()..userAgent = 'Viewmux/1.0');
+    try {
+      final user = await sdk.fetchSessionUser(sessionToken, http: http);
+      return user['username'] as String?;
+    } on Object {
+      return null;
+    } finally {
+      if (own) http.close(force: true);
     }
   }
 

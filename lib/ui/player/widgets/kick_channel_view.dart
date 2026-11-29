@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
+
+import '../../auth/widgets/kick_account_button.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../config/preferences.dart';
+import '../../../config/providers.dart';
 import '../../../domain/models/kick_follow.dart';
 import '../../../domain/models/media_ref.dart';
 import '../../chat/widgets/kick_chat_panel.dart';
@@ -66,6 +70,7 @@ class _KickChannelViewState extends ConsumerState<KickChannelView> {
 
   @override
   Widget build(BuildContext context) {
+    final kickAuth = ref.watch(kickAuthProvider);
     final bio = ref.watch(
       playbackProvider(widget.tabId).select((s) => s.video?.bio),
     );
@@ -197,11 +202,17 @@ class _KickChannelViewState extends ConsumerState<KickChannelView> {
                         ),
                       ),
                     ),
-                    if (box.maxWidth >= 600)
-                      const TextButton(onPressed: null, child: Text('Log in')),
-                    const Tooltip(
-                      message: 'Kick accounts are not connected',
-                      child: Icon(Icons.account_circle_outlined),
+                    if (box.maxWidth >= 600) const KickAccountButton(),
+                    Tooltip(
+                      message: kickAuth.value != null
+                          ? 'Connected as @${kickAuth.value?.username ?? 'Kick User'}'
+                          : 'Kick accounts are not connected',
+                      child: Icon(
+                        kickAuth.value != null
+                            ? Icons.account_circle
+                            : Icons.account_circle_outlined,
+                        color: kickAuth.value != null ? _green : Colors.white70,
+                      ),
                     ),
                   ],
                 ),

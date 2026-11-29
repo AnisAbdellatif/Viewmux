@@ -111,6 +111,7 @@ final class ManagedBrowserController extends Notifier<BrowserSetupState> {
   }
 }
 
-final managedBrowserProvider = NotifierProvider<ManagedBrowserController, BrowserSetupState>(
-  ManagedBrowserController.new,
-);
+final managedBrowserProvider =
+    NotifierProvider<ManagedBrowserController, BrowserSetupState>(
+      ManagedBrowserController.new,
+    );

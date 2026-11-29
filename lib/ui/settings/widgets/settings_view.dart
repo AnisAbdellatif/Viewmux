@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../config/preferences.dart';
 import '../../../config/providers.dart';
 import '../../../playback/fvp_player.dart';
 import 'account_section.dart';
@@ -38,9 +40,7 @@ class SettingsView extends ConsumerWidget {
             SettingsRow(
               label: 'yt-dlp',
               value: ytDlp.isAvailable ? 'Found' : 'Not found',
-              tone: ytDlp.isAvailable
-                  ? null
-                  : theme.colorScheme.error,
+              tone: ytDlp.isAvailable ? null : theme.colorScheme.error,
             ),
             if (ytDlp.executable case final path?)
               SettingsRow(label: 'Path', value: path, monospace: true)
@@ -58,7 +58,11 @@ class SettingsView extends ConsumerWidget {
           children: [
             SettingsRow(
               label: 'Decoder priority',
-              value: FvpPlayer.platformVideoDecoders.join('  →  '),
+              value: FvpPlayer.videoDecoders(
+                hardware: ref.watch(
+                  preferencesProvider.select((p) => p.hardwareDecoding),
+                ),
+              ).join('  →  '),
               monospace: true,
             ),
             const SettingsRow(

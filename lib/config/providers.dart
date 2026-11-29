@@ -210,7 +210,10 @@ final fvpPlayerProvider = Provider.family<FvpPlayer, int>((ref, tabId) {
   // read, not watch: the preference is the volume a *new* tab starts at, so
   // changing it later must not tear down players that are already running.
   final player = FvpPlayer()
-    ..volume = ref.read(preferencesProvider).defaultVolume;
+    ..volume = ref.read(preferencesProvider).defaultVolume
+    // PlaybackController keeps this current; set here too so a video opened
+    // before that controller is built still honours it.
+    ..hardwareDecoding = ref.read(preferencesProvider).hardwareDecoding;
   ref.onDispose(player.dispose);
   return player;
 });

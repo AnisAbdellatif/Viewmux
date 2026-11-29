@@ -49,10 +49,7 @@ class QualityMenu extends StatelessWidget {
                 children: [
                   SizedBox(
                     width: 78,
-                    child: Text(
-                      track.label,
-                      style: theme.textTheme.bodyMedium,
-                    ),
+                    child: Text(track.label, style: theme.textTheme.bodyMedium),
                   ),
                   Text(
                     track.detailLabel,

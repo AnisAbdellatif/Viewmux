@@ -10,7 +10,11 @@ import '../controllers/playback_controller.dart';
 /// the decoder. Those moved to stats for nerds, where someone looking for
 /// them will look — and the space they took went to the video.
 class VideoTitleBar extends ConsumerWidget {
-  const VideoTitleBar({required this.tabId, this.channelHeader = false, super.key});
+  const VideoTitleBar({
+    required this.tabId,
+    this.channelHeader = false,
+    super.key,
+  });
 
   final bool channelHeader;
 
@@ -35,21 +39,40 @@ class VideoTitleBar extends ConsumerWidget {
     if (channelHeader) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-        child: Row(children: [
-          DecoratedBox(
-            decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF53FC18)),
-            child: Padding(padding: const EdgeInsets.all(2), child: avatar),
-          ),
-          const SizedBox(width: 12),
-          Expanded(child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(channel == null || channel.isEmpty ? video.id : channel,
-                style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
-              Text(video.title, style: const TextStyle(color: Color(0xFFA9ADB5), fontSize: 14)),
-            ],
-          )),
-        ]),
+        child: Row(
+          children: [
+            DecoratedBox(
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                color: Color(0xFF53FC18),
+              ),
+              child: Padding(padding: const EdgeInsets.all(2), child: avatar),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    channel == null || channel.isEmpty ? video.id : channel,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    video.title,
+                    style: const TextStyle(
+                      color: Color(0xFFA9ADB5),
+                      fontSize: 14,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       );
     }
     final label = channel == null || channel.isEmpty

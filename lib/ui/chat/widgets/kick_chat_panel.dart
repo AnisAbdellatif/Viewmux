@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../controllers/kick_chat_controller.dart';
+import 'chat_composer.dart';
 import 'chat_look.dart';
 import 'chat_message_list.dart';
 import 'chat_pin_banner.dart';
@@ -172,17 +173,7 @@ class _KickChatPanelState extends ConsumerState<KickChatPanel> {
             ),
             const Divider(height: 1),
             Expanded(child: body),
-            const Padding(
-              padding: EdgeInsets.all(12),
-              child: TextField(
-                enabled: false,
-                decoration: InputDecoration(
-                  border: OutlineInputBorder(),
-                  hintText: 'Chat is read-only',
-                  suffixIcon: Icon(Icons.sentiment_satisfied_alt),
-                ),
-              ),
-            ),
+            ChatComposer(channel: widget.channel, tabId: widget.tabId),
           ],
         ),
       ),

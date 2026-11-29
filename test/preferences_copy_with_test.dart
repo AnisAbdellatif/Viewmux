@@ -24,6 +24,7 @@ void main() {
     cacheWindow: const Duration(minutes: 2),
     startBuffer: const Duration(seconds: 3),
     kickLowLatency: false,
+    hardwareDecoding: false,
     kickFollows: [KickFollow(slug: 'initial')],
   );
 
@@ -75,6 +76,7 @@ void main() {
     expect(cleared.defaultVolume, 0.5);
     expect(cleared.startBuffer, const Duration(seconds: 3));
     expect(cleared.kickLowLatency, isFalse);
+    expect(cleared.hardwareDecoding, isFalse);
   });
 
   test('equality and hashCode cover every field', () {
@@ -89,6 +91,7 @@ void main() {
       full.copyWith(cacheWindow: null),
       full.copyWith(startBuffer: Duration.zero),
       full.copyWith(kickLowLatency: true),
+      full.copyWith(hardwareDecoding: true),
       full.copyWith(kickFollows: const []),
     ];
     for (final variant in variants) {
@@ -100,37 +103,41 @@ void main() {
   });
 
   group('PreferencesController kick follows', () {
-    test('toggleKickFollow adds and removes follows, isKickFollowed checks slug', () async {
-      SharedPreferencesAsyncPlatform.instance =
-          InMemorySharedPreferencesAsync.empty();
-      final cache = await SharedPreferencesWithCache.create(
-        cacheOptions: const SharedPreferencesWithCacheOptions(
-          allowList: PreferenceKeys.all,
-        ),
-      );
-      final container = ProviderContainer(
-        overrides: [
-          sharedPreferencesProvider.overrideWithValue(cache),
-        ],
-      );
-      addTearDown(container.dispose);
+    test(
+      'toggleKickFollow adds and removes follows, isKickFollowed checks slug',
+      () async {
+        SharedPreferencesAsyncPlatform.instance =
+            InMemorySharedPreferencesAsync.empty();
+        final cache = await SharedPreferencesWithCache.create(
+          cacheOptions: const SharedPreferencesWithCacheOptions(
+            allowList: PreferenceKeys.all,
+          ),
+        );
+        final container = ProviderContainer(
+          overrides: [sharedPreferencesProvider.overrideWithValue(cache)],
+        );
+        addTearDown(container.dispose);
 
-      final controller = container.read(preferencesProvider.notifier);
-      expect(controller.isKickFollowed('xqc'), isFalse);
-      expect(container.read(preferencesProvider).kickFollows, isEmpty);
+        final controller = container.read(preferencesProvider.notifier);
+        expect(controller.isKickFollowed('xqc'), isFalse);
+        expect(container.read(preferencesProvider).kickFollows, isEmpty);
 
-      final follow = KickFollow(slug: 'XqC', name: 'xQc');
-      await controller.toggleKickFollow(follow);
+        final follow = KickFollow(slug: 'XqC', name: 'xQc');
+        await controller.toggleKickFollow(follow);
 
-      expect(controller.isKickFollowed('XQC'), isTrue);
-      expect(controller.isKickFollowed('xqc'), isTrue);
-      expect(container.read(preferencesProvider).kickFollows.length, 1);
-      expect(container.read(preferencesProvider).kickFollows.first.slug, 'xqc');
+        expect(controller.isKickFollowed('XQC'), isTrue);
+        expect(controller.isKickFollowed('xqc'), isTrue);
+        expect(container.read(preferencesProvider).kickFollows.length, 1);
+        expect(
+          container.read(preferencesProvider).kickFollows.first.slug,
+          'xqc',
+        );
 
-      // Toggle again to remove
-      await controller.toggleKickFollow(KickFollow(slug: 'xqc'));
-      expect(controller.isKickFollowed('xqc'), isFalse);
-      expect(container.read(preferencesProvider).kickFollows, isEmpty);
-    });
+        // Toggle again to remove
+        await controller.toggleKickFollow(KickFollow(slug: 'xqc'));
+        expect(controller.isKickFollowed('xqc'), isFalse);
+        expect(container.read(preferencesProvider).kickFollows, isEmpty);
+      },
+    );
   });
 }

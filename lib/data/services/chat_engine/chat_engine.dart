@@ -400,16 +400,19 @@ final class ChatEngine {
   }
 
   void _log(String level, String message) {
-    developer.log(
-      message,
-      name: 'viewmux.chat',
-      level: switch (level) {
-        'error' => 1000,
-        'warn' => 900,
-        'debug' => 500,
-        _ => 800,
-      },
-    );
+    // Chatter (info/debug) stays off the console; warnings and errors print.
+    if (level == 'error' || level == 'warn') {
+      developer.log(
+        message,
+        name: 'viewmux.chat',
+        level: switch (level) {
+          'error' => 1000,
+          'warn' => 900,
+          'debug' => 500,
+          _ => 800,
+        },
+      );
+    }
     if (!_logs.isClosed) _logs.add((level: level, message: message));
   }
 

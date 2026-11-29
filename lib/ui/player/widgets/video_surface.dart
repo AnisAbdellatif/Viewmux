@@ -26,9 +26,32 @@ class VideoSurface extends ConsumerWidget {
           // A new open() swaps the texture without necessarily changing the
           // phase or the ratio; without this the frame stays on the old one.
           generation: state.generation,
+          connectionLost: state.connectionLost,
+          reconnectReason: state.reconnectReason,
         ),
       ),
     );
+    if (view.connectionLost) {
+      return ColoredBox(
+        color: Colors.black,
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CircularProgressIndicator(),
+              const SizedBox(height: 16),
+              _Placeholder(
+                icon: Icons.wifi_off_outlined,
+                message: switch (view.reconnectReason) {
+                  final reason? => 'Reconnecting… $reason',
+                  null => 'Connection lost. Reconnecting…',
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return ColoredBox(
       color: Colors.black,
       child: Center(
@@ -124,9 +147,8 @@ class _Placeholder extends StatelessWidget {
           Text(
             message,
             textAlign: TextAlign.center,
-            style: Theme.of(
-              context,
-            ).textTheme.bodyMedium?.copyWith(color: color),
+            style: Theme.of(context).textTheme.bodyMedium
+                ?.copyWith(color: color),
           ),
         ],
       ),

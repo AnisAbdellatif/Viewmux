@@ -38,11 +38,13 @@ final class VideoRepository {
   final LowLatencyHlsProxy? _lowLatency;
   final _cache = <MediaRef, ResolvedVideo>{};
 
-  Future<ResolvedVideo> resolve(MediaRef media) async {
+  /// [fresh] skips the cache: a reconnect wants new URLs, since googlevideo
+  /// signs them for the IP that asked and a network change may have moved it.
+  Future<ResolvedVideo> resolve(MediaRef media, {bool fresh = false}) async {
     if (media.site == MediaSite.kick) return _resolveKick(media.id);
 
     final cached = _cache[media];
-    if (cached != null && !_isStale(cached)) return cached;
+    if (!fresh && cached != null && !_isStale(cached)) return cached;
 
     final resolved = await _ytDlp.resolve(media.pageUrl);
     _cache[media] = resolved;

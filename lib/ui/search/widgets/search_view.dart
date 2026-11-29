@@ -7,11 +7,7 @@ import '../controllers/search_controller.dart';
 
 /// Results for one query.
 class SearchView extends ConsumerWidget {
-  const SearchView({
-    required this.query,
-    required this.onOpenVideo,
-    super.key,
-  });
+  const SearchView({required this.query, required this.onOpenVideo, super.key});
 
   final String query;
   final ValueChanged<FeedVideo> onOpenVideo;

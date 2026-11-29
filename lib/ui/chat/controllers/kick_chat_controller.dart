@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../config/providers.dart';
 import '../../../data/repositories/kick_chat_repository.dart';
+import '../../../data/services/kick_api_client.dart';
 import '../../../domain/models/kick_chat.dart';
+import '../../../domain/models/kick_emote.dart';
 import '../../../domain/models/media_ref.dart';
 import '../../player/controllers/playback_controller.dart';
 import 'kick_chat_reducer.dart';
@@ -122,6 +124,24 @@ class KickChatController extends Notifier<KickChatState> {
     }
   }
 
+  /// Sends [text] to this chat's channel. Null on success, otherwise the
+  /// sentence to show the viewer; the message itself comes back through the
+  /// chat feed, so there is nothing to add to the state here.
+  Future<String?> send(String text) async {
+    final channel = state.channel;
+    final token = ref.read(kickAuthProvider).value?.sessionToken;
+    if (channel == null) return 'The chat is not open.';
+    if (token == null) return 'Sign in to Kick in Settings to chat.';
+    try {
+      await ref
+          .read(kickApiProvider)
+          .sendChatMessage(channel, text, sessionToken: token);
+      return null;
+    } on KickException catch (e) {
+      return e.message;
+    }
+  }
+
   /// Opens [username]'s card: Kick's data (at once if fetched in the last
   /// few minutes), and what this session has seen from them, kept current
   /// while it stays open.
@@ -205,3 +225,17 @@ final kickChatProvider =
     NotifierProvider.family<KickChatController, KickChatState, int>(
       KickChatController.new,
     );
+
+/// Emotes [channel]'s chat accepts. Loaded when the picker first opens, not
+/// with the chat, and kept for the session; a failure reads as "none" so the
+/// emoji tab still works.
+final kickEmotesProvider = FutureProvider.family<List<KickEmoteSet>, String>((
+  ref,
+  channel,
+) async {
+  try {
+    return await ref.read(kickApiProvider).emoteSets(channel);
+  } on KickException {
+    return const [];
+  }
+});

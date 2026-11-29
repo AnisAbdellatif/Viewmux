@@ -57,9 +57,10 @@ abstract final class LegacyDataMigration {
     // name; carried over verbatim it would match nothing and quietly sign
     // yt-dlp out.
     current.writeAsStringSync(
-      legacy
-          .readAsStringSync()
-          .replaceAll('"$_legacyBrowserSentinel"', '"$browserSentinel"'),
+      legacy.readAsStringSync().replaceAll(
+        '"$_legacyBrowserSentinel"',
+        '"$browserSentinel"',
+      ),
     );
   }
 }

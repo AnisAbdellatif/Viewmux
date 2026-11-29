@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:kicksdk/io.dart' as sdk;
+
 /// Serves live HLS playlists to libmdk with their prefetched segments made
 /// visible, which is what low latency on Kick (and Twitch) is made of.
 ///
@@ -140,28 +142,6 @@ final class LowLatencyHlsProxy {
   /// Media sequence numbers stay consistent across reloads: the prefetched
   /// segments take the numbers after the last finished one, which are the
   /// numbers they carry once the next playlist lists them as finished.
-  static String rewritePrefetch(String playlist, {required Uri base}) {
-    const prefetch = '#EXT-X-PREFETCH:';
-    const prefetchBreak = '#EXT-X-PREFETCH-DISCONTINUITY';
-    final out = StringBuffer();
-    var duration = '2.000';
-    for (final raw in const LineSplitter().convert(playlist)) {
-      final line = raw.trim();
-      if (line.startsWith('#EXTINF:')) {
-        duration = line.substring('#EXTINF:'.length).split(',').first.trim();
-        out.writeln(line);
-      } else if (line.startsWith(prefetchBreak)) {
-        out.writeln('#EXT-X-DISCONTINUITY');
-      } else if (line.startsWith(prefetch)) {
-        out
-          ..writeln('#EXTINF:$duration,live')
-          ..writeln(base.resolve(line.substring(prefetch.length).trim()));
-      } else if (line.isNotEmpty && !line.startsWith('#')) {
-        out.writeln(base.resolve(line));
-      } else {
-        out.writeln(line);
-      }
-    }
-    return out.toString();
-  }
+  static String rewritePrefetch(String playlist, {required Uri base}) =>
+      sdk.Website.rewriteHlsPrefetch(base.toString(), playlist);
 }

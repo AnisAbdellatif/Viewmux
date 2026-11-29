@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -29,6 +31,11 @@ class _KickSessionWarningDialogState
   bool _loading = false;
   String? _errorMessage;
 
+  /// Set while the browser is being downloaded: what is happening, and how far
+  /// along the download is (null while there is nothing to measure).
+  String? _setupStatus;
+  double? _setupProgress;
+
   @override
   void dispose() {
     _tokenController.dispose();
@@ -40,6 +47,18 @@ class _KickSessionWarningDialogState
       _errorMessage = null;
     });
     try {
+      final browser = ref.read(managedBrowserServiceProvider);
+      if (!browser.isInstalled && browser.canInstall) {
+        setState(() => _setupStatus = 'Preparing…');
+        await browser.install(
+          onStatus: (status) {
+            if (mounted) setState(() => _setupStatus = status);
+          },
+          onProgress: (progress) {
+            if (mounted) setState(() => _setupProgress = progress);
+          },
+        );
+      }
       await ref.read(kickSessionServiceProvider).openKickSignIn();
       if (mounted) {
         setState(() {
@@ -52,6 +71,13 @@ class _KickSessionWarningDialogState
           _errorMessage = e.toString();
         });
       }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _setupStatus = null;
+          _setupProgress = null;
+        });
+      }
     }
   }
 
@@ -62,6 +88,14 @@ class _KickSessionWarningDialogState
     });
     try {
       await ref.read(kickAuthProvider.notifier).connectWithBrowser();
+      // Best effort: the token is already stored, so a browser that will not
+      // close must not turn a successful import into an error.
+      unawaited(
+        ref
+            .read(kickSessionServiceProvider)
+            .closeKickSignIn()
+            .catchError((_) {}),
+      );
       if (mounted) {
         Navigator.of(context).pop();
         ScaffoldMessenger.of(context).showSnackBar(
@@ -209,7 +243,41 @@ class _KickSessionWarningDialogState
               ],
 
               // Stepped flow: Launch browser or Import view
-              if (!_waitingForBrowser) ...[
+              if (_setupStatus != null) ...[
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Setting up the integrated browser (first time only)',
+                        style: theme.textTheme.labelLarge,
+                      ),
+                      const SizedBox(height: 10),
+                      // Null progress is an indeterminate bar: the lookup,
+                      // checksum and unpacking steps have nothing to measure.
+                      LinearProgressIndicator(value: _setupProgress),
+                      const SizedBox(height: 8),
+                      Text(
+                        _setupProgress == null
+                            ? _setupStatus!
+                            : '$_setupStatus ${(_setupProgress! * 100).round()}%',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'LibreWolf is about 100–200 MB. It is saved in your '
+                        'app data only, and your own browsers are not touched.',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+              ] else if (!_waitingForBrowser) ...[
                 FilledButton.icon(
                   onPressed: _loading ? null : _launchBrowser,
                   icon: const Icon(Icons.open_in_browser),

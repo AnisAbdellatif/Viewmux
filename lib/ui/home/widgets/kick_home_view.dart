@@ -1,6 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+
+import '../../auth/widgets/kick_account_button.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -227,20 +230,7 @@ class KickHomeView extends ConsumerWidget {
                         ),
                       ),
                     ),
-                    if (box.maxWidth >= 600)
-                      Tooltip(
-                        message: kickAuth.value != null
-                            ? 'Connected as @${kickAuth.value?.username ?? 'Kick User'}'
-                            : 'Kick accounts are not connected',
-                        child: TextButton(
-                          onPressed: kickAuth.value != null
-                              ? null
-                              : () => showKickSessionWarningDialog(context),
-                          child: Text(
-                            kickAuth.value != null ? 'Connected' : 'Log in',
-                          ),
-                        ),
-                      ),
+                    if (box.maxWidth >= 600) const KickAccountButton(),
                     Tooltip(
                       message: kickAuth.value != null
                           ? 'Connected as @${kickAuth.value?.username ?? 'Kick User'}'

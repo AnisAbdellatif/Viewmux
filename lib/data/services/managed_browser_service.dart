@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
+
 /// A browser that belongs to Viewmux, used only as a place to sign in to
 /// YouTube so yt-dlp has cookies to read.
 ///
@@ -23,6 +25,9 @@ final class ManagedBrowserService {
     : _profileDirectory = profileDirectory;
 
   final Directory? _profileDirectory;
+
+  /// The window opened by [openUrl], kept so [close] can end it.
+  Process? _browser;
 
   /// Forgejo API on LibreWolf's own host; `tag_name` is the version that
   /// builds the download URL. Resolved each time rather than pinned, since a
@@ -47,10 +52,29 @@ final class ManagedBrowserService {
 
   Directory get _installDirectory => Directory('${home.path}/librewolf');
 
-  /// Only Windows can be set up automatically: the portable zip LibreWolf
-  /// publishes is a Windows build. Elsewhere an installed Gecko browser is
-  /// found instead.
-  bool get canInstall => Platform.isWindows;
+  /// Every desktop target has a LibreWolf build we can unpack ourselves: the
+  /// portable zip (Windows), the .dmg (macOS) and the package tarball (Linux).
+  bool get canInstall =>
+      Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+
+  /// LibreWolf's `<os>-<arch>` asset naming, from the Dart VM's own
+  /// `<os>_<arch>` tag (e.g. `macos_arm64`, `linux_x64`).
+  String get _platformTag {
+    final arch = Platform.version.contains('arm64') ? 'arm64' : 'x86_64';
+    final os = Platform.isWindows
+        ? 'windows'
+        : Platform.isMacOS
+        ? 'macos'
+        : 'linux';
+    return '$os-$arch';
+  }
+
+  /// The asset suffix after the version and platform tag.
+  String get _assetKind => Platform.isWindows
+      ? 'portable.zip'
+      : Platform.isMacOS
+      ? 'package.dmg'
+      : 'package.tar.xz';
 
   /// Our own copy first, then a Gecko browser the viewer already has.
   String? get executable {
@@ -60,6 +84,11 @@ final class ManagedBrowserService {
         r'C:\Program Files\LibreWolf\librewolf.exe',
         r'C:\Program Files\Mozilla Firefox\firefox.exe',
         r'C:\Program Files (x86)\Mozilla Firefox\firefox.exe',
+      ] else if (Platform.isMacOS) ...[
+        '/Applications/LibreWolf.app/Contents/MacOS/librewolf',
+        '/Applications/Firefox.app/Contents/MacOS/firefox',
+        '${Platform.environment['HOME']}/Applications/LibreWolf.app/Contents/MacOS/librewolf',
+        '${Platform.environment['HOME']}/Applications/Firefox.app/Contents/MacOS/firefox',
       ] else ...[
         '/usr/bin/librewolf',
         '/usr/bin/firefox',
@@ -98,6 +127,9 @@ final class ManagedBrowserService {
   /// `-no-remote` keeps this from being handed to an already-running instance,
   /// which would open a tab in their profile instead of ours.
   Future<void> openUrl(String url) async {
+    // Zero setup: a missing browser is fetched on first use rather than
+    // reported. Callers that can show progress install first themselves.
+    if (executable == null && canInstall) await install();
     final binary = executable;
     if (binary == null) {
       throw const BrowserSetupException('The browser is not set up yet.');
@@ -116,6 +148,29 @@ final class ManagedBrowserService {
     // docs require both streams drained for the same reason.
     unawaited(browser.stdout.drain<void>());
     unawaited(browser.stderr.drain<void>());
+    _browser = browser;
+    unawaited(
+      browser.exitCode.then((_) {
+        if (_browser == browser) _browser = null;
+      }),
+    );
+  }
+
+  /// Closes the window [openUrl] opened, if it is still open. SIGTERM is the
+  /// browser's normal quit, so the profile is flushed rather than left dirty.
+  /// A window the viewer already closed is a no-op.
+  Future<void> close() async {
+    final browser = _browser;
+    if (browser == null) return;
+    _browser = null;
+    browser.kill();
+    await browser.exitCode.timeout(
+      const Duration(seconds: 5),
+      onTimeout: () {
+        browser.kill(ProcessSignal.sigkill);
+        return -1;
+      },
+    );
   }
 
   /// Preferences applied to the managed profile on every launch.
@@ -142,55 +197,123 @@ user_pref("security.enterprise_roots.enabled", true);
 
   /// Downloads the portable build and unpacks it. [onProgress] reports 0–1
   /// while downloading and null while unpacking, which reports nothing.
-  Future<void> install({void Function(double? progress)? onProgress}) async {
+  Future<void> install({
+    void Function(double? progress)? onProgress,
+    void Function(String status)? onStatus,
+  }) async {
     if (!canInstall) {
       throw const BrowserSetupException(
-        'Automatic setup is Windows-only. Install LibreWolf or Firefox '
-        'normally and it will be found.',
+        'Automatic setup is not available on this platform. Install '
+        'LibreWolf or Firefox normally and it will be found.',
       );
     }
     await home.create(recursive: true);
+    onStatus?.call('Looking up the latest LibreWolf version…');
     final version = await _latestVersion();
-    final archive = File('${home.path}/librewolf-portable.zip');
+    final assetName = 'librewolf-$version-$_platformTag-$_assetKind';
+    final assetUrl = '$_downloadHost/$version/$assetName';
+    final archive = File('${home.path}/$assetName');
 
     try {
-      await _download(
-        Uri.parse(
-          '$_downloadHost/$version/'
-          'librewolf-$version-windows-x86_64-portable.zip',
-        ),
-        archive,
-        onProgress: onProgress,
-      );
+      onStatus?.call('Downloading LibreWolf $version…');
+      await _download(Uri.parse(assetUrl), archive, onProgress: onProgress);
       onProgress?.call(null);
+      onStatus?.call('Verifying the download…');
+      await _verify(Uri.parse('$assetUrl.sha256sum'), archive);
 
       if (await _installDirectory.exists()) {
         await _installDirectory.delete(recursive: true);
       }
       await _installDirectory.create(recursive: true);
+      onStatus?.call('Unpacking the browser…');
+      await _unpack(archive);
+      onStatus?.call('Browser ready.');
 
-      // Expand-Archive ships with Windows, so unpacking needs no third-party
-      // archiver and no package dependency.
-      final result = await Process.run('powershell', [
+      if (_managedExecutables().isEmpty) {
+        throw const BrowserSetupException(
+          'The archive unpacked but no browser executable was found inside it.',
+        );
+      }
+    } finally {
+      if (await archive.exists()) await archive.delete();
+    }
+  }
+
+  /// Unpacks with tools every target already ships, so there is no archiver
+  /// dependency: Expand-Archive, hdiutil+ditto, tar.
+  Future<void> _unpack(File archive) async {
+    final dest = _installDirectory.path;
+    if (Platform.isWindows) {
+      await _run('powershell', [
         '-NoProfile',
         '-ExecutionPolicy',
         'Bypass',
         '-Command',
         'Expand-Archive -LiteralPath "${archive.path}" '
-            '-DestinationPath "${_installDirectory.path}" -Force',
+            '-DestinationPath "$dest" -Force',
       ]);
-      if (result.exitCode != 0) {
+    } else if (Platform.isMacOS) {
+      final mount = await Directory.systemTemp.createTemp('viewmux-dmg');
+      await _run('hdiutil', [
+        'attach',
+        '-nobrowse',
+        '-readonly',
+        '-mountpoint',
+        mount.path,
+        archive.path,
+      ]);
+      try {
+        final app = mount.listSync().whereType<Directory>().firstWhere(
+          (d) => d.path.endsWith('.app'),
+          orElse: () =>
+              throw const BrowserSetupException('The disk image held no app.'),
+        );
+        await _run('ditto', [app.path, '$dest/${app.path.split('/').last}']);
+      } finally {
+        await Process.run('hdiutil', ['detach', '-force', mount.path]);
+        await mount.delete();
+      }
+    } else {
+      await _run('tar', ['-xJf', archive.path, '-C', dest]);
+    }
+  }
+
+  Future<void> _run(String command, List<String> args) async {
+    final result = await Process.run(command, args);
+    if (result.exitCode != 0) {
+      throw BrowserSetupException(
+        'Unpacking failed: ${result.stderr.toString().trim()}',
+      );
+    }
+  }
+
+  /// LibreWolf publishes `<hash>  <file>` beside every asset. Checking it
+  /// catches a truncated or tampered download before anything is executed.
+  Future<void> _verify(Uri sumUrl, File archive) async {
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 20);
+    try {
+      final response = await (await client.getUrl(sumUrl)).close();
+      if (response.statusCode != 200) {
         throw BrowserSetupException(
-          'Unpacking failed: ${result.stderr.toString().trim()}',
+          'Could not fetch the checksum (HTTP ${response.statusCode}).',
         );
       }
-      if (_managedExecutables().isEmpty) {
+      final expected = (await response.transform(utf8.decoder).join())
+          .trim()
+          .split(RegExp(r'\s+'))
+          .first
+          .toLowerCase();
+      final actual = (await sha256.bind(archive.openRead()).first).toString();
+      if (expected != actual) {
         throw const BrowserSetupException(
-          'The archive unpacked but no librewolf.exe was found inside it.',
+          'The download did not match its checksum.',
         );
       }
+    } on SocketException {
+      throw const BrowserSetupException('Could not reach the checksum host.');
     } finally {
-      if (await archive.exists()) await archive.delete();
+      client.close(force: true);
     }
   }
 

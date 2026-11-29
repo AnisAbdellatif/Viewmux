@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../controllers/managed_browser_controller.dart';
 import 'settings_layout.dart';
 
@@ -16,13 +17,6 @@ class ManagedBrowserPanel extends ConsumerWidget {
     return SettingsField(
       label: '',
       hint: switch (browser) {
-        // Linux first: LibreWolf ships a portable zip for Windows only, so
-        // there is nothing to download and the button below is not offered.
-        BrowserSetupState(canInstall: false, installed: false) =>
-          'Install LibreWolf or Firefox with your package manager and '
-              'Viewmux will find it — /usr/bin/librewolf, /usr/bin/firefox '
-              'and /usr/local/bin/firefox are checked. Automatic setup is '
-              'Windows-only, because the portable build is.',
         BrowserSetupState(installed: false) =>
           'Downloads LibreWolf, a portable Firefox build (about 160 MB), '
               'into your app data. Nothing is installed system-wide and your '
