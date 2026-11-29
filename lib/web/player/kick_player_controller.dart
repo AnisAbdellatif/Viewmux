@@ -54,6 +54,7 @@ final class KickPlayerController extends ChangeNotifier {
   IvsQuality? quality;
   bool autoQuality = true;
   bool _activity = true;
+  bool statsOpen = false;
 
   bool get paused => state == _api?.state('READY');
   bool get buffering => reconnecting || state == _api?.state('BUFFERING');
@@ -258,6 +259,40 @@ final class KickPlayerController extends ChangeNotifier {
     if (p == null) return;
     p.load(_stream.playbackUrl.toString());
     p.play();
+  }
+
+  void toggleStats() {
+    statsOpen = !statsOpen;
+    notifyListeners();
+  }
+
+  /// Read on demand by the stats panel (once a second while open), never on
+  /// the player's own tick: each getter crosses into the WASM player.
+  /// Everything here is what the SDK or the `<video>` reports; nothing is
+  /// derived or invented.
+  List<(String, String)> stats() {
+    final p = _player;
+    if (p == null) return const [];
+    String mbps(num bps) => '${(bps / 1e6).toStringAsFixed(2)} Mbps';
+    final q = p.getQuality();
+    final decoded = p.getDecodedFrames().toInt();
+    final dropped = p.getDroppedFrames().toInt();
+    return [
+      ('Channel', _stream.slug),
+      ('Player', 'Amazon IVS ${p.getVersion()}'),
+      ('Session', p.getSessionId()),
+      ('Quality', '${q.name} · ${q.codecs}'),
+      ('Video size', '${p.getVideoWidth()}x${p.getVideoHeight()} @ ${q.framerate} fps'),
+      ('Display size', '${p.getDisplayWidth()}x${p.getDisplayHeight()}'),
+      ('Rendition bitrate', mbps(q.bitrate)),
+      ('Average bitrate', mbps(p.getAverageBitrate())),
+      ('Bandwidth estimate', mbps(p.getBandwidthEstimate())),
+      ('Live latency', '${p.getLiveLatency().toStringAsFixed(1)} s behind'),
+      ('Buffer health', '${p.getBufferDuration().toStringAsFixed(1)} s forward'),
+      ('Dropped frames', '$dropped / $decoded'),
+      ('State', p.getState()),
+      if (p.getPlaybackRate() != 1) ('Speed', '${p.getPlaybackRate()}x'),
+    ];
   }
 
   void toggleFullscreen() {

@@ -41,6 +41,9 @@ extension type IvsQuality._(JSObject _o) implements JSObject {
   external String get name;
   external num get bitrate;
   external num get height;
+  external num get width;
+  external num get framerate;
+  external String get codecs;
 }
 
 extension type IvsPlayer._(JSObject _o) implements JSObject {
@@ -68,6 +71,18 @@ extension type IvsPlayer._(JSObject _o) implements JSObject {
   external num getBufferDuration();
   external num getPosition();
   external String getState();
+
+  external String getVersion();
+  external String getSessionId();
+  external num getVideoWidth();
+  external num getVideoHeight();
+  external num getDisplayWidth();
+  external num getDisplayHeight();
+  external num getDroppedFrames();
+  external num getDecodedFrames();
+  external num getBandwidthEstimate();
+  external num getAverageBitrate();
+  external num getPlaybackRate();
 
   external void addEventListener(String name, JSFunction fn);
   external void removeEventListener(String name, JSFunction fn);

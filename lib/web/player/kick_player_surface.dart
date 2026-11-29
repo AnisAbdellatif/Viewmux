@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -38,6 +40,8 @@ class _KickPlayerSurfaceState extends State<KickPlayerSurface> {
       _c.togglePlay();
     } else if (k == LogicalKeyboardKey.keyF) {
       _c.toggleFullscreen();
+    } else if (k == LogicalKeyboardKey.keyI) {
+      _c.toggleStats();
     } else if (k == LogicalKeyboardKey.keyM) {
       _c.toggleMute();
     } else {
@@ -72,9 +76,11 @@ class _KickPlayerSurfaceState extends State<KickPlayerSurface> {
                     _c.togglePlay();
                   },
                   onDoubleTap: _c.toggleFullscreen,
+                  onSecondaryTap: _c.toggleStats,
                 ),
                 if (_c.buffering && !_c.ended)
                   const Center(child: CircularProgressIndicator()),
+                if (_c.statsOpen) _StatsPanel(controller: _c),
                 if (_c.needsUnmute) _UnmuteButton(onPressed: _c.unmute),
                 if (_c.ended || _c.error != null) _Message(controller: _c),
                 Positioned(
@@ -194,6 +200,14 @@ class _Controls extends StatelessWidget {
               if (c.behindLive)
                 TextButton(onPressed: c.goLive, child: const Text('Go live')),
               const Spacer(),
+              IconButton(
+                tooltip: 'Stats for nerds (i, or right-click)',
+                onPressed: c.toggleStats,
+                icon: Icon(
+                  Icons.query_stats,
+                  color: c.statsOpen ? Colors.red : Colors.white,
+                ),
+              ),
               PopupMenuButton<int>(
                 tooltip: 'Quality',
                 icon: const Icon(Icons.settings),
@@ -225,6 +239,70 @@ class _Controls extends StatelessWidget {
                   c.fullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
                 ),
               ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Stats for nerds": polls the controller once a second while open.
+class _StatsPanel extends StatefulWidget {
+  const _StatsPanel({required this.controller});
+  final KickPlayerController controller;
+
+  @override
+  State<_StatsPanel> createState() => _StatsPanelState();
+}
+
+class _StatsPanelState extends State<_StatsPanel> {
+  late final Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const label = TextStyle(color: Colors.white70, fontSize: 12, height: 1.5);
+    const value = TextStyle(
+      color: Colors.white,
+      fontSize: 12,
+      height: 1.5,
+      fontFeatures: [FontFeature.tabularFigures()],
+    );
+    final rows = widget.controller.stats();
+    return Positioned(
+      left: 12,
+      top: 12,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.75),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final (k, v) in rows)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(width: 130, child: Text(k, style: label)),
+                    SelectableText(v, style: value),
+                  ],
+                ),
             ],
           ),
         ),
