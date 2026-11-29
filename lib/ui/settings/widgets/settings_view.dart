@@ -58,7 +58,7 @@ class SettingsView extends ConsumerWidget {
           children: [
             SettingsRow(
               label: 'Decoder priority',
-              value: FvpPlayer.platformVideoDecoders.join('  →  '),
+              value: FvpPlayer.videoDecoders(hardware: true).join('  →  '),
               monospace: true,
             ),
             const SettingsRow(
