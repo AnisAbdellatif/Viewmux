@@ -1,3 +1,9 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:js_interop';
+
+import 'package:web/web.dart' as web;
+
 import '../../domain/models/kick_channel_about.dart';
 import '../../domain/models/kick_emote.dart';
 import '../../domain/models/kick_follow.dart';
@@ -36,22 +42,221 @@ final class WebKickStream {
 /// Kick's unofficial web API, called straight from the browser: kick.com sends
 /// permissive CORS for these GETs (verified with curl, any Origin is
 /// reflected). Read-only; nothing here needs a session.
-///
-/// STUB: bodies are filled in by the data task.
 final class WebKickApi {
-  Future<KickChannelStatus> channelStatus(String slug) =>
-      throw UnimplementedError();
+  static const _timeout = Duration(seconds: 15);
+
+  Future<KickChannelStatus> channelStatus(String slug) async {
+    final raw = await _channel(slug.toLowerCase());
+    final c = _flatten(raw);
+    return KickChannelStatus.fromChannel(
+      slug,
+      c,
+      // The address the channel answer carries is refused to a plain client;
+      // this is the one kick.com's own cards use.
+      thumbnailUrl: switch (c['id']) {
+        final int id => _thumbnail(id, 360),
+        _ => null,
+      },
+    );
+  }
 
   /// Throws [WebKickException] when the channel is offline or unknown.
-  Future<WebKickStream> resolve(String slug) => throw UnimplementedError();
+  Future<WebKickStream> resolve(String slug) async {
+    final c = _flatten(await _channel(slug.toLowerCase()));
+    final name = c['username'] as String? ?? slug;
+    final playbackUrl = c['playback_url'] as String?;
+    if (c['live'] != true || playbackUrl == null) {
+      throw WebKickException('$name is offline.');
+    }
+    final title = (c['session_title'] as String?)?.trim();
+    return WebKickStream(
+      slug: slug,
+      name: name,
+      title: title == null || title.isEmpty ? '$name on Kick' : title,
+      playbackUrl: Uri.parse(playbackUrl),
+      bio: c['bio'] as String?,
+      avatarUrl: c['profile_pic'] as String?,
+    );
+  }
 
-  /// kick.com's featured live channels (`/stream/featured-livestreams/<lang>`).
-  Future<List<KickChannelStatus>> featured({String language = 'en'}) =>
-      throw UnimplementedError();
+  /// kick.com's featured live channels. The same list kicksdk reads
+  /// (`web.kick.com/api/v1/livestreams/featured`), with the older
+  /// `kick.com/stream/featured-livestreams/<lang>` as a fallback.
+  Future<List<KickChannelStatus>> featured({String language = 'en'}) async {
+    final lang = Uri.encodeQueryComponent(language);
+    Object? json;
+    try {
+      json = await _getJson(
+        'https://web.kick.com/api/v1/livestreams/featured?language=$lang',
+      );
+    } on WebKickException {
+      json = await _getJson(
+        'https://kick.com/stream/featured-livestreams/$lang',
+      );
+    }
+    final data = json is Map ? json['data'] : null;
+    final list = switch (data) {
+      final List l => l,
+      {'livestreams': final List l} => l,
+      _ => const [],
+    };
+    return [
+      for (final s in list)
+        if (s is Map<String, Object?>) ?_featuredCard(s),
+    ];
+  }
 
-  Future<KickChannelAbout> channelAbout(String slug) =>
-      throw UnimplementedError();
+  Future<KickChannelAbout> channelAbout(String slug) async {
+    final lower = slug.toLowerCase();
+    // The cards are optional: failing to read them costs the cards only.
+    final links = _getJson('https://kick.com/api/v2/channels/$lower/links')
+        .then(
+          (j) => <Map<String, Object?>>[
+            for (final l in j as List)
+              if (l is Map<String, Object?>)
+                {
+                  'title': _nonEmpty(l['title']),
+                  'description': _nonEmpty(l['description']),
+                  'link': _nonEmpty(l['link']),
+                  'image_url': switch (l['image']) {
+                    {'url': final Object? u} => _nonEmpty(u),
+                    _ => null,
+                  },
+                },
+          ],
+        )
+        .catchError((Object _) => <Map<String, Object?>>[]);
+    return KickChannelAbout.fromJson(
+      _flatten(await _channel(lower)),
+      await links,
+    );
+  }
 
-  Future<List<KickEmoteSet>> emoteSets(String slug) =>
-      throw UnimplementedError();
+  Future<List<KickEmoteSet>> emoteSets(String slug) async {
+    final json = await _getJson(
+      'https://kick.com/emotes/${Uri.encodeComponent(slug.toLowerCase())}',
+    );
+    return [
+      if (json is List)
+        for (final set in json) ?KickEmoteSet.tryParse(set),
+    ];
+  }
+
+  Future<Map<String, Object?>> _channel(String slug) async {
+    final json = await _getJson(
+      'https://kick.com/api/v2/channels/${Uri.encodeComponent(slug)}',
+      notFound: 'There is no Kick channel by that name.',
+    );
+    if (json is! Map<String, Object?>) {
+      throw const WebKickException('Kick returned something unexpected.');
+    }
+    return json;
+  }
+
+  /// Kick's raw channel JSON in the flat shape the shared models read (what
+  /// kicksdk's `parseChannel` hands the desktop build).
+  static Map<String, Object?> _flatten(Map<String, Object?> v) {
+    final user = v['user'] is Map ? v['user'] as Map : const {};
+    final ls = v['livestream'];
+    final live = ls is Map ? ls : null;
+    final cat = live?['categories'] is List && (live!['categories'] as List).isNotEmpty
+        ? (live['categories'] as List).first
+        : null;
+    final pb = v['playback_url'];
+    return {
+      'id': v['id'],
+      'followers_count': v['followers_count'],
+      'live': live != null,
+      'viewer_count': live?['viewer_count'],
+      'session_title': live?['session_title'],
+      'username': user['username'],
+      'profile_pic': user['profile_pic'],
+      'bio': user['bio'],
+      'playback_url': pb is String && pb.isNotEmpty ? pb : null,
+      'verified': v['verified'] == true || v['verified'] is Map,
+      'thumbnail_url': live?['thumbnail'] is Map
+          ? (live!['thumbnail'] as Map)['url']
+          : null,
+      'category': cat is Map ? cat['name'] : null,
+      'category_tags': cat is Map && cat['tags'] is List ? cat['tags'] : null,
+      'started_at': live?['start_time'],
+      'language': live?['language'],
+      for (final n in const [
+        'instagram',
+        'twitter',
+        'youtube',
+        'discord',
+        'tiktok',
+        'facebook',
+      ])
+        // Kick sends an unset link as "" (older recordings: {}): both mean none.
+        n: user[n] is String ? user[n] : null,
+    };
+  }
+
+  static KickChannelStatus? _featuredCard(Map<String, Object?> s) {
+    final c = s['channel'];
+    if (c is! Map || c['slug'] is! String) return null;
+    // Kick sends a count even for a stream whose owner hides it.
+    final hidden = s['show_view_count'] == false;
+    return KickChannelStatus.fromRecommended({
+      'slug': c['slug'],
+      'username': c['username'],
+      'profile_picture': c['profile_pic'],
+      'live': true,
+      'viewers': hidden ? null : (s['viewer_count'] as num?)?.toInt(),
+      'title': s['title'] ?? s['session_title'],
+      'category': switch (s['category'] ?? _first(s['categories'])) {
+        {'name': final String n} => n,
+        _ => null,
+      },
+      'thumbnail': switch (s['thumbnail']) {
+        {'src': final String u} => u,
+        {'url': final String u} => u,
+        final String u => u,
+        _ => null,
+      },
+    });
+  }
+
+  static Object? _first(Object? l) => l is List && l.isNotEmpty ? l.first : null;
+
+  static String? _nonEmpty(Object? v) => v is String && v.isNotEmpty ? v : null;
+
+  static String _thumbnail(int id, int height) =>
+      'https://web.kick.com/api/v1/channels/$id/thumbnail.jpeg?height=$height';
+
+  /// GET [url] with the browser's own `fetch`: no credentials, no custom
+  /// headers (a browser forbids the User-Agent, and Kick wants none).
+  Future<Object?> _getJson(String url, {String? notFound}) async {
+    try {
+      final init = web.RequestInit(
+        method: 'GET',
+        credentials: 'omit',
+        headers: {'Accept': 'application/json'}.jsify()! as web.HeadersInit,
+      );
+      final response = await web.window
+          .fetch(url.toJS, init)
+          .toDart
+          .timeout(_timeout);
+      final body = (await response.text().toDart.timeout(_timeout)).toDart;
+      return switch (response.status) {
+        200 => jsonDecode(body),
+        404 when notFound != null => throw WebKickException(notFound),
+        403 => throw const WebKickException(
+          'Kick refused the request (HTTP 403). Try again in a moment.',
+        ),
+        final code => throw WebKickException('Kick returned HTTP $code.'),
+      };
+    } on TimeoutException {
+      throw const WebKickException('Kick did not answer in time.');
+    } on WebKickException {
+      rethrow;
+    } on FormatException {
+      throw const WebKickException('Kick returned something unexpected.');
+    } catch (_) {
+      // fetch rejects with a TypeError on network failure or blocked CORS.
+      throw const WebKickException('Could not reach Kick.');
+    }
+  }
 }

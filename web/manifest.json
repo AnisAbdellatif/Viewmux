@@ -1,12 +1,12 @@
 {
-    "name": "viewmux",
-    "short_name": "viewmux",
+    "name": "Viewmux",
+    "short_name": "Viewmux",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "background_color": "#090b0f",
+    "theme_color": "#090b0f",
+    "description": "A lightweight Kick player.",
+    "orientation": "any",
     "prefer_related_applications": false,
     "icons": [
         {
