@@ -7,7 +7,7 @@ import 'kick_theme.dart';
 /// first) and the recommended ones. Data and navigation come in as arguments,
 /// so the desktop and the browser draw the same rail from their own sources.
 ///
-/// [expanded] false collapses it to avatars only.
+/// [expanded] false collapses it to avatars only (follows, then recommended).
 class KickSidebar extends StatelessWidget {
   const KickSidebar({
     required this.expanded,
@@ -64,16 +64,6 @@ class KickSidebar extends StatelessWidget {
             expanded: expanded,
             onTap: onHome,
           ),
-          _NavRow(
-            icon: Icons.explore_outlined,
-            label: 'Browse',
-            expanded: expanded,
-          ),
-          _NavRow(
-            icon: Icons.favorite_border,
-            label: 'Following',
-            expanded: expanded,
-          ),
           const Divider(color: kickLine),
           if (expanded) _Heading(followedHeading),
           if (sorted.isEmpty && loadingFollowed)
@@ -94,8 +84,11 @@ class KickSidebar extends StatelessWidget {
               expanded: expanded,
             ),
           for (final c in sorted) _ChannelRow(c, this),
-          if (expanded && recommended.isNotEmpty) ...[
-            const _Heading('RECOMMENDED'),
+          if (recommended.isNotEmpty) ...[
+            if (expanded)
+              const _Heading('RECOMMENDED')
+            else
+              const Divider(color: kickLine),
             for (final c in recommended) _ChannelRow(c, this),
           ],
         ],

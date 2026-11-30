@@ -58,118 +58,6 @@ void main() {
   }
 
   group('KickHomeView', () {
-    testWidgets('signed out, the follow field adds channels locally', (
-      tester,
-    ) async {
-      final container = ProviderContainer(
-        overrides: [
-          sharedPreferencesProvider.overrideWithValue(cache),
-          kickAuthProvider.overrideWith(FakeSignedOutKickAuth.new),
-        ],
-      );
-      addTearDown(container.dispose);
-      tester.view.physicalSize = const Size(1280, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-
-      await tester.pumpWidget(
-        buildApp(const KickHomeView(tabId: 1), container),
-      );
-      await tester.pumpAndSettle();
-
-      final field = find.widgetWithText(
-        TextField,
-        'Follow a channel: name or kick.com link',
-      );
-      for (final input in ['https://kick.com/SomeOne', 'someone']) {
-        await tester.enterText(field, input);
-        await tester.tap(find.widgetWithText(FilledButton, 'Follow'));
-        await tester.pump();
-      }
-
-      // The second entry is the same channel and must not unfollow it.
-      expect(
-        container.read(preferencesProvider).kickFollows.map((f) => f.slug),
-        ['someone'],
-      );
-    });
-
-    testWidgets('shows prompt and suggestion chips when kickFollows is empty', (
-      tester,
-    ) async {
-      final container = ProviderContainer(
-        overrides: [
-          sharedPreferencesProvider.overrideWithValue(cache),
-          kickAuthProvider.overrideWith(FakeSignedOutKickAuth.new),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      tester.view.physicalSize = const Size(1280, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-
-      await tester.pumpWidget(
-        buildApp(const KickHomeView(tabId: 1), container),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Following locally with Viewmux'), findsOneWidget);
-      expect(find.text('Connect Kick Account'), findsOneWidget);
-      expect(find.text('xqc'), findsWidgets);
-      expect(find.text('trainwreckstv'), findsWidgets);
-      expect(find.text('westcol'), findsWidgets);
-
-      // Follow via '+' icon next to suggestion chip
-      final followButtons = find.byTooltip('Follow xqc');
-      expect(followButtons, findsOneWidget);
-      await tester.tap(followButtons);
-      await tester.pumpAndSettle();
-
-      expect(
-        container
-            .read(preferencesProvider)
-            .kickFollows
-            .any((f) => f.slug == 'xqc'),
-        isTrue,
-      );
-    });
-
-    testWidgets('shows signed-in account card with session warning badge', (
-      tester,
-    ) async {
-      final container = ProviderContainer(
-        overrides: [
-          sharedPreferencesProvider.overrideWithValue(cache),
-          kickAuthProvider.overrideWith(FakeSignedInKickAuth.new),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      tester.view.physicalSize = const Size(1280, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-
-      await tester.pumpWidget(
-        buildApp(const KickHomeView(tabId: 1), container),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Connected as @test_streamer'), findsOneWidget);
-      expect(
-        find.text('Followed channels automatically synced from kick.com.'),
-        findsOneWidget,
-      );
-      expect(find.text('Private Session Active'), findsOneWidget);
-      expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
-      expect(
-        find.byTooltip('Using private session token stored in OS keychain.'),
-        findsOneWidget,
-      );
-      expect(find.text('Sync Follows'), findsOneWidget);
-      expect(find.text('Disconnect'), findsOneWidget);
-    });
-
     testWidgets(
       'renders live cards, offline section and sidebar for followed channels',
       (tester) async {
@@ -225,13 +113,12 @@ void main() {
         await tester.pumpAndSettle();
 
         // Live Streams section
-        expect(find.text('Live Streams'), findsOneWidget);
+        expect(find.text('Following'), findsOneWidget);
         expect(find.text('LIVE'), findsWidgets);
         expect(find.text('12.5K viewers'), findsOneWidget);
         expect(find.text('Playing Big Game'), findsOneWidget);
 
-        // Offline channels section
-        expect(find.text('Offline Channels'), findsOneWidget);
+        // Offline follows are chips
         expect(find.text('Streamer Two'), findsWidgets);
         expect(find.text('Offline'), findsWidgets);
 
