@@ -265,19 +265,18 @@ final class KickPlayerController extends ChangeNotifier {
       }
     } else if (excess <= 0) {
       catchingUp = false;
+      catchRate = 1;
       p.setPlaybackRate(1);
+      notifyListeners();
     }
     if (!catchingUp) return;
     final thin = p.getBufferDuration() < _minBuffer;
-    p.setPlaybackRate(
-      thin
-          ? 1
-          : (excess > 5
-                ? 1.5
-                : excess > 2
-                ? 1.25
-                : 1.1),
-    );
+    final rate = thin ? 1.0 : (excess > 5 ? 1.5 : excess > 2 ? 1.25 : 1.1);
+    p.setPlaybackRate(rate);
+    if (rate != catchRate) {
+      catchRate = rate;
+      notifyListeners();
+    }
   }
 
   void _syncQuality() {
