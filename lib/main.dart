@@ -4,10 +4,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'config/preferences.dart';
 import 'config/providers.dart';
+import 'data/repositories/channel_points_repository.dart';
 import 'data/services/legacy_data_migration.dart';
 import 'data/services/managed_browser_service.dart';
 import 'data/services/window_service.dart';
 import 'domain/models/preferences.dart';
+import 'ui/chat/controllers/channel_points_controller.dart';
 import 'ui/kick/kick_data.dart';
 import 'ui/shell/widgets/app_shell.dart';
 
@@ -49,6 +51,15 @@ Future<void> main() async {
         kickChannelSourceProvider.overrideWith(
           (ref) => ref.watch(kickApiProvider),
         ),
+        // Points need the website session: none signed in, no source.
+        channelPointsSourceProvider.overrideWith((ref) {
+          final token = ref.watch(
+            kickAuthProvider.select((a) => a.value?.sessionToken),
+          );
+          return token == null
+              ? null
+              : ChannelPointsRepository(ref.watch(kickApiProvider), token);
+        }),
       ],
       child: const ViewmuxApp(),
     ),

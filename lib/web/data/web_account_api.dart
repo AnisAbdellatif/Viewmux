@@ -74,6 +74,27 @@ final class WebAccountApi {
   Future<void> sendChat(String slug, String text) =>
       _call('POST', '/chat/${Uri.encodeComponent(slug)}', {'content': text});
 
+  /// The viewer's balance on [slug] (session-token sign-in only).
+  Future<int> points(String slug) async {
+    final j = await _call('GET', '/points/${Uri.encodeComponent(slug)}');
+    final points = j['points'];
+    if (points is! num) {
+      throw const WebKickException('The server answered without a balance.');
+    }
+    return points.toInt();
+  }
+
+  Future<void> redeem(
+    String slug,
+    String rewardId, {
+    required String transactionId,
+    String? message,
+  }) => _call('POST', '/points/${Uri.encodeComponent(slug)}/redeem', {
+    'reward_id': rewardId,
+    'transaction_id': transactionId,
+    'message': ?message,
+  });
+
   static WebAccount? _account(Object? user, Object? kind) {
     if (user is! Map || kind is! String) return null;
     return WebAccount(

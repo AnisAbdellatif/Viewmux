@@ -74,6 +74,27 @@ final class KickSdkGateway implements KickGateway {
       _guard(() => sendChatMessage(session, chatroomId, text));
 
   @override
+  Future<int> points(String session, String slug) =>
+      _guard(() => fetchPoints(session, slug));
+
+  @override
+  Future<void> redeem(
+    String session,
+    String slug,
+    String rewardId,
+    String transactionId,
+    String? message,
+  ) => _guard(
+    () => redeemReward(
+      session,
+      slug,
+      rewardId,
+      transactionId,
+      message: message,
+    ),
+  );
+
+  @override
   ({String state, String verifier, String url}) startOAuth() {
     final pkce = OAuth.newPkce();
     final verifier = pkce['verifier'] as String;
