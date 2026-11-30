@@ -9,7 +9,7 @@ case "$dest" in
   dev) dir=/opt/viewmux-dev ;;
   *) echo "10-app-env: unknown destination '$dest'" >&2; exit 1 ;;
 esac
-: "${BC_HOST:?BC_HOST isn't set (.kamal/kit.local.env)}"
+: "${BC_HOST:?BC_HOST is not set (.kamal/kit.local.env)}"
 user=${BC_SSH_USER:-deploy}
 
 ssh -o BatchMode=yes -p "${BC_SSH_PORT:-22}" "$user@$BC_HOST" "DIR=$dir sh -s" <<'REMOTE'
