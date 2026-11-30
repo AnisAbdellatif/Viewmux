@@ -33,8 +33,7 @@ String? trackerUpstream(String path, Map<String, String> query) {
     final period = query['period'];
     final limit = int.tryParse(query['limit'] ?? '');
     final params = {
-      if (sub == 'streams' && _periods.contains(period))
-        'period': period!,
+      if (sub == 'streams' && _periods.contains(period)) 'period': period!,
       if (sub == 'streams' && limit != null && limit >= 1 && limit <= 500)
         'limit': '$limit',
     };

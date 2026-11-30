@@ -230,10 +230,7 @@ void main() {
       trackerUpstream('channels/xqc/viewers', {'period': '7d', 'limit': '9'}),
       isNull,
     );
-    expect(
-      trackerUpstream('channels/xqc/heatmap', {'period': '7d'}),
-      isNull,
-    );
+    expect(trackerUpstream('channels/xqc/heatmap', {'period': '7d'}), isNull);
     expect(
       trackerUpstream('channels/xqc/streams', {'period': 'all', 'limit': '0'}),
       'channels/xqc/streams',

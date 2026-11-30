@@ -113,7 +113,10 @@ void main() {
       await failure(
         _Fake({
           'channels/xqc': (status: 200, body: _channel),
-          'channels/xqc/streams?period=90d&limit=500': (status: 429, body: null),
+          'channels/xqc/streams?period=90d&limit=500': (
+            status: 429,
+            body: null,
+          ),
         }),
       ),
       KickTrackerFailure.busy,

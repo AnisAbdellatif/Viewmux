@@ -167,7 +167,9 @@ final class KickTrackerStats {
       return null;
     }
     return KickTrackerPeriod.of(
-      counted.where((s) => _sec(s) >= _previousStart && _sec(s) < _currentStart),
+      counted.where(
+        (s) => _sec(s) >= _previousStart && _sec(s) < _currentStart,
+      ),
     );
   }
 
@@ -232,7 +234,9 @@ final class KickTrackerPeriod {
         ? null
         : chatters.reduce((a, b) => a + b) / chatters.length;
 
-    final m = list.where((s) => s.messages != null && s.airtime > Duration.zero);
+    final m = list.where(
+      (s) => s.messages != null && s.airtime > Duration.zero,
+    );
     final mHours = m.fold(0.0, (a, s) => a + s.airtime.inSeconds / 3600);
     final double? messagesPerHour = m.isEmpty || mHours == 0
         ? null
@@ -272,8 +276,8 @@ final class KickTrackerPeriod {
 /// or [previous] is not positive (no meaningful base to compare with).
 double? percentChange(num? current, num? previous) =>
     current == null || previous == null || previous <= 0
-        ? null
-        : (current - previous) / previous * 100;
+    ? null
+    : (current - previous) / previous * 100;
 
 /// The live chart's readings for the stream on air, as KickPlus draws them:
 /// the last [historyMinutes] of KickTracker's once-a-minute viewer readings
