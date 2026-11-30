@@ -9,7 +9,7 @@
     <p>Paste a YouTube or Kick link and it plays. Several streams can run in tabs, with live chat for Kick channels. YouTube playback needs yt-dlp installed.</p>
   </description>
   <launchable type="desktop-id">io.github.anisabdellatif.Viewmux.desktop</launchable>
-  <!-- No homepage url while the repository is private: appstreamcli warns on a 404 and that fails the AppImage build. -->
+  <url type="homepage">https://github.com/AnisAbdellatif/Viewmux</url>
   <provides><binary>viewmux</binary></provides>
   <content_rating type="oars-1.1"/>
 </component>

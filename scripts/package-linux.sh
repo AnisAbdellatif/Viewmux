@@ -60,6 +60,7 @@ echo "e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03  $tool" |
 chmod +x "$tool"
 # zsync channel: a beta build follows betas and stables, a stable follows stables only.
 if [[ $version == *-* ]]; then channel=latest-all; else channel=latest; fi
-(cd "$out" && ARCH=x86_64 "$tool" --appimage-extract-and-run "$dir" \
+# shortcut: --no-appstream skips appstreamcli because the private repo makes the required homepage 404; drop it once the repo is public.
+(cd "$out" && ARCH=x86_64 "$tool" --appimage-extract-and-run --no-appstream "$dir" \
   -u "gh-releases-zsync|AnisAbdellatif|Viewmux|$channel|$name-*-linux-x86_64.AppImage.zsync" \
   "$name-$version-linux-x86_64.AppImage")
