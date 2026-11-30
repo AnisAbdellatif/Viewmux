@@ -30,6 +30,16 @@ actionlint
 If you use `sed`/`perl` with a `$` inside single quotes, add
 `# shellcheck disable=SC2016` with a one-line reason.
 
+## Image changed
+
+Touched `Dockerfile`, `.dockerignore`, `server/`, `lib/web/`, `tool/fetch_ivs.sh` or `config/deploy*.yml`:
+
+```sh
+docker build -t viewmux-web .
+```
+
+The `image` job in `ci.yml` runs the same build and `kit deploy` pulls its result.
+
 ## Release path changed
 
 Touched `release.yml`, `scripts/set-version.sh`, `scripts/check-version.sh`, or

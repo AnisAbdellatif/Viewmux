@@ -84,3 +84,6 @@ pubspec_overrides.yaml
 # graphify output
 graphify-out/cache/
 graphify-out/*.html
+
+# deploy-kit: personal overrides
+.kamal/kit.local.env

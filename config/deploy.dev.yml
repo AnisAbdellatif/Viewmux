@@ -1,0 +1,9 @@
+# Dev (kit deploy -d dev, from dev): viewmux-dev.anisabdellatif.me. Merged over config/deploy.yml.
+# /opt/viewmux-dev/app.env on the server holds its own SESSION_KEY, different from production's.
+servers:
+  web:
+    options:
+      env-file: /opt/viewmux-dev/app.env
+
+proxy:
+  host: viewmux-dev.anisabdellatif.me

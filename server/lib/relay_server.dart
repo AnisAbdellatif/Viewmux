@@ -19,6 +19,7 @@ final class RelayConfig {
     this.hlsRatePerMin = 60,
     this.staticDir,
     this.trustProxy = false,
+    this.proxyHops = 1,
   });
 
   final String host;
@@ -29,6 +30,10 @@ final class RelayConfig {
   final int hlsRatePerMin;
   final String? staticDir;
   final bool trustProxy;
+
+  /// Trusted proxies in front of the relay; the client is that many hops from
+  /// the right of X-Forwarded-For (Caddy + kamal-proxy: 2).
+  final int proxyHops;
 
   factory RelayConfig.fromEnv(Map<String, String> env) {
     final origins = env['ALLOWED_ORIGINS']
@@ -42,7 +47,8 @@ final class RelayConfig {
       allowedOrigins: origins == null || origins.isEmpty ? null : origins,
       hlsRatePerMin: int.tryParse(env['HLS_RATE_PER_MIN'] ?? '') ?? 60,
       staticDir: (env['STATIC_DIR'] ?? '').isEmpty ? null : env['STATIC_DIR'],
-      trustProxy: env['TRUST_PROXY'] == '1',
+      trustProxy: (int.tryParse(env['TRUST_PROXY'] ?? '') ?? 0) > 0,
+      proxyHops: int.tryParse(env['TRUST_PROXY'] ?? '') ?? 1,
     );
   }
 }
@@ -234,12 +240,19 @@ final class RateLimiter {
   }
 }
 
-/// The client address: the last X-Forwarded-For hop (the one the trusted
-/// proxy itself saw) when [trustProxy], else the socket's peer.
-String clientIp(String peer, String? forwardedFor, {required bool trustProxy}) {
+/// The client address: the [hops]th X-Forwarded-For entry from the right (1 =
+/// the one the nearest trusted proxy itself saw) when [trustProxy], else the
+/// socket's peer. Fewer entries than hops falls back to the leftmost.
+String clientIp(
+  String peer,
+  String? forwardedFor, {
+  required bool trustProxy,
+  int hops = 1,
+}) {
   if (!trustProxy || forwardedFor == null) return peer;
-  final last = forwardedFor.split(',').last.trim();
-  return last.isEmpty ? peer : last;
+  final parts = forwardedFor.split(',');
+  final ip = parts[(parts.length - hops).clamp(0, parts.length - 1)].trim();
+  return ip.isEmpty ? peer : ip;
 }
 
 /// Which file under the static root answers [urlPath]: a relative path, or
@@ -395,6 +408,7 @@ final class RelayServer {
       req.connectionInfo?.remoteAddress.address ?? '?',
       req.headers.value('x-forwarded-for'),
       trustProxy: config.trustProxy,
+      hops: config.proxyHops,
     );
     if (!_rate.allow(ip)) return _text(req, 429, 'too many requests', cors);
     final m = _hlsPath.firstMatch(req.uri.path);

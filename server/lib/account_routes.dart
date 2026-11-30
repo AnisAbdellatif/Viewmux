@@ -194,6 +194,7 @@ final class AccountRoutes {
     req.connectionInfo?.remoteAddress.address ?? '?',
     req.headers.value('x-forwarded-for'),
     trustProxy: config.trustProxy,
+    hops: config.proxyHops,
   );
 
   String? _sid(HttpRequest req) {
