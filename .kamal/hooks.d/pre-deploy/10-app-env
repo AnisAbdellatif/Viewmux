@@ -1,0 +1,26 @@
+#!/bin/sh
+# Makes sure the server has this destination's app.env (config/deploy.<dest>.yml, env-file) with a SESSION_KEY.
+# The key is generated ON the server with openssl and never passes through this machine. An existing file is never
+# touched: a new key signs every viewer out.
+set -eu
+dest=${KAMAL_DESTINATION:-}
+case "$dest" in
+  production) dir=/opt/viewmux ;;
+  dev) dir=/opt/viewmux-dev ;;
+  *) echo "10-app-env: unknown destination '$dest'" >&2; exit 1 ;;
+esac
+: "${BC_HOST:?BC_HOST isn't set (.kamal/kit.local.env)}"
+user=${BC_SSH_USER:-deploy}
+
+ssh -o BatchMode=yes -p "${BC_SSH_PORT:-22}" "$user@$BC_HOST" "DIR=$dir sh -s" <<'REMOTE'
+set -eu
+f=$DIR/app.env
+[ -s "$f" ] && exit 0
+# /opt is root's: use passwordless sudo only when the deploy user can't write there.
+if mkdir -p "$DIR" 2>/dev/null && [ -w "$DIR" ]; then s=; else s="sudo -n"; fi
+key=$(openssl rand -base64 32)
+umask 077
+printf 'SESSION_KEY=%s\n' "$key" | $s tee "$f" >/dev/null
+$s chown "$(id -u):$(id -g)" "$DIR" "$f"
+echo "created $f"
+REMOTE
