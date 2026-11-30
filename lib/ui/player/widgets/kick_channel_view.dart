@@ -1,37 +1,62 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-
-import '../../auth/widgets/kick_account_button.dart';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../config/preferences.dart';
 import '../../../config/providers.dart';
+import '../../../data/services/external_url.dart';
 import '../../../domain/models/kick_follow.dart';
 import '../../../domain/models/media_ref.dart';
+import '../../auth/widgets/kick_account_button.dart';
 import '../../chat/widgets/kick_chat_panel.dart';
-import '../controllers/playback_controller.dart';
-import '../controllers/video_loader.dart';
-import '../../../data/services/external_url.dart';
 import '../../kick/kick_about_section.dart';
 import '../../kick/kick_channel_body.dart';
 import '../../kick/kick_channel_header.dart';
+import '../../kick/kick_data.dart';
 import '../../kick/kick_find_channel.dart';
-import '../../kick/kick_sidebar.dart';
 import '../../kick/kick_logo.dart';
+import '../../kick/kick_offline_stage.dart';
+import '../../kick/kick_sidebar.dart';
 import '../../kick/kick_theme.dart';
+import '../../kick/kick_videos_section.dart';
+import '../controllers/playback_controller.dart';
+import '../controllers/video_loader.dart';
+
+/// Which Kick page this is. Each draws the same body; they differ in the
+/// stage, the header's source and whether there is chat.
+enum _Page { live, offline, video }
 
 class KickChannelView extends ConsumerStatefulWidget {
   const KickChannelView({
     required this.tabId,
     required this.channel,
-    required this.stage,
+    required Widget this.stage,
     super.key,
-  });
+  }) : _page = _Page.live,
+       currentVideo = null;
+
+  const KickChannelView.video({
+    required this.tabId,
+    required this.channel,
+    required Widget this.stage,
+    required String this.currentVideo,
+    super.key,
+  }) : _page = _Page.video;
+
+  const KickChannelView.offline({
+    required this.tabId,
+    required this.channel,
+    super.key,
+  }) : _page = _Page.offline,
+       stage = null,
+       currentVideo = null;
+
   final int tabId;
   final String channel;
-  final Widget stage;
+  final Widget? stage;
+  final String? currentVideo;
+  final _Page _page;
 
   @override
   ConsumerState<KickChannelView> createState() => _KickChannelViewState();
@@ -53,20 +78,22 @@ class _KickChannelViewState extends ConsumerState<KickChannelView> {
   @override
   Widget build(BuildContext context) {
     final kickAuth = ref.watch(kickAuthProvider);
-    final bio = ref.watch(
-      playbackProvider(widget.tabId).select((s) => s.video?.bio),
-    );
+    final bio = widget._page != _Page.offline
+        ? ref.watch(playbackProvider(widget.tabId).select((s) => s.video?.bio))
+        : null;
     return Material(
       color: kickPage,
       child: LayoutBuilder(
         builder: (context, box) {
           final desktop = box.maxWidth >= 1024;
           final expanded = _expanded ?? box.maxWidth >= 1280;
-          final chat = KickChatPanel(
-            channel: widget.channel,
-            tabId: widget.tabId,
-            onClose: () => setState(() => _chatOpen = false),
-          );
+          final chat = widget._page == _Page.video
+              ? null
+              : KickChatPanel(
+                  channel: widget.channel,
+                  tabId: widget.tabId,
+                  onClose: () => setState(() => _chatOpen = false),
+                );
           return Column(
             children: [
               Container(
@@ -121,10 +148,22 @@ class _KickChannelViewState extends ConsumerState<KickChannelView> {
               ),
               Expanded(
                 child: KickChannelBody(
-                  stage: widget.stage,
+                  stage: widget.stage ??
+                      _OfflineStage(
+                        tabId: widget.tabId,
+                        channel: widget.channel,
+                      ),
                   header: _ChannelHeader(
                     tabId: widget.tabId,
                     channel: widget.channel,
+                    page: widget._page,
+                  ),
+                  videos: KickVideosSection(
+                    channel: widget.channel,
+                    currentUuid: widget.currentVideo,
+                    onOpen: (v) => ref
+                        .read(videoLoaderProvider(widget.tabId).notifier)
+                        .load(v.ref),
                   ),
                   about: KickAboutSection(
                     channel: widget.channel,
@@ -145,6 +184,25 @@ class _KickChannelViewState extends ConsumerState<KickChannelView> {
           );
         },
       ),
+    );
+  }
+}
+
+class _OfflineStage extends ConsumerWidget {
+  const _OfflineStage({required this.tabId, required this.channel});
+
+  final int tabId;
+  final String channel;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final status = ref.watch(kickLiveStatusProvider(channel)).value;
+    return KickOfflineStage(
+      name: status?.name ?? channel,
+      live: status?.isLive ?? false,
+      onWatchLive: () => ref
+          .read(videoLoaderProvider(tabId).notifier)
+          .load(MediaRef.kick(channel)),
     );
   }
 }
@@ -214,15 +272,37 @@ class KickFollowButton extends ConsumerWidget {
 /// The row under the video, with the desktop's own actions: bell, follow, gift
 /// and subscribe. Everything else is [KickChannelHeader], shared with the web.
 class _ChannelHeader extends ConsumerWidget {
-  const _ChannelHeader({required this.tabId, required this.channel});
+  const _ChannelHeader({
+    required this.tabId,
+    required this.channel,
+    required this.page,
+  });
 
   final int tabId;
   final String channel;
+  final _Page page;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final video = ref.watch(playbackProvider(tabId).select((s) => s.video));
-    if (video == null) return const SizedBox.shrink();
+    final String name;
+    final String title;
+    final String? avatarUrl;
+
+    if (page == _Page.offline) {
+      final status = ref.watch(kickLiveStatusProvider(channel)).value;
+      name = status?.name ?? channel;
+      title = '';
+      avatarUrl = status?.avatarUrl;
+    } else {
+      final video = ref.watch(playbackProvider(tabId).select((s) => s.video));
+      if (video == null) return const SizedBox.shrink();
+      name = (video.uploader?.isNotEmpty ?? false)
+          ? video.uploader!
+          : (page == _Page.video ? channel : video.id);
+      title = video.title;
+      avatarUrl = video.avatarUrl;
+    }
+
     final followed = ref.watch(
       preferencesProvider.select(
         (p) => p.kickFollows.any((f) => f.slug == channel.toLowerCase()),
@@ -249,9 +329,15 @@ class _ChannelHeader extends ConsumerWidget {
 
     return KickChannelHeader(
       slug: channel,
-      name: (video.uploader?.isNotEmpty ?? false) ? video.uploader! : video.id,
-      title: video.title,
-      avatarUrl: video.avatarUrl,
+      name: name,
+      title: title,
+      avatarUrl: avatarUrl,
+      live: page == _Page.live,
+      subtitle: switch (page) {
+        _Page.live => null,
+        _Page.offline => 'Offline',
+        _Page.video => 'Past broadcast',
+      },
       actions: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

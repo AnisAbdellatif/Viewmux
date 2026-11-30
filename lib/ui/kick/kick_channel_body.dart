@@ -1,20 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// The channel page under the top bar: the stage, [header], [about] and the
-/// chat — beside the stage from 1024 px wide, below it otherwise. Both builds
-/// draw it, so a layout change cannot reach only one of them.
+/// The channel page under the top bar: the stage, [header], optional [videos],
+/// [about] and the chat — beside the stage from 1024 px wide, below it
+/// otherwise. Both builds draw it, so a layout change cannot reach only one of
+/// them.
 ///
 /// [nav] is an optional column on the left (the desktop's sidebar); a
-/// [chatOpen] that is false leaves a Chat button over the stage.
+/// [chatOpen] that is false leaves a Chat button over the stage when [chat] is
+/// present.
 class KickChannelBody extends StatefulWidget {
   const KickChannelBody({
     required this.stage,
     required this.header,
     required this.about,
-    required this.chat,
-    required this.chatOpen,
-    required this.onOpenChat,
+    this.chat,
+    this.chatOpen = false,
+    this.onOpenChat,
+    this.videos,
     this.nav,
     super.key,
   });
@@ -22,9 +25,14 @@ class KickChannelBody extends StatefulWidget {
   final Widget stage;
   final Widget header;
   final Widget about;
-  final Widget chat;
+
+  /// Null for a page with no chat (a past broadcast): no column and no Chat button.
+  final Widget? chat;
   final bool chatOpen;
-  final VoidCallback onOpenChat;
+  final VoidCallback? onOpenChat;
+
+  /// Past broadcasts, between the header and About.
+  final Widget? videos;
   final Widget? nav;
 
   @override
@@ -67,7 +75,7 @@ class _KickChannelBodyState extends State<KickChannelBody> {
                 Stack(
                   children: [
                     AspectRatio(aspectRatio: 16 / 9, child: stage),
-                    if (!chatOpen)
+                    if (chat != null && !chatOpen)
                       Positioned(
                         top: 8,
                         right: 8,
@@ -80,8 +88,13 @@ class _KickChannelBodyState extends State<KickChannelBody> {
                   ],
                 ),
                 widget.header,
-                if (!wide && chatOpen)
+                if (!wide && chatOpen && chat != null)
                   SizedBox(height: box.maxHeight * .65, child: chat),
+                if (widget.videos case final videos?)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+                    child: videos,
+                  ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
                   child: widget.about,
@@ -89,7 +102,7 @@ class _KickChannelBodyState extends State<KickChannelBody> {
               ],
             ),
           ),
-          if (wide && chatOpen) ...[
+          if (wide && chatOpen && chat != null) ...[
             MouseRegion(
               cursor: SystemMouseCursors.resizeColumn,
               child: GestureDetector(
