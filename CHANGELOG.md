@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Release builds ship a Windows setup `.exe`, Linux AppImage and `.deb`, and a macOS `.dmg`, with `SHA256SUMS` and attestations.
+- Add the macOS platform.
+
 ## 1.1.0-beta.1
 
 - Add the `dev` branch, CI, and beta releases.

@@ -19,7 +19,7 @@ default width, so a gate would fail on code nobody touched. Never run
 
 ## Scripts and workflows
 
-Anything under `scripts/`, `linux/packaging/`, any `*.sh`, or `.github/`:
+Anything under `scripts/`, `linux/packaging/`, `packaging/`, any `*.sh`, or `.github/`:
 
 ```sh
 for f in $(git ls-files '*.sh'); do bash -n "$f"; done
@@ -43,6 +43,12 @@ gh run watch
 
 The dry run plans and builds; it publishes nothing. `workflow_dispatch` only works
 once `release.yml` exists on `main` (the default branch); before that, `gh` gets a 404.
+
+## Packaging changed
+`packaging/windows/installer.iss`, `scripts/package-*.sh`, or the macOS entitlements
+cannot be built on every dev machine: the release dry run is the check (Inno Setup,
+dpkg-deb, appimagetool and hdiutil all run there). Read its log for the three
+installers, not just the green tick.
 
 ## Before tagging
 

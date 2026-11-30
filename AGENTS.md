@@ -30,8 +30,8 @@ These are not negotiable and override anything else in this file.
 ## What this is
 
 A desktop YouTube player: paste a link into the field at the top, it plays
-below. Built on **fvp** (libmdk). Windows and Linux only — other platforms are
-deliberately out of scope for now.
+below. Built on **fvp** (libmdk). Windows, Linux and macOS ship; the macOS
+platform is release-built only and has never been run by hand.
 
 ## Architecture
 
@@ -573,6 +573,14 @@ the strip.
 
 **Closing a tab still pauses it immediately.** `release` runs a frame later, so
 without the pause its audio would outlive the close.
+
+## macOS
+
+`macos/` was added only so the release pipeline can build a `.dmg`. The app
+sandbox is **off** in both entitlements files because yt-dlp is a spawned
+process, and `FlutterSecureStorage` uses the login keychain
+(`usesDataProtectionKeychain: false`) because the data-protection one needs a
+team-signed build and fails with `-34018` otherwise. Builds are unsigned.
 
 ## Icons
 
