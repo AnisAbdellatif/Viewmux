@@ -16,8 +16,9 @@ import '../config.dart';
 /// channel"). Browser twin of the desktop `KickException`, which cannot be
 /// imported here because its file pulls in kicksdk (dart:ffi / dart:io).
 final class WebKickException implements Exception {
-  const WebKickException(this.message);
+  const WebKickException(this.message, {this.status});
   final String message;
+  final int? status;
   @override
   String toString() => message;
 }

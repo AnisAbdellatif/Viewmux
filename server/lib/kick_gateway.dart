@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:kicksdk/io.dart';
+import 'package:kicksdk/io.dart' as sdk show claimChallenge;
 
 import 'accounts.dart' as acc;
 import 'accounts.dart'
@@ -61,6 +62,18 @@ final class KickSdkGateway implements KickGateway {
   @override
   Future<List<acc.Json>> recommended(String session) =>
       _guard(() => fetchRecommended(session: session));
+
+  @override
+  Future<List<acc.Json>> challenges(String session) =>
+      _guard(() => fetchChallenges(session));
+
+  @override
+  Future<acc.Json> claimChallenge(String session, String challengeId) =>
+      _guard(() => sdk.claimChallenge(session, challengeId));
+
+  @override
+  Future<acc.Json> userLevel(String session) =>
+      _guard(() => fetchLevel(session));
 
   @override
   Future<({int chatroomId, int userId})> channel(String slug) =>

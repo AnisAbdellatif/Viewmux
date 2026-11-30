@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'config/preferences.dart';
 import 'config/providers.dart';
 import 'data/repositories/channel_points_repository.dart';
+import 'data/services/kick_rewards_client.dart';
 import 'data/services/legacy_data_migration.dart';
 import 'data/services/managed_browser_service.dart';
 import 'data/services/window_service.dart';
@@ -12,6 +13,8 @@ import 'domain/models/preferences.dart';
 import 'ui/chat/controllers/channel_points_controller.dart';
 import 'ui/kick/kick_data.dart';
 import 'ui/kick/kick_tracker_controller.dart';
+import 'ui/kick/rewards/kick_rewards_data.dart';
+import 'ui/kick/rewards/kick_rewards_widgets.dart';
 import 'ui/shell/widgets/app_shell.dart';
 
 Future<void> main() async {
@@ -68,6 +71,13 @@ Future<void> main() async {
               ? null
               : ChannelPointsRepository(ref.watch(kickApiProvider), token);
         }),
+        // Only while a session token is signed in; null stops the auto-claimer.
+        kickRewardsSourceProvider.overrideWith((ref) {
+          final token = ref.watch(
+            kickAuthProvider.select((a) => a.value?.sessionToken),
+          );
+          return token == null ? null : KickRewardsClient(token);
+        }),
       ],
       child: const ViewmuxApp(),
     ),
@@ -86,6 +96,7 @@ class ViewmuxApp extends StatelessWidget {
         colorSchemeSeed: const Color(0xFFCC2B36),
         brightness: Brightness.dark,
       ),
+      builder: (context, child) => KickRewardsListener(child: child!),
       home: const AppShell(),
     );
   }

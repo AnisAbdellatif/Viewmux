@@ -1,4 +1,4 @@
-/// HTTP face of [AccountService]: `/auth/*`, `/followed`, `/recommended`, `/chat/<slug>`, `/points/<slug>`.
+/// HTTP face of [AccountService]: `/auth/*`, `/followed`, `/recommended`, `/chat/<slug>`, `/points/<slug>`, `/rewards/*`.
 ///
 /// Auth is an HttpOnly cookie holding the sealed account, so every cross-origin call needs
 /// `credentials: include` on the client and an allow-listed Origin here (CORS
@@ -17,6 +17,7 @@ const _cookieName = 'vmx_sid';
 final _chatPath = RegExp(r'^/chat/([^/]+)$');
 final _pointsPath = RegExp(r'^/points/([^/]+)$');
 final _redeemPath = RegExp(r'^/points/([^/]+)/redeem$');
+final _claimPath = RegExp(r'^/rewards/challenges/([A-Za-z0-9_-]{1,64})/claim$');
 
 final class AccountRoutes {
   AccountRoutes(this.service, this.config, {void Function(String)? log})
@@ -46,7 +47,8 @@ final class AccountRoutes {
         path == '/followed' ||
         path == '/recommended' ||
         path.startsWith('/chat/') ||
-        path.startsWith('/points/');
+        path.startsWith('/points/') ||
+        path.startsWith('/rewards/');
     if (!mine) return false;
     try {
       await _route(req, path);
@@ -137,6 +139,21 @@ final class AccountRoutes {
               },
           ],
         });
+      case ('GET', '/rewards/challenges'):
+        if (account == null) throw const AccountError(401, 'Sign in first.');
+        return _json(req, 200, {
+          'challenges': await service.challenges(sid!, account),
+        });
+      case ('GET', '/rewards/level'):
+        if (account == null) throw const AccountError(401, 'Sign in first.');
+        return _json(req, 200, {'level': await service.userLevel(account)});
+    }
+    final claim = req.method == 'POST' ? _claimPath.firstMatch(path) : null;
+    if (claim != null) {
+      if (account == null) throw const AccountError(401, 'Sign in first.');
+      return _json(req, 200, {
+        'claim': await service.claimChallenge(sid!, account, claim.group(1)!),
+      });
     }
     final points = req.method == 'GET' ? _pointsPath.firstMatch(path) : null;
     if (points != null) {

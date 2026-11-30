@@ -46,6 +46,15 @@ abstract interface class KickGateway {
   /// plus `thumbnail`.
   Future<List<Json>> recommended(String session);
 
+  /// The viewer's Daily Reward / event challenges (kicksdk's maps).
+  Future<List<Json>> challenges(String session);
+
+  /// Claims one challenge: kicksdk's claim map.
+  Future<Json> claimChallenge(String session, String challengeId);
+
+  /// `{level, progress_xp, xp_to_next_level}`.
+  Future<Json> userLevel(String session);
+
   Future<({int chatroomId, int userId})> channel(String slug);
   Future<void> sendWithSession(String session, int chatroomId, String text);
 
@@ -213,6 +222,10 @@ final class AccountService {
   // One followed fetch per account per 30 s: Kick pages 5 channels a request.
   final _followedCache = <String, (DateTime, List<Json>)>{};
   final _recommendedCache = <String, (DateTime, List<Json>)>{};
+  final _challengesCache = <String, (DateTime, List<Json>)>{};
+  // Keyed by credential, not sid, so two browser tabs or devices on the same
+  // Kick account share one in-flight claim. Never log this key.
+  final _claims = <String, Future<Json>>{};
 
   /// The account a cookie value holds, or null when it is missing, forged,
   /// sealed with another key or past its end.
@@ -311,6 +324,7 @@ final class AccountService {
     final a = await lookup(sid);
     _followedCache.remove(sid);
     _recommendedCache.remove(sid);
+    _challengesCache.remove(sid);
     if (a == null || a.kind != AccountKind.oauth) return;
     try {
       await gateway.revoke(a.secret);
@@ -353,6 +367,67 @@ final class AccountService {
     final list = await gateway.recommended(a.secret);
     _recommendedCache[sid] = (_now(), list);
     return list;
+  }
+
+  static const _rewardsTokenRequired =
+      'Daily Rewards need a session token. Sign in with one to claim them.';
+
+  Future<List<Json>> challenges(String sid, Account a) async {
+    if (!a.canFollowed) {
+      throw const AccountError(403, _rewardsTokenRequired);
+    }
+    final hit = _challengesCache[sid];
+    if (hit != null &&
+        _now().difference(hit.$1) < const Duration(seconds: 30)) {
+      return hit.$2;
+    }
+    final list = await gateway.challenges(a.secret);
+    _challengesCache[sid] = (_now(), list);
+    return list;
+  }
+
+  Future<Json> claimChallenge(String sid, Account a, String challengeId) async {
+    if (!a.canFollowed) {
+      throw const AccountError(403, _rewardsTokenRequired);
+    }
+    // Keyed by credential, not sid, so two browser tabs/devices on the same
+    // Kick account share one claim. Never log this key.
+    final key = '${a.secret}\n$challengeId';
+    final running = _claims[key];
+    if (running != null) return running;
+    final f = _claim(a, challengeId);
+    _claims[key] = f;
+    f.whenComplete(() {
+      _claims.remove(key);
+    }).ignore();
+    try {
+      return await f;
+    } finally {
+      // Every sid: another tab's cached "claimable" would send it into a 409.
+      _challengesCache.clear();
+    }
+  }
+
+  Future<Json> _claim(Account a, String challengeId) async {
+    final list = await gateway.challenges(a.secret);
+    final target = list.where((c) => c['id'] == challengeId).firstOrNull;
+    if (target == null) {
+      throw const AccountError(404, 'No such reward.');
+    }
+    if (target['status'] != 'claimable') {
+      throw const AccountError(
+        409,
+        'That reward is not ready to claim, or was already claimed.',
+      );
+    }
+    return gateway.claimChallenge(a.secret, challengeId);
+  }
+
+  Future<Json> userLevel(Account a) async {
+    if (!a.canFollowed) {
+      throw const AccountError(403, _rewardsTokenRequired);
+    }
+    return gateway.userLevel(a.secret);
   }
 
   /// Sends the message. Returns a new cookie value when sending refreshed the
