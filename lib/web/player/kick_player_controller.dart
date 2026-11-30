@@ -62,12 +62,24 @@ final class KickPlayerController extends ChangeNotifier {
   // up gently until latency reaches _target, then drop back to 1x. If that
   // runs the buffer dry (a stall), the target is raised above where it
   // stalled, so it learns this connection's floor instead of looping.
-  static const _initialTarget = 2.0;
+  /// The viewer's choice of latency target, in seconds. Remembered across
+  /// visits in localStorage, like the other web-only player settings.
+  static const latencyTargets = [1.0, 2.0, 3.0, 5.0];
+  static const _targetKey = 'viewmux.latencyTarget';
+  static const _defaultTarget = 1.0;
+  double latencyTarget = _readTarget();
+  static double _readTarget() {
+    final v = double.tryParse(
+      web.window.localStorage.getItem(_targetKey) ?? '',
+    );
+    return v != null && latencyTargets.contains(v) ? v : _defaultTarget;
+  }
+
   static const _warmup = 8; // ticks (1 s each) of start-up wobble to skip
   static const _engageAbove = 1.0; // s over target, sustained
   static const _minBuffer = 1.0; // s; below this, hold 1x
   static const _reloadAbove = 20.0; // too far to catch up gently
-  double _target = _initialTarget;
+  late double _target = latencyTarget;
   double _lastLatency = 0;
   int _ticksSincePlay = 0, _driftTicks = 0;
   bool catchingUp = false;
@@ -133,7 +145,7 @@ final class KickPlayerController extends ChangeNotifier {
     _stream = s;
     final p = _player!;
     _started = true;
-    _target = _initialTarget;
+    _target = latencyTarget;
     _resetCatchUp();
     p.load(s.playbackUrl.toString());
     if (resumeAt > 0) p.seekTo(resumeAt);
@@ -393,6 +405,13 @@ final class KickPlayerController extends ChangeNotifier {
   void setSpeed(double v) {
     speed = v;
     // A different pace changes the latency on purpose: measure it afresh.
+    _resetCatchUp();
+    notifyListeners();
+  }
+
+  void setLatencyTarget(double v) {
+    latencyTarget = _target = v;
+    web.window.localStorage.setItem(_targetKey, '$v');
     _resetCatchUp();
     notifyListeners();
   }

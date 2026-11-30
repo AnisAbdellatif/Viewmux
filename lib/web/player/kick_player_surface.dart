@@ -248,6 +248,25 @@ class _Controls extends StatelessWidget {
                       color: c.statsOpen ? Colors.red : Colors.white,
                     ),
                   ),
+                  if (!c.isVod)
+                    PopupMenuButton<double>(
+                      tooltip: 'Latency target',
+                      icon: const Icon(Icons.timer_outlined),
+                      onOpened: () => c.setMenuOpen(true),
+                      onCanceled: () => c.setMenuOpen(false),
+                      onSelected: (v) {
+                        c.setMenuOpen(false);
+                        c.setLatencyTarget(v);
+                      },
+                      itemBuilder: (_) => [
+                        for (final v in KickPlayerController.latencyTargets)
+                          CheckedPopupMenuItem<double>(
+                            value: v,
+                            checked: v == c.latencyTarget,
+                            child: Text('${v.toStringAsFixed(0)} s'),
+                          ),
+                      ],
+                    ),
                   PopupMenuButton<double>(
                     tooltip: 'Playback speed',
                     onOpened: () => c.setMenuOpen(true),
