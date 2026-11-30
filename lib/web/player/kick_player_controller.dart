@@ -70,6 +70,9 @@ final class KickPlayerController extends ChangeNotifier {
   int _ticksSincePlay = 0, _driftTicks = 0;
   bool catchingUp = false;
 
+  /// The speed catch-up is applying (1 when it is not).
+  double catchRate = 1;
+
   /// The viewer's choice. Catch-up only runs at 1x; any other speed is theirs.
   static const speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
   double speed = 1;
@@ -239,6 +242,7 @@ final class KickPlayerController extends ChangeNotifier {
   void _resetCatchUp() {
     _ticksSincePlay = _driftTicks = 0;
     catchingUp = false;
+    catchRate = 1;
     _player?.setPlaybackRate(speed);
   }
 

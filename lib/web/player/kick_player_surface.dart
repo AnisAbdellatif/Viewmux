@@ -197,6 +197,14 @@ class _Controls extends StatelessWidget {
                   style: white.copyWith(fontWeight: FontWeight.bold),
                 ),
               ),
+              if (c.catchingUp && c.catchRate > 1)
+                Padding(
+                  padding: const EdgeInsets.only(left: 8),
+                  child: Text(
+                    'Catching up ${c.catchRate}x',
+                    style: white.copyWith(color: Colors.amber, fontSize: 13),
+                  ),
+                ),
               if (c.behindLive)
                 TextButton(onPressed: c.goLive, child: const Text('Go live')),
               const Spacer(),
