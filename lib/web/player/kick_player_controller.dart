@@ -310,6 +310,7 @@ final class KickPlayerController extends ChangeNotifier {
   void goLive() {
     final p = _player;
     if (p == null) return;
+    _resetCatchUp();
     p.load(_stream.playbackUrl.toString());
     p.play();
   }
