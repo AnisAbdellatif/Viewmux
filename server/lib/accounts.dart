@@ -391,7 +391,8 @@ final class AccountService {
     try {
       return await f;
     } finally {
-      _challengesCache.remove(sid);
+      // Every sid: another tab's cached "claimable" would send it into a 409.
+      _challengesCache.clear();
     }
   }
 
