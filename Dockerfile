@@ -1,5 +1,14 @@
 # The web app: Flutter web build + the relay that serves it (docs/web.md).
-FROM ghcr.io/cirruslabs/flutter:stable AS web
+# Flutter is installed at a pinned version: the cirruslabs images lag the stable channel, and pubspec.yaml needs a
+# recent Dart SDK. Keep in step with the Flutter CI uses (bump this when pubspec.yaml's sdk constraint moves).
+FROM debian:stable-slim AS web
+ARG FLUTTER_VERSION=3.50.1
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl git unzip xz-utils \
+    && apt-get clean
+RUN git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git /flutter
+ENV PATH=/flutter/bin:$PATH
+RUN flutter config --no-analytics --no-cli-animations >/dev/null && flutter precache --web
 WORKDIR /src
 COPY pubspec.yaml pubspec.lock ./
 RUN flutter pub get
