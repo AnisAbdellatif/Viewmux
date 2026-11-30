@@ -8,8 +8,12 @@ import '../../domain/models/kick_tracker.dart';
 import 'kick_theme.dart';
 import 'kick_tracker_controller.dart';
 
+const _chattersColor = Color(0xffb18cff); // KickPlus's chatters line
+
 /// KickTracker's figures for the channel, under its header: a collapsed bar
 /// until clicked, so nobody pays four requests for a section they never open.
+/// While live, the top chart refreshes once a minute, and only while the
+/// section is expanded.
 /// Not built at all while "Show KickTracker stats" is off. Both builds draw it.
 class KickTrackerSection extends ConsumerStatefulWidget {
   const KickTrackerSection({required this.slug, super.key});
@@ -120,21 +124,9 @@ class _BodyState extends ConsumerState<_Body> {
     final controller = ref.read(provider.notifier);
     return switch (ref.watch(provider)) {
       AsyncData(value: final stats?) => _Stats(stats: stats),
-      AsyncError(:final error) => Row(
-        children: [
-          const Icon(Icons.info_outline, color: kickMuted, size: 18),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              error is KickTrackerException
-                  ? error.failure.message
-                  : KickTrackerFailure.unreachable.message,
-              style: const TextStyle(color: kickMuted),
-            ),
-          ),
-          if (controller.canRetry)
-            TextButton(onPressed: controller.load, child: const Text('Retry')),
-        ],
+      AsyncError(:final error) => _Failure(
+        error,
+        onRetry: controller.canRetry ? controller.load : null,
       ),
       _ => const Padding(
         padding: EdgeInsets.symmetric(vertical: 8),
@@ -145,6 +137,31 @@ class _BodyState extends ConsumerState<_Body> {
       ),
     };
   }
+}
+
+class _Failure extends StatelessWidget {
+  const _Failure(this.error, {this.onRetry});
+  final Object error;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      const Icon(Icons.info_outline, color: kickMuted, size: 18),
+      const SizedBox(width: 8),
+      Expanded(
+        child: Text(
+          switch (error) {
+            KickTrackerException(:final failure) => failure.message,
+            _ => KickTrackerFailure.unreachable.message,
+          },
+          style: const TextStyle(color: kickMuted),
+        ),
+      ),
+      if (onRetry != null)
+        TextButton(onPressed: onRetry, child: const Text('Retry')),
+    ],
+  );
 }
 
 class _Stats extends StatelessWidget {
@@ -174,6 +191,7 @@ class _Stats extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        _LiveSection(slug: stats.slug),
         if (streams != null)
           Wrap(
             spacing: 12,
@@ -202,7 +220,7 @@ class _Stats extends StatelessWidget {
           ),
         if (viewers != null && viewers.hasData) ...[
           const _Heading('Viewers', 'last 7 days, your time'),
-          _ViewersChart(series: viewers),
+          _Chart(data: _weekChart(viewers)),
         ],
         if (streams != null && streams.isNotEmpty) ...[
           const _Heading('Recent streams', null),
@@ -232,6 +250,223 @@ class _Stats extends StatelessWidget {
       ],
     );
   }
+}
+
+/// KickPlus's live chart: viewers and active chatters over the last few
+/// minutes, refreshed by [kickTrackerLiveProvider] while the channel is live.
+/// Built only while the section is expanded, which is what keeps the refresh
+/// running only while someone can see it.
+class _LiveSection extends ConsumerStatefulWidget {
+  const _LiveSection({required this.slug});
+  final String slug;
+
+  @override
+  ConsumerState<_LiveSection> createState() => _LiveSectionState();
+}
+
+class _LiveSectionState extends ConsumerState<_LiveSection> {
+  int _window = KickTrackerLive.defaultWindow;
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = kickTrackerLiveProvider(widget.slug);
+    final controller = ref.read(provider.notifier);
+    return switch (ref.watch(provider)) {
+      AsyncData(:final value) when !value.live => const Padding(
+        padding: EdgeInsets.only(bottom: 16),
+        child: Row(
+          children: [
+            Icon(Icons.sensors_off, color: kickMuted, size: 18),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Not live right now. Live viewers and chatters show here while the channel streams.',
+                style: TextStyle(color: kickMuted),
+              ),
+            ),
+          ],
+        ),
+      ),
+      AsyncData(:final value)
+          when value.viewers == null || !value.viewers!.hasData =>
+        const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _Heading('Live now', null, top: 0),
+            Text(
+              'No readings for this stream yet. KickTracker reads once a minute.',
+              style: TextStyle(color: kickMuted),
+            ),
+            SizedBox(height: 8),
+          ],
+        ),
+      AsyncData(:final value) => _live(value),
+      AsyncError(:final error) => Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: _Failure(
+          error,
+          onRetry: controller.canRetry ? controller.retry : null,
+        ),
+      ),
+      _ => const Padding(
+        padding: EdgeInsets.only(bottom: 16),
+        child: LinearProgressIndicator(
+          color: kickGreen,
+          backgroundColor: kickLine,
+        ),
+      ),
+    };
+  }
+
+  Widget _live(KickTrackerLive live) {
+    final v = live.viewers!;
+    final chatters = live.chatters[_window];
+    final to = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final from = to - _window * 60;
+    final idx = [for (var i = 0; i < v.t.length; i++) if (v.t[i] >= from) i];
+
+    final slicedT = [for (final i in idx) v.t[i]];
+    final slicedViewers = [for (final i in idx) v.avg[i]];
+    final slicedChatters = chatters == null
+        ? null
+        : [for (final i in idx) chatters[i]?.toDouble()];
+
+    final avgNonNull = v.avg.nonNulls;
+    final viewersCount =
+        live.viewersNow ?? (avgNonNull.isNotEmpty ? avgNonNull.last.round() : null);
+    final chattersNonNull = chatters?.nonNulls;
+    final chattersCount =
+        (chattersNonNull != null && chattersNonNull.isNotEmpty)
+            ? chattersNonNull.last
+            : null;
+    final viewersLabel =
+        viewersCount != null ? groupedCount(viewersCount) : null;
+    final chattersLabel =
+        chattersCount != null ? groupedCount(chattersCount) : null;
+
+    final chartData = _ChartData(
+      t: slicedT,
+      from: from,
+      to: to,
+      gaps: v.gaps,
+      axis: _TimeAxis.minutes,
+      left: [
+        (
+          values: slicedViewers,
+          color: kickGreen,
+          width: 2,
+          fill: true,
+        ),
+      ],
+      right: slicedChatters == null
+          ? null
+          : (
+              values: slicedChatters,
+              color: _chattersColor,
+              width: 2,
+              fill: false,
+            ),
+      tooltip: (j) {
+        final viewer = slicedViewers[j];
+        final c = chatters?[idx[j]];
+        return [
+          _clock(DateTime.fromMillisecondsSinceEpoch(slicedT[j] * 1000)),
+          if (viewer != null)
+            '${groupedCount(viewer.round())} viewers'
+          else
+            'Viewers not recorded',
+          if (chatters != null)
+            if (c != null)
+              '${groupedCount(c)} chatters in $_window min'
+            else
+              'Chatters not recorded',
+        ];
+      },
+      semantics: [
+        'Live viewers and active chatters over the last $_window minutes',
+        if (viewersLabel != null) 'now $viewersLabel viewers',
+        if (chattersLabel != null) '$chattersLabel chatters',
+      ].join(', '),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _Heading(
+          'Live now',
+          'viewers and active chatters, last $_window minutes',
+          top: 0,
+        ),
+        Row(
+          children: [
+            _Legend(
+              color: kickGreen,
+              text: '${viewersLabel ?? '—'} viewers',
+            ),
+            const SizedBox(width: 16),
+            _Legend(
+              color: _chattersColor,
+              text: '${chattersLabel ?? '—'} chatters',
+            ),
+            const Spacer(),
+            SegmentedButton<int>(
+              segments: [
+                for (final w in KickTrackerLive.windows)
+                  ButtonSegment(value: w, label: Text('${w}m')),
+              ],
+              selected: {_window},
+              showSelectedIcon: false,
+              onSelectionChanged: (s) => setState(() => _window = s.first),
+              style: SegmentedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                foregroundColor: kickMuted,
+                selectedForegroundColor: Colors.black,
+                selectedBackgroundColor: kickGreen,
+                side: const BorderSide(color: kickLine),
+                textStyle: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        _Chart(data: chartData, height: 180),
+        if (chatters == null)
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text(
+              'KickTracker has no chatter counts for this stream.',
+              style: TextStyle(color: kickMuted, fontSize: 12),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _Legend extends StatelessWidget {
+  const _Legend({required this.color, required this.text});
+  final Color color;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      DecoratedBox(
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        child: const SizedBox(width: 10, height: 10),
+      ),
+      const SizedBox(width: 6),
+      Text(
+        text,
+        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+      ),
+    ],
+  );
 }
 
 class _Tile extends StatelessWidget {
@@ -267,13 +502,14 @@ class _Tile extends StatelessWidget {
 }
 
 class _Heading extends StatelessWidget {
-  const _Heading(this.title, this.caption);
+  const _Heading(this.title, this.caption, {this.top = 24});
   final String title;
   final String? caption;
+  final double top;
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 24, bottom: 10),
+    padding: EdgeInsets.only(top: top, bottom: 10),
     child: Text.rich(
       TextSpan(
         children: [
@@ -292,29 +528,61 @@ class _Heading extends StatelessWidget {
   );
 }
 
-// ---- Viewers over time ------------------------------------------------------
+// ---- Chart ------------------------------------------------------------------
 
-class _ViewersChart extends StatefulWidget {
-  const _ViewersChart({required this.series});
-  final KickTrackerSeries series;
+enum _TimeAxis { days, minutes }
 
-  @override
-  State<_ViewersChart> createState() => _ViewersChartState();
+/// One line on a [_Chart], its values aligned with the chart's `t`.
+typedef _Line = ({List<double?> values, Color color, double width, bool fill});
+
+/// What a [_Chart] draws: readings at [t] (unix seconds) placed over
+/// [from]..[to], [left] lines on one scale (left axis) and optionally [right]
+/// on its own (right axis), with [gaps] shaded and breaking the lines.
+final class _ChartData {
+  const _ChartData({
+    required this.t,
+    required this.from,
+    required this.to,
+    required this.left,
+    required this.axis,
+    required this.tooltip,
+    required this.semantics,
+    this.right,
+    this.gaps = const [],
+  });
+  final List<int> t;
+  final int from, to;
+  final List<_Line> left;
+  final _Line? right;
+  final List<(int, int)> gaps;
+  final _TimeAxis axis;
+  /// The tooltip's lines for reading [i].
+  final List<String> Function(int i) tooltip;
+  final String semantics;
 }
 
-class _ViewersChartState extends State<_ViewersChart> {
+class _Chart extends StatefulWidget {
+  const _Chart({required this.data, this.height = 220});
+  final _ChartData data;
+  final double height;
+
+  @override
+  State<_Chart> createState() => _ChartState();
+}
+
+class _ChartState extends State<_Chart> {
   int? _hover;
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    height: 220,
+    height: widget.height,
     child: LayoutBuilder(
       builder: (context, box) => Semantics(
-        label: _summary(widget.series),
+        label: widget.data.semantics,
         child: MouseRegion(
           onHover: (e) => setState(
-            () => _hover = _ViewersPainter.indexAt(
-              widget.series,
+            () => _hover = _ChartPainter.indexAt(
+              widget.data,
               e.localPosition.dx,
               box.maxWidth,
             ),
@@ -322,13 +590,43 @@ class _ViewersChartState extends State<_ViewersChart> {
           onExit: (_) => setState(() => _hover = null),
           child: CustomPaint(
             size: Size(box.maxWidth, box.maxHeight),
-            painter: _ViewersPainter(widget.series, _hover),
+            painter: _ChartPainter(widget.data, _hover),
           ),
         ),
       ),
     ),
   );
 }
+
+_ChartData _weekChart(KickTrackerSeries s) => _ChartData(
+  t: s.t,
+  from: s.t.first,
+  to: s.t.last,
+  gaps: s.gaps,
+  axis: _TimeAxis.days,
+  left: [
+    (
+      values: s.max,
+      color: kickGreen.withValues(alpha: .35),
+      width: 1,
+      fill: false,
+    ),
+    (values: s.avg, color: kickGreen, width: 2, fill: true),
+  ],
+  tooltip: (i) {
+    final at = DateTime.fromMillisecondsSinceEpoch(s.t[i] * 1000);
+    return [
+      '${_weekdays[at.weekday - 1]} ${_date(at)}, ${_clock(at)}',
+      switch ((s.avg[i], s.max[i])) {
+        (final avg?, final max?) =>
+          '${groupedCount(avg.round())} avg · ${groupedCount(max.round())} peak',
+        (final avg?, null) => '${groupedCount(avg.round())} avg',
+        _ => 'Offline or not recorded',
+      },
+    ];
+  },
+  semantics: _summary(s),
+);
 
 String _summary(KickTrackerSeries s) {
   final avg = s.avg.nonNulls;
@@ -341,41 +639,50 @@ String _summary(KickTrackerSeries s) {
   ].join(', ');
 }
 
-class _ViewersPainter extends CustomPainter {
-  _ViewersPainter(this.s, this.hover);
-  final KickTrackerSeries s;
+class _ChartPainter extends CustomPainter {
+  _ChartPainter(this.d, this.hover);
+  final _ChartData d;
   final int? hover;
 
-  static const _left = 44.0, _bottom = 22.0, _top = 8.0;
+  static const _left = 44.0, _bottom = 22.0, _top = 8.0, _rightAxis = 40.0;
   static const _label = TextStyle(color: kickMuted, fontSize: 11);
 
-  static int? indexAt(KickTrackerSeries s, double x, double width) {
-    if (s.t.isEmpty || x < _left) return null;
-    final t0 = s.t.first, span = math.max(1, s.t.last - t0);
-    final t = t0 + (x - _left) / (width - _left) * span;
+  static int? indexAt(_ChartData d, double x, double width) {
+    if (d.t.isEmpty || x < _left) return null;
+    final plotWidth = width - _left - (d.right == null ? 0.0 : _rightAxis);
+    if (plotWidth <= 0) return null;
+    final span = math.max(1, d.to - d.from);
+    final t = d.from + (x - _left) / plotWidth * span;
     var best = 0;
-    for (var i = 1; i < s.t.length; i++) {
-      if ((s.t[i] - t).abs() < (s.t[best] - t).abs()) best = i;
+    for (var i = 1; i < d.t.length; i++) {
+      if ((d.t[i] - t).abs() < (d.t[best] - t).abs()) best = i;
     }
     return best;
   }
 
   @override
   void paint(Canvas canvas, Size size) {
-    final plot = Rect.fromLTRB(_left, _top, size.width, size.height - _bottom);
-    final t0 = s.t.first, span = math.max(1, s.t.last - t0);
-    final top = [...s.avg, ...s.max].nonNulls.fold(0.0, math.max);
+    final plot = Rect.fromLTRB(
+      _left,
+      _top,
+      size.width - (d.right == null ? 0.0 : _rightAxis),
+      size.height - _bottom,
+    );
+    final span = math.max(1, d.to - d.from);
+    final top = [
+      for (final line in d.left) ...line.values,
+    ].nonNulls.fold(0.0, math.max);
     final step = _niceStep(math.max(top, 4) / 4);
     final yMax = step * 4;
-    double x(int t) => plot.left + (t - t0) / span * plot.width;
-    double y(double v) => plot.bottom - v / yMax * plot.height;
+    double x(int t) => plot.left + (t - d.from) / span * plot.width;
+    double yLeft(double v) => plot.bottom - v / yMax * plot.height;
 
     // Horizontal grid with the count beside it.
     final grid = Paint()
       ..color = kickLine
       ..strokeWidth = 1;
     for (var i = 0; i <= 4; i++) {
-      final gy = y(step * i);
+      final gy = yLeft(step * i);
       canvas.drawLine(Offset(plot.left, gy), Offset(plot.right, gy), grid);
       _text(
         canvas,
@@ -385,25 +692,60 @@ class _ViewersPainter extends CustomPainter {
       );
     }
 
-    // A label at each local midnight.
-    var day = DateTime.fromMillisecondsSinceEpoch(t0 * 1000);
-    day = DateTime(day.year, day.month, day.day + 1);
-    while (day.millisecondsSinceEpoch ~/ 1000 < s.t.last) {
-      final dx = x(day.millisecondsSinceEpoch ~/ 1000);
-      canvas.drawLine(Offset(dx, plot.top), Offset(dx, plot.bottom), grid);
-      _text(
-        canvas,
-        '${_weekdays[day.weekday - 1]} ${day.day}',
-        Offset(dx + 4, plot.bottom + 4),
-        align: Alignment.topLeft,
-        maxRight: size.width,
-      );
-      day = DateTime(day.year, day.month, day.day + 1);
+    // Right scale (if d.right): its own top/step/yMax
+    double Function(double)? yRight;
+    if (d.right case final right?) {
+      final rTop = right.values.nonNulls.fold(0.0, math.max);
+      final rStep = _niceStep(math.max(rTop, 4) / 4);
+      final rYMax = rStep * 4;
+      yRight = (double v) => plot.bottom - v / rYMax * plot.height;
+      for (var i = 0; i <= 4; i++) {
+        final gy = yLeft(step * i);
+        _text(
+          canvas,
+          compactCount((rStep * i).round()),
+          Offset(plot.right + 6, gy),
+          align: Alignment.centerLeft,
+          style: TextStyle(color: right.color, fontSize: 11),
+        );
+      }
     }
 
-    for (final (from, to) in s.gaps) {
-      final cFrom = from.clamp(s.t.first, s.t.last);
-      final cTo = to.clamp(s.t.first, s.t.last);
+    // X axis labels
+    switch (d.axis) {
+      case _TimeAxis.days:
+        var day = DateTime.fromMillisecondsSinceEpoch(d.from * 1000);
+        day = DateTime(day.year, day.month, day.day + 1);
+        while (day.millisecondsSinceEpoch ~/ 1000 < d.to) {
+          final dx = x(day.millisecondsSinceEpoch ~/ 1000);
+          canvas.drawLine(Offset(dx, plot.top), Offset(dx, plot.bottom), grid);
+          _text(
+            canvas,
+            '${_weekdays[day.weekday - 1]} ${day.day}',
+            Offset(dx + 4, plot.bottom + 4),
+            align: Alignment.topLeft,
+            maxRight: size.width,
+          );
+          day = DateTime(day.year, day.month, day.day + 1);
+        }
+      case _TimeAxis.minutes:
+        _text(
+          canvas,
+          '-${((d.to - d.from) / 60).round()} min',
+          Offset(plot.left, plot.bottom + 4),
+          align: Alignment.topLeft,
+        );
+        _text(
+          canvas,
+          'now',
+          Offset(plot.right, plot.bottom + 4),
+          align: Alignment.topRight,
+        );
+    }
+
+    for (final (from, to) in d.gaps) {
+      final cFrom = from.clamp(d.from, d.to);
+      final cTo = to.clamp(d.from, d.to);
       if (cTo <= cFrom) continue;
       canvas.drawRect(
         Rect.fromLTRB(x(cFrom), plot.top, x(cTo), plot.bottom),
@@ -412,7 +754,30 @@ class _ViewersPainter extends CustomPainter {
     }
 
     // Each run of known values is its own path, so a gap is a break.
-    void series(List<double?> values, Paint stroke, {Paint? fill}) {
+    void series(
+      List<double?> values,
+      Color color,
+      double width,
+      bool fill,
+      double Function(double) y,
+    ) {
+      final stroke = Paint()
+        ..color = color
+        ..strokeWidth = width
+        ..strokeJoin = StrokeJoin.round
+        ..style = PaintingStyle.stroke;
+      final fillPaint = fill
+          ? (Paint()
+            ..shader = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                color.withValues(alpha: .28),
+                color.withValues(alpha: 0),
+              ],
+            ).createShader(plot))
+          : null;
+
       var run = <Offset>[];
       void flush() {
         if (run.isEmpty) return;
@@ -426,82 +791,72 @@ class _ViewersPainter extends CustomPainter {
           return;
         }
         final line = Path()..addPolygon(run, false);
-        if (fill != null) {
+        if (fillPaint != null) {
           final area = Path.from(line)
             ..lineTo(run.last.dx, plot.bottom)
             ..lineTo(run.first.dx, plot.bottom)
             ..close();
-          canvas.drawPath(area, fill);
+          canvas.drawPath(area, fillPaint);
         }
         canvas.drawPath(line, stroke);
         run = [];
       }
 
-      for (var i = 0; i < s.t.length; i++) {
-        final v = values[i];
+      for (var i = 0; i < d.t.length; i++) {
+        final v = i < values.length ? values[i] : null;
         if (v == null) {
           flush();
         } else {
           if (i > 0) {
-            for (final (from, to) in s.gaps) {
-              if (from < s.t[i] && to > s.t[i - 1]) {
+            for (final (from, to) in d.gaps) {
+              if (from < d.t[i] && to > d.t[i - 1]) {
                 flush();
                 break;
               }
             }
           }
-          run.add(Offset(x(s.t[i]), y(v)));
+          run.add(Offset(x(d.t[i]), y(v)));
         }
       }
       flush();
     }
 
-    series(
-      s.max,
-      Paint()
-        ..color = kickGreen.withValues(alpha: .35)
-        ..strokeWidth = 1
-        ..style = PaintingStyle.stroke,
-    );
-    series(
-      s.avg,
-      Paint()
-        ..color = kickGreen
-        ..strokeWidth = 2
-        ..strokeJoin = StrokeJoin.round
-        ..style = PaintingStyle.stroke,
-      fill: Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            kickGreen.withValues(alpha: .28),
-            kickGreen.withValues(alpha: 0),
-          ],
-        ).createShader(plot),
-    );
+    if (d.t.isNotEmpty) {
+      for (final line in d.left) {
+        series(line.values, line.color, line.width, line.fill, yLeft);
+      }
+      if (d.right case final right?) {
+        series(right.values, right.color, right.width, right.fill, yRight!);
+      }
+    }
 
     final i = hover;
-    if (i == null) return;
-    final hx = x(s.t[i]);
+    if (i == null || i >= d.t.length) return;
+    final hx = x(d.t[i]);
     canvas.drawLine(
       Offset(hx, plot.top),
       Offset(hx, plot.bottom),
       Paint()..color = kickMuted.withValues(alpha: .6),
     );
-    if (s.avg[i] case final v?) {
-      canvas.drawCircle(Offset(hx, y(v)), 4, Paint()..color = kickGreen);
+    for (final line in d.left) {
+      if (line.width >= 2 && i < line.values.length) {
+        if (line.values[i] case final v?) {
+          canvas.drawCircle(Offset(hx, yLeft(v)), 4, Paint()..color = line.color);
+        }
+      }
     }
-    final at = DateTime.fromMillisecondsSinceEpoch(s.t[i] * 1000);
-    final lines = [
-      '${_weekdays[at.weekday - 1]} ${_date(at)}, ${_clock(at)}',
-      switch ((s.avg[i], s.max[i])) {
-        (final avg?, final max?) =>
-          '${groupedCount(avg.round())} avg · ${groupedCount(max.round())} peak',
-        (final avg?, null) => '${groupedCount(avg.round())} avg',
-        _ => 'Offline or not recorded',
-      },
-    ];
+    if (d.right case final right?) {
+      if (right.width >= 2 && i < right.values.length) {
+        if (right.values[i] case final v?) {
+          canvas.drawCircle(
+            Offset(hx, yRight!(v)),
+            4,
+            Paint()..color = right.color,
+          );
+        }
+      }
+    }
+    final lines = d.tooltip(i);
     final painter = TextPainter(
       text: TextSpan(
         text: lines.join('\n'),
@@ -536,9 +891,10 @@ class _ViewersPainter extends CustomPainter {
     Offset at, {
     required Alignment align,
     double? maxRight,
+    TextStyle? style,
   }) {
     final p = TextPainter(
-      text: TextSpan(text: text, style: _label),
+      text: TextSpan(text: text, style: style ?? _label),
       textDirection: TextDirection.ltr,
     )..layout();
     if (maxRight != null &&
@@ -549,7 +905,7 @@ class _ViewersPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_ViewersPainter old) => old.s != s || old.hover != hover;
+  bool shouldRepaint(_ChartPainter old) => old.d != d || old.hover != hover;
 }
 
 /// 1, 2, 2.5 or 5 times a power of ten, at least [raw].
