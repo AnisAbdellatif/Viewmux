@@ -1026,8 +1026,8 @@ answer — nobody is watching — the wait doubles from the last one instead, an
 window Kick still lists after it ended is asked about every 15 minutes, never
 every minute. A 401/403 on the claim alone is treated as a failed claim; only the
 challenge list being refused stops the claimer, because the claim endpoint is
-unrecorded and may use 403 for "not eligible". Errors back off 1 minute doubling to 30; a 401/403
-stops it outright until the account changes. Signing out turns
+unrecorded and may use 403 for "not eligible". Errors back off 1 minute
+doubling to 30; a refused list stops it outright until the account changes. Signing out turns
 `kickRewardsSourceProvider` null, which rebuilds the controller with nothing
 scheduled. Don't add a fixed-interval timer to it.
 

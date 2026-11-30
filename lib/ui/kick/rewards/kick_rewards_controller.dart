@@ -88,10 +88,12 @@ final class KickRewardsState {
   final bool active; // a source exists (signed in with a session token)
   final List<KickChallenge> challenges;
   final KickLevel? level;
-  final List<KickRewardClaim>
-  history; // newest first, at most 50, this session only
-  final KickRewardClaim?
-  lastClaim; // the newest claim; the listener notifies on a change
+
+  /// Newest first, at most 50, this session only.
+  final List<KickRewardClaim> history;
+
+  /// The newest claim; the listener notifies on a change.
+  final KickRewardClaim? lastClaim;
   final String? error;
   final DateTime? checkedAt; // null until the first answer
   final DateTime? nextCheck;
