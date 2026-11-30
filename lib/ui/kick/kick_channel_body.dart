@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// The channel page under the top bar: the stage, [header], [about] and the
 /// chat — beside the stage from 1024 px wide, below it otherwise. Both builds
@@ -6,7 +7,7 @@ import 'package:flutter/material.dart';
 ///
 /// [nav] is an optional column on the left (the desktop's sidebar); a
 /// [chatOpen] that is false leaves a Chat button over the stage.
-class KickChannelBody extends StatelessWidget {
+class KickChannelBody extends StatefulWidget {
   const KickChannelBody({
     required this.stage,
     required this.header,
@@ -27,8 +28,33 @@ class KickChannelBody extends StatelessWidget {
   final Widget? nav;
 
   @override
+  State<KickChannelBody> createState() => _KickChannelBodyState();
+}
+
+class _KickChannelBodyState extends State<KickChannelBody> {
+  static const _minChat = 280.0;
+  static const _minStage = 480.0;
+
+  static const _key = 'kick.chatWidth';
+
+  // SharedPreferencesAsync, not the desktop's injected cache: the web build has
+  // no such store, and this is the one value both builds share.
+  final _store = SharedPreferencesAsync();
+  double _chatWidth = 340;
+
+  @override
+  void initState() {
+    super.initState();
+    _store.getDouble(_key).then((w) {
+      if (w != null && mounted) setState(() => _chatWidth = w);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
+      final nav = widget.nav, stage = widget.stage, chat = widget.chat;
+      final chatOpen = widget.chatOpen;
       final wide = box.maxWidth >= 1024;
       return Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -46,24 +72,59 @@ class KickChannelBody extends StatelessWidget {
                         top: 8,
                         right: 8,
                         child: FilledButton.tonalIcon(
-                          onPressed: onOpenChat,
+                          onPressed: widget.onOpenChat,
                           icon: const Icon(Icons.chat_outlined),
                           label: const Text('Chat'),
                         ),
                       ),
                   ],
                 ),
-                header,
+                widget.header,
                 if (!wide && chatOpen)
                   SizedBox(height: box.maxHeight * .65, child: chat),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-                  child: about,
+                  child: widget.about,
                 ),
               ],
             ),
           ),
-          if (wide && chatOpen) SizedBox(width: 340, child: chat),
+          if (wide && chatOpen) ...[
+            MouseRegion(
+              cursor: SystemMouseCursors.resizeColumn,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                // Dragging left widens the chat.
+                onHorizontalDragUpdate: (d) => setState(
+                  () => _chatWidth -= d.delta.dx,
+                ),
+                onHorizontalDragEnd: (_) => _store.setDouble(_key, _chatWidth),
+                child: SizedBox(
+                  width: 10,
+                  child: Center(
+                    child: Container(
+                      width: 4,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.outline,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(
+              width: _chatWidth.clamp(
+                _minChat,
+                (box.maxWidth - (nav == null ? 0 : 260) - _minStage).clamp(
+                  _minChat,
+                  double.infinity,
+                ),
+              ),
+              child: chat,
+            ),
+          ],
         ],
       );
     },
