@@ -1,4 +1,4 @@
-/// HTTP face of [AccountService]: `/auth/*`, `/followed`, `/recommended`, `/chat/<slug>`.
+/// HTTP face of [AccountService]: `/auth/*`, `/followed`, `/recommended`, `/chat/<slug>`, `/rewards/*`.
 ///
 /// Auth is an HttpOnly cookie holding the sealed account, so every cross-origin call needs
 /// `credentials: include` on the client and an allow-listed Origin here (CORS
@@ -15,6 +15,7 @@ import 'relay_server.dart';
 
 const _cookieName = 'vmx_sid';
 final _chatPath = RegExp(r'^/chat/([^/]+)$');
+final _claimPath = RegExp(r'^/rewards/challenges/([A-Za-z0-9_-]{1,64})/claim$');
 
 final class AccountRoutes {
   AccountRoutes(this.service, this.config, {void Function(String)? log})
@@ -39,7 +40,8 @@ final class AccountRoutes {
         path.startsWith('/auth/') ||
         path == '/followed' ||
         path == '/recommended' ||
-        path.startsWith('/chat/');
+        path.startsWith('/chat/') ||
+        path.startsWith('/rewards/');
     if (!mine) return false;
     try {
       await _route(req, path);
@@ -130,6 +132,21 @@ final class AccountRoutes {
               },
           ],
         });
+      case ('GET', '/rewards/challenges'):
+        if (account == null) throw const AccountError(401, 'Sign in first.');
+        return _json(req, 200, {
+          'challenges': await service.challenges(sid!, account),
+        });
+      case ('GET', '/rewards/level'):
+        if (account == null) throw const AccountError(401, 'Sign in first.');
+        return _json(req, 200, {'level': await service.userLevel(account)});
+    }
+    final claim = req.method == 'POST' ? _claimPath.firstMatch(path) : null;
+    if (claim != null) {
+      if (account == null) throw const AccountError(401, 'Sign in first.');
+      return _json(req, 200, {
+        'claim': await service.claimChallenge(sid!, account, claim.group(1)!),
+      });
     }
     final chat = req.method == 'POST' ? _chatPath.firstMatch(path) : null;
     if (chat != null) {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,6 +11,10 @@ import 'package:viewmux_relay/session_seal.dart';
 final class FakeGateway implements KickGateway {
   final sent = <String>[];
   var badToken = false;
+  var challengeList = <Json>[];
+  var claimCalls = 0;
+  var challengesCalls = 0;
+  Completer<Json>? claimGate;
 
   @override
   Future<Json> sessionUser(String s) async {
@@ -37,6 +42,31 @@ final class FakeGateway implements KickGateway {
   Future<List<Json>> recommended(String s) async => [
     {'slug': 'adin', 'live': true, 'viewers': 7, 'thumbnail': 't', 'x': 1},
   ];
+
+  @override
+  Future<List<Json>> challenges(String s) async {
+    challengesCalls++;
+    return challengeList;
+  }
+
+  @override
+  Future<Json> claimChallenge(String s, String challengeId) async {
+    claimCalls++;
+    if (claimGate != null) {
+      await claimGate!.future;
+    }
+    return {
+      'reveal_type': 'roulette',
+      'winner': {'rarity': 'rare', 'card_url': 'https://x/c.png'},
+    };
+  }
+
+  @override
+  Future<Json> userLevel(String s) async => {
+    'level': 3,
+    'progress_xp': 10,
+    'xp_to_next_level': 90,
+  };
 
   @override
   Future<({int chatroomId, int userId})> channel(String slug) async =>
@@ -210,6 +240,114 @@ void main() {
       expect(await s.lookup('not base64 !!'), isNull);
       expect(await s.lookup(null), isNull);
     });
+
+    test('claimChallenge with two concurrent calls on same account coalesces claim', () async {
+      final g = FakeGateway();
+      g.challengeList = [
+        {'id': 'c1', 'status': 'claimable'},
+      ];
+      g.claimGate = Completer<Json>();
+      final s = AccountService(g, oauth);
+      final sid1 = await s.signInWithToken('tok');
+      final sid2 = await s.signInWithToken('tok');
+      final a1 = (await s.lookup(sid1))!;
+      final a2 = (await s.lookup(sid2))!;
+
+      final f1 = s.claimChallenge(sid1, a1, 'c1');
+      final f2 = s.claimChallenge(sid2, a2, 'c1');
+
+      g.claimGate!.complete({'ok': true});
+      final (r1, r2) = (await f1, await f2);
+      expect(r1['reveal_type'], 'roulette');
+      expect(r2['reveal_type'], 'roulette');
+      expect(g.claimCalls, 1);
+    });
+
+    test('claimChallenge on claimed challenge throws 409', () async {
+      final g = FakeGateway();
+      g.challengeList = [
+        {'id': 'c1', 'status': 'claimed'},
+      ];
+      final s = AccountService(g, oauth);
+      final sid = await s.signInWithToken('tok');
+      final a = (await s.lookup(sid))!;
+
+      expect(
+        () => s.claimChallenge(sid, a, 'c1'),
+        throwsA(isA<AccountError>().having((e) => e.status, 'status', 409)),
+      );
+      expect(g.claimCalls, 0);
+    });
+
+    test('claimChallenge on unknown id throws 404', () async {
+      final g = FakeGateway();
+      g.challengeList = [
+        {'id': 'c1', 'status': 'claimable'},
+      ];
+      final s = AccountService(g, oauth);
+      final sid = await s.signInWithToken('tok');
+      final a = (await s.lookup(sid))!;
+
+      expect(
+        () => s.claimChallenge(sid, a, 'unknown'),
+        throwsA(isA<AccountError>().having((e) => e.status, 'status', 404)),
+      );
+      expect(g.claimCalls, 0);
+    });
+
+    test('OAuth accounts cannot access rewards (403)', () async {
+      final g = FakeGateway();
+      final s = AccountService(g, oauth);
+      s.startOAuth('/xqc');
+      final r = await s.finishOAuth('st', 'code');
+      final a = (await s.lookup(r.sid))!;
+
+      for (final fn in [
+        () => s.challenges(r.sid, a),
+        () => s.claimChallenge(r.sid, a, 'c1'),
+        () => s.userLevel(a),
+      ]) {
+        expect(
+          fn,
+          throwsA(
+            isA<AccountError>()
+                .having((e) => e.status, 'status', 403)
+                .having(
+                  (e) => e.message,
+                  'message',
+                  'Daily Rewards need a session token. Sign in with one to claim them.',
+                ),
+          ),
+        );
+      }
+    });
+
+    test(
+      'challenges cached within 30 s and invalidated after a claim',
+      () async {
+        var now = DateTime(2026);
+        final g = FakeGateway();
+        g.challengeList = [
+          {'id': 'c1', 'status': 'claimable'},
+        ];
+        final s = AccountService(g, oauth, now: () => now);
+        final sid = await s.signInWithToken('tok');
+        final a = (await s.lookup(sid))!;
+
+        await s.challenges(sid, a);
+        expect(g.challengesCalls, 1);
+
+        now = now.add(const Duration(seconds: 10));
+        await s.challenges(sid, a);
+        expect(g.challengesCalls, 1);
+
+        await s.claimChallenge(sid, a, 'c1');
+        expect(g.challengesCalls, 2);
+
+        await s.challenges(sid, a);
+        expect(g.challengesCalls, 3);
+      },
+    );
   });
 
   group('AccountRoutes over HTTP', () {
@@ -326,6 +464,47 @@ void main() {
       final r = await call('POST', '/auth/token', body: {'token': 'nope'});
       expect(r.$1, 401);
       expect(r.$3['set-cookie'], isNull);
+    });
+
+    test('rewards routes: challenges, level, claim', () async {
+      gateway.challengeList = [
+        {'id': 'c1', 'status': 'claimable'},
+      ];
+      final (_, _, h) = await call(
+        'POST',
+        '/auth/token',
+        body: {'token': 'tok'},
+      );
+      final cookie = h['set-cookie']!.single.split(';').first;
+
+      final ch = await call('GET', '/rewards/challenges', cookie: cookie);
+      expect(ch.$1, 200);
+      expect((ch.$2['challenges'] as List).single['id'], 'c1');
+
+      final lvl = await call('GET', '/rewards/level', cookie: cookie);
+      expect(lvl.$1, 200);
+      expect(lvl.$2['level']['level'], 3);
+
+      final cl = await call(
+        'POST',
+        '/rewards/challenges/c1/claim',
+        cookie: cookie,
+      );
+      expect(cl.$1, 200);
+      expect(cl.$2['claim']['reveal_type'], 'roulette');
+
+      // POST /rewards/challenges/bad%2Fid/claim -> 404
+      expect(
+        (await call(
+          'POST',
+          '/rewards/challenges/bad%2Fid/claim',
+          cookie: cookie,
+        )).$1,
+        404,
+      );
+
+      // GET /rewards/challenges without cookie -> 401
+      expect((await call('GET', '/rewards/challenges')).$1, 401);
     });
   });
 }
