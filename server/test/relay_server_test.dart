@@ -253,6 +253,17 @@ void main() {
     expect(contentTypeFor('noext'), 'application/octet-stream');
     expect(cacheControlFor('index.html'), 'no-cache');
     expect(cacheControlFor('flutter_service_worker.js'), 'no-cache');
-    expect(cacheControlFor('main.dart.js'), 'public, max-age=3600');
+    expect(cacheControlFor('main.dart.wasm'), 'no-cache');
+    expect(
+      cacheControlFor('ivs/1.56.2/amazon-ivs-player.min.js'),
+      contains('immutable'),
+    );
+    final t = DateTime.utc(2026);
+    expect(etagFor(t, 10), etagFor(t, 10));
+    expect(etagFor(t, 10), isNot(etagFor(t, 11)));
+    expect(
+      etagFor(t, 10),
+      isNot(etagFor(t.add(const Duration(seconds: 1)), 10)),
+    );
   });
 }

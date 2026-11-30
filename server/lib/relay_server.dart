@@ -284,16 +284,34 @@ String contentTypeFor(String rel) {
   return _types[ext] ?? 'application/octet-stream';
 }
 
-const _noCache = {
-  'index.html',
-  'flutter_bootstrap.js',
-  'flutter_service_worker.js',
-  'version.json',
-};
+/// Everything but the IVS SDK revalidates on every load (see [etagFor]):
+/// main.dart.wasm and main.dart.mjs keep their names across builds, so any
+/// max-age pins a stale build for that long. A 304 costs one round trip.
+String cacheControlFor(String rel) =>
+    // The IVS SDK's version is in its path, so a given URL never changes.
+    rel.startsWith('ivs/') ? 'public, max-age=31536000, immutable' : 'no-cache';
 
-String cacheControlFor(String rel) => _noCache.contains(rel.split('/').last)
-    ? 'no-cache'
-    : 'public, max-age=3600';
+/// Changes whenever a rebuild rewrites the file.
+String etagFor(DateTime modified, int length) =>
+    'W/"${modified.millisecondsSinceEpoch.toRadixString(36)}-${length.toRadixString(36)}"';
+
+/// Text-like and wasm payloads shrink 3-4x; images are already compressed.
+bool isCompressible(String rel) => const {
+  'html',
+  'js',
+  'mjs',
+  'css',
+  'json',
+  'wasm',
+  'svg',
+  'ico',
+  'otf',
+  'ttf',
+}.contains(rel.contains('.') ? rel.split('.').last.toLowerCase() : '');
+
+/// Extra routes mounted before static hosting (the account routes). Returns
+/// whether it answered the request.
+typedef ExtraRoutes = Future<bool> Function(HttpRequest req);
 
 final _hlsPath = RegExp(r'^/hls/([^/]+)\.m3u8$');
 
@@ -302,12 +320,14 @@ final class RelayServer {
     this.config, {
     Fetcher fetch = httpFetch,
     void Function(String)? log,
+    this.extraRoutes,
   }) : _log = log ?? ((l) => stderr.writeln(l)),
        _rate = RateLimiter(config.hlsRatePerMin) {
     _resolver = HlsResolver(fetch, log: _log);
   }
 
   final RelayConfig config;
+  final ExtraRoutes? extraRoutes;
   final void Function(String) _log;
   final RateLimiter _rate;
   late final HlsResolver _resolver;
@@ -346,6 +366,7 @@ final class RelayServer {
     final path = req.uri.path;
     if (path == '/healthz') return _text(req, 200, 'ok');
     if (path.startsWith('/hls/')) return _hls(req);
+    if (await (extraRoutes?.call(req) ?? Future.value(false))) return;
     if (config.staticDir != null &&
         (req.method == 'GET' || req.method == 'HEAD')) {
       return _static(req);
@@ -395,12 +416,37 @@ final class RelayServer {
     );
     if (rel == null) return _text(req, 404, 'not found');
     final file = File('$root/$rel');
+    final etag = etagFor(await file.lastModified(), await file.length());
+    if (req.headers.value('if-none-match') == etag) {
+      req.response
+        ..statusCode = HttpStatus.notModified
+        ..headers.set('etag', etag)
+        ..headers.set('cache-control', cacheControlFor(rel));
+      return req.response.close();
+    }
     final res = req.response
+      ..headers.set('etag', etag)
       ..headers.contentType = ContentType.parse(contentTypeFor(rel))
       ..headers.set('cache-control', cacheControlFor(rel))
-      ..contentLength = await file.length();
+      ..headers.set('vary', 'Accept-Encoding')
+      // Cross-origin isolation: lets the --wasm build's skwasm renderer run on
+      // worker threads. `credentialless` (not require-corp) so Kick's images,
+      // which send no CORP, keep loading; framed pages (BetterChat) need CORP.
+      ..headers.set('cross-origin-opener-policy', 'same-origin')
+      ..headers.set('cross-origin-embedder-policy', 'credentialless');
+    final gzipOk =
+        isCompressible(rel) &&
+        (req.headers.value('accept-encoding') ?? '').contains('gzip');
+    if (gzipOk) {
+      // Length unknown up front, so the response is chunked.
+      res.headers.set('content-encoding', 'gzip');
+    } else {
+      res.contentLength = await file.length();
+    }
     if (req.method == 'HEAD') return res.close();
-    await res.addStream(file.openRead());
+    await res.addStream(
+      gzipOk ? file.openRead().transform(gzip.encoder) : file.openRead(),
+    );
     await res.close();
   }
 

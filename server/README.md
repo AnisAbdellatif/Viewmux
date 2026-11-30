@@ -48,6 +48,7 @@ fetch. Logs carry slug and status only, never the token.
 | `ALLOWED_ORIGINS` | unset | Comma list of exact origins allowed cross-origin. Unset: only `http://localhost:*` and `http://127.0.0.1:*`. |
 | `HLS_RATE_PER_MIN` | `60` | Requests per minute per client address (429 over) |
 | `STATIC_DIR` | unset | Directory of the built web app to serve |
+| `SESSION_KEY` | unset | Seals the sign-in cookie (AES-256-GCM): the browser holds the account, encrypted, and the server stores nothing, so restarts, deploys and several instances keep viewers signed in as long as the key is the same. At least 16 characters, e.g. `openssl rand -base64 32`; keep it out of the repo. Unset: a random key per start, so a restart signs everyone out. Changing it signs everyone out, nothing more. A sign-in lasts 30 days and renews itself when used in its last 7, so regular visitors stay signed in. Signing out clears the browser's cookie but cannot recall a copy of it. |
 | `TRUST_PROXY` | unset | `1`: client address is the last `X-Forwarded-For` hop. Set only when the server is reachable solely through the proxy, or clients can spoof their address. |
 
 ## Behind Caddy
