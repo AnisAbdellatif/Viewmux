@@ -436,8 +436,18 @@ final class KickPlayerController extends ChangeNotifier {
       for (final (name, fn) in _listeners) {
         p.removeEventListener(name, fn);
       }
-      p.delete();
+      try {
+        p.pause();
+        p.delete();
+      } on Object {
+        // Still silence the element below, whatever the player did.
+      }
     }
+    // The wasm player may hold the element's media alive past delete().
+    video
+      ..pause()
+      ..removeAttribute('src')
+      ..load();
     if (web.document.fullscreenElement != null) {
       web.document.exitFullscreen().toDart.ignore();
     }

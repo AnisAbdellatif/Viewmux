@@ -4,6 +4,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../ui/kick/kick_sidebar.dart';
 import '../account/account_providers.dart';
 
+/// The viewer's choice for the rail (null: follow the window width).
+final class NavExpanded extends Notifier<bool?> {
+  @override
+  bool? build() => null;
+  void set(bool v) => state = v;
+}
+
+final navExpandedProvider = NotifierProvider<NavExpanded, bool?>(
+  NavExpanded.new,
+);
+
+/// Same default as the desktop: labels from 1280 px.
+bool navExpandedFor(WidgetRef ref, double width) =>
+    ref.watch(navExpandedProvider) ?? width >= 1280;
+
 /// The shared rail fed from the browser's sources: the follows of a
 /// session-token sign-in and kick.com's recommendations (the featured channels when signed out).
 class WebSidebar extends ConsumerWidget {
@@ -16,7 +31,7 @@ class WebSidebar extends ConsumerWidget {
     final followed = ref.watch(followedProvider);
     final signedIn = ref.watch(accountProvider).value?.signedIn ?? false;
     return KickSidebar(
-      expanded: true,
+      expanded: navExpandedFor(ref, MediaQuery.sizeOf(context).width),
       currentSlug: currentSlug,
       followed: followed.value ?? const [],
       loadingFollowed: followed.isLoading,

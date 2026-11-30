@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../ui/kick/kick_find_channel.dart';
+import '../../ui/kick/kick_logo.dart';
 import '../../ui/kick/kick_theme.dart';
 import '../account/account_widgets.dart';
+import 'web_sidebar.dart';
 
 /// Wordmark (to the home page) and the one input the site has: a channel name.
-class KickHeader extends StatelessWidget {
+class KickHeader extends ConsumerWidget {
   const KickHeader({super.key});
 
   Future<void> _find(BuildContext context) async {
@@ -16,42 +19,45 @@ class KickHeader extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => Container(
-    height: 60,
-    padding: const EdgeInsets.symmetric(horizontal: 16),
-    decoration: const BoxDecoration(
-      border: Border(bottom: BorderSide(color: kickLine)),
-    ),
-    child: Row(
-      children: [
-        InkWell(
-          onTap: () =>
-              Navigator.pushNamedAndRemoveUntil(context, '/', (_) => false),
-          child: Text(
-            MediaQuery.sizeOf(context).width < 768 ? 'K' : 'KICK',
-            semanticsLabel: 'Kick, home',
-            style: const TextStyle(
-              fontWeight: FontWeight.w900,
-              fontSize: 30,
-              letterSpacing: -2,
-              color: kickGreen,
+  Widget build(BuildContext context, WidgetRef ref) {
+    final width = MediaQuery.sizeOf(context).width;
+    final expanded = navExpandedFor(ref, width);
+    return Container(
+      height: 60,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: kickLine)),
+      ),
+      child: Row(
+        children: [
+          // Only where the rail exists (>= 1024 px), as on desktop.
+          if (width >= 1024)
+            IconButton(
+              tooltip: expanded ? 'Collapse navigation' : 'Expand navigation',
+              icon: const Icon(Icons.menu),
+              onPressed: () =>
+                  ref.read(navExpandedProvider.notifier).set(!expanded),
             ),
+          InkWell(
+            onTap: () =>
+                Navigator.pushNamedAndRemoveUntil(context, '/', (_) => false),
+            child: KickLogo(compact: width < 768),
           ),
-        ),
-        Expanded(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 300),
-              child: OutlinedButton.icon(
-                icon: const Icon(Icons.search, size: 18),
-                label: const Text('Find channel'),
-                onPressed: () => _find(context),
+          Expanded(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 300),
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.search, size: 18),
+                  label: const Text('Find channel'),
+                  onPressed: () => _find(context),
+                ),
               ),
             ),
           ),
-        ),
-        const AccountButton(),
-      ],
-    ),
-  );
+          const AccountButton(),
+        ],
+      ),
+    );
+  }
 }
