@@ -128,11 +128,18 @@ final class KickTrackerStats {
   final List<List<int?>>? heatmap;
 
   static const streamsPeriod = '30d';
+
+  /// The relay's maximum; a channel streaming more often than this in 30 days
+  /// is reported as its latest 100.
+  static const streamsLimit = 100;
+
   static const viewersPeriod = '7d';
 
   /// The streams that count toward the channel's figures.
   Iterable<KickTrackerStream> get counted =>
       (streams ?? const []).where((s) => !s.excluded);
+
+  bool get streamsCapped => (streams?.length ?? 0) >= streamsLimit;
 
   static List<List<int?>>? heatmapFromJson(Object? json) {
     final rows = json is Map ? json['values'] : null;

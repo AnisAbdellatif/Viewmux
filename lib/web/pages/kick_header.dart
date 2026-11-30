@@ -62,7 +62,7 @@ class KickHeader extends ConsumerWidget {
             icon: const Icon(Icons.settings_outlined),
             itemBuilder: (context) => [
               CheckedPopupMenuItem(
-                checked: ref.watch(webKickTrackerEnabledProvider),
+                checked: ref.read(webKickTrackerEnabledProvider),
                 onTap: () => ref
                     .read(webKickTrackerEnabledProvider.notifier)
                     .set(!ref.read(webKickTrackerEnabledProvider)),

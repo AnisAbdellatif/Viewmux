@@ -90,7 +90,7 @@ final class KickTrackerRepository {
     final [streams, viewers, heatmap] = await Future.wait([
       part(
         'channels',
-        'streams?period=${KickTrackerStats.streamsPeriod}&limit=20',
+        'streams?period=${KickTrackerStats.streamsPeriod}&limit=${KickTrackerStats.streamsLimit}',
       ),
       part('viewers', 'viewers?period=${KickTrackerStats.viewersPeriod}'),
       part('viewers', 'heatmap'),
@@ -125,6 +125,7 @@ final class KickTrackerRepository {
   }
 
   static KickTrackerFailure _failureOf(int status) => switch (status) {
+    403 => KickTrackerFailure.untracked,
     404 => KickTrackerFailure.untracked,
     429 => KickTrackerFailure.busy,
     _ => KickTrackerFailure.unreachable,

@@ -37,37 +37,41 @@ class _KickTrackerSectionState extends ConsumerState<KickTrackerSection> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            InkWell(
-              borderRadius: BorderRadius.circular(8),
-              onTap: _toggle,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 14,
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.insights, color: kickGreen, size: 20),
-                    const SizedBox(width: 10),
-                    const Text(
-                      'Channel stats',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
+            Semantics(
+              button: true,
+              expanded: _expanded,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: _toggle,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 14,
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.insights, color: kickGreen, size: 20),
+                      const SizedBox(width: 10),
+                      const Text(
+                        'Channel stats',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    const Text(
-                      'from KickTracker',
-                      style: TextStyle(color: kickMuted, fontSize: 13),
-                    ),
-                    const Spacer(),
-                    AnimatedRotation(
-                      turns: _expanded ? .5 : 0,
-                      duration: const Duration(milliseconds: 200),
-                      child: const Icon(Icons.expand_more, color: kickMuted),
-                    ),
-                  ],
+                      const SizedBox(width: 8),
+                      const Text(
+                        'from KickTracker',
+                        style: TextStyle(color: kickMuted, fontSize: 13),
+                      ),
+                      const Spacer(),
+                      AnimatedRotation(
+                        turns: _expanded ? .5 : 0,
+                        duration: const Duration(milliseconds: 200),
+                        child: const Icon(Icons.expand_more, color: kickMuted),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -163,6 +167,9 @@ class _Stats extends StatelessWidget {
     final streams = stats.streams;
     final viewers = stats.viewers;
     final heatmap = stats.heatmap;
+    final window = stats.streamsCapped
+        ? 'latest ${KickTrackerStats.streamsLimit} streams'
+        : 'last 30 days';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -172,8 +179,8 @@ class _Stats extends StatelessWidget {
             spacing: 12,
             runSpacing: 12,
             children: [
-              _Tile('Streams', '${counted.length}', 'last 30 days'),
-              _Tile('Airtime', _duration(airtime), 'last 30 days'),
+              _Tile('Streams', '${counted.length}', window),
+              _Tile('Airtime', _duration(airtime), window),
               _Tile(
                 'Avg viewers',
                 watchedAirtime > 0
@@ -184,12 +191,12 @@ class _Stats extends StatelessWidget {
               _Tile(
                 'Peak viewers',
                 peaks.isEmpty ? '—' : groupedCount(peaks.reduce(math.max)),
-                'last 30 days',
+                window,
               ),
               _Tile(
                 'Hours watched',
                 watched.isEmpty ? '—' : compactCount(watchedHours.round()),
-                'last 30 days',
+                window,
               ),
             ],
           ),
@@ -302,22 +309,36 @@ class _ViewersChartState extends State<_ViewersChart> {
   Widget build(BuildContext context) => SizedBox(
     height: 220,
     child: LayoutBuilder(
-      builder: (context, box) => MouseRegion(
-        onHover: (e) => setState(
-          () => _hover = _ViewersPainter.indexAt(
-            widget.series,
-            e.localPosition.dx,
-            box.maxWidth,
+      builder: (context, box) => Semantics(
+        label: _summary(widget.series),
+        child: MouseRegion(
+          onHover: (e) => setState(
+            () => _hover = _ViewersPainter.indexAt(
+              widget.series,
+              e.localPosition.dx,
+              box.maxWidth,
+            ),
           ),
-        ),
-        onExit: (_) => setState(() => _hover = null),
-        child: CustomPaint(
-          size: Size(box.maxWidth, box.maxHeight),
-          painter: _ViewersPainter(widget.series, _hover),
+          onExit: (_) => setState(() => _hover = null),
+          child: CustomPaint(
+            size: Size(box.maxWidth, box.maxHeight),
+            painter: _ViewersPainter(widget.series, _hover),
+          ),
         ),
       ),
     ),
   );
+}
+
+String _summary(KickTrackerSeries s) {
+  final avg = s.avg.nonNulls;
+  final peak = s.max.nonNulls;
+  return [
+    'Viewers over the last 7 days',
+    if (avg.isNotEmpty)
+      'average ${groupedCount((avg.reduce((a, b) => a + b) / avg.length).round())}',
+    if (peak.isNotEmpty) 'peak ${groupedCount(peak.reduce(math.max).round())}',
+  ].join(', ');
 }
 
 class _ViewersPainter extends CustomPainter {
@@ -375,8 +396,19 @@ class _ViewersPainter extends CustomPainter {
         '${_weekdays[day.weekday - 1]} ${day.day}',
         Offset(dx + 4, plot.bottom + 4),
         align: Alignment.topLeft,
+        maxRight: size.width,
       );
       day = DateTime(day.year, day.month, day.day + 1);
+    }
+
+    for (final (from, to) in s.gaps) {
+      final cFrom = from.clamp(s.t.first, s.t.last);
+      final cTo = to.clamp(s.t.first, s.t.last);
+      if (cTo <= cFrom) continue;
+      canvas.drawRect(
+        Rect.fromLTRB(x(cFrom), plot.top, x(cTo), plot.bottom),
+        Paint()..color = kickLine.withValues(alpha: .35),
+      );
     }
 
     // Each run of known values is its own path, so a gap is a break.
@@ -384,6 +416,15 @@ class _ViewersPainter extends CustomPainter {
       var run = <Offset>[];
       void flush() {
         if (run.isEmpty) return;
+        if (run.length == 1) {
+          canvas.drawCircle(
+            run.single,
+            stroke.strokeWidth + 1,
+            Paint()..color = stroke.color,
+          );
+          run = [];
+          return;
+        }
         final line = Path()..addPolygon(run, false);
         if (fill != null) {
           final area = Path.from(line)
@@ -401,6 +442,14 @@ class _ViewersPainter extends CustomPainter {
         if (v == null) {
           flush();
         } else {
+          if (i > 0) {
+            for (final (from, to) in s.gaps) {
+              if (from < s.t[i] && to > s.t[i - 1]) {
+                flush();
+                break;
+              }
+            }
+          }
           run.add(Offset(x(s.t[i]), y(v)));
         }
       }
@@ -462,7 +511,10 @@ class _ViewersPainter extends CustomPainter {
     )..layout();
     final box = Size(painter.width + 16, painter.height + 12);
     // Beside the guide, flipped to its left near the right edge.
-    final bx = hx + 10 + box.width > size.width ? hx - 10 - box.width : hx + 10;
+    final bx = math.max(
+      0.0,
+      hx + 10 + box.width > size.width ? hx - 10 - box.width : hx + 10,
+    );
     final rect = RRect.fromRectAndRadius(
       Offset(bx, plot.top) & box,
       const Radius.circular(6),
@@ -483,11 +535,16 @@ class _ViewersPainter extends CustomPainter {
     String text,
     Offset at, {
     required Alignment align,
+    double? maxRight,
   }) {
     final p = TextPainter(
       text: TextSpan(text: text, style: _label),
       textDirection: TextDirection.ltr,
     )..layout();
+    if (maxRight != null &&
+        (at - align.alongSize(p.size)).dx + p.width > maxRight) {
+      return;
+    }
     p.paint(canvas, at - align.alongSize(p.size));
   }
 

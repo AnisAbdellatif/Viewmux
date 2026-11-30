@@ -26,7 +26,7 @@ void main() {
   test('loads every part, parses it, then serves the cache', () async {
     final fake = _Fake({
       'channels/xqc': (status: 200, body: _channel),
-      'channels/xqc/streams?period=30d&limit=20': (
+      'channels/xqc/streams?period=30d&limit=100': (
         status: 200,
         body: {
           'streams': [
@@ -92,7 +92,7 @@ void main() {
           'scopes': ['channels'],
         },
       ),
-      'channels/xqc/streams?period=30d&limit=20': (status: 403, body: null),
+      'channels/xqc/streams?period=30d&limit=100': (status: 403, body: null),
     });
     final stats = await KickTrackerRepository(fake).stats('xqc');
     expect((stats.streams, stats.viewers, stats.heatmap), (null, null, null));
@@ -110,6 +110,10 @@ void main() {
 
   test('failures are named, and not cached', () async {
     expect(await failure(_Fake({})), KickTrackerFailure.untracked);
+    expect(
+      await failure(_Fake({'channels/xqc': (status: 403, body: null)})),
+      KickTrackerFailure.untracked,
+    );
     expect(
       await failure(_Fake({'channels/xqc': (status: 429, body: null)})),
       KickTrackerFailure.busy,

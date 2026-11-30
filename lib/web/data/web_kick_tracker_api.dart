@@ -25,11 +25,13 @@ final class WebKickTrackerApi implements KickTrackerTransport {
         )
         .toDart
         .timeout(_timeout);
-    // The relay answers 503 when it has no key.
-    if (response.status == 503) {
+    final text = (await response.text().toDart.timeout(_timeout)).toDart;
+    // A 503 from a proxy in front of the relay is an outage, not a missing key
+    // (the repository maps it to unreachable).
+    if (response.status == 503 &&
+        text.startsWith('kicktracker not configured')) {
       throw const KickTrackerException(KickTrackerFailure.notConfigured);
     }
-    final text = (await response.text().toDart.timeout(_timeout)).toDart;
     return (
       status: response.status,
       body: response.status == 200 ? jsonDecode(text) : null,
