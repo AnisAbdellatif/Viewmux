@@ -19,6 +19,7 @@ import '../data/repositories/video_repository.dart';
 import '../data/services/google_oauth_service.dart';
 import '../data/services/kick_api_client.dart';
 import '../data/services/kick_session_service.dart';
+import '../data/services/kick_tracker_client.dart';
 import '../data/services/low_latency_hls_proxy.dart';
 import '../data/services/managed_browser_service.dart';
 import '../data/services/secure_storage_service.dart';
@@ -139,6 +140,10 @@ final searchRepositoryProvider = Provider<SearchRepository>(
 final kickApiProvider = Provider<KickApiClient>((ref) => KickApiClient());
 
 final kickApiClientProvider = kickApiProvider;
+
+final kickTrackerClientProvider = Provider<KickTrackerClient>(
+  (ref) => KickTrackerClient(),
+);
 
 final kickSessionServiceProvider = Provider<KickSessionService>((ref) {
   return KickSessionService(

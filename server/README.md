@@ -39,6 +39,16 @@ carries `Access-Control-Allow-Origin: <origin>` and `Vary: Origin`, and
 refusals, are cached 5 s per slug and concurrent requests share one upstream
 fetch. Logs carry slug and status only, never the token.
 
+`GET /tracker/<path>` — KickTracker's read API for the stats section,
+with the key added here (KickTracker sends no CORS headers, and the key must
+not reach the page). Only `channels/<slug>` and its `/streams`, `/viewers`,
+`/heatmap`, `/now`, plus `streams/<id>` and `streams/<id>/chatters` are
+forwarded, with the query rebuilt from `period` (`24h`/`7d`/`30d`/`90d`) and
+`limit` (1–100) (channels) and `from` (unix seconds) and `window` (1, 5, 10, 15
+or 30) (streams); anything else is 404. Same origin and rate rules as `/hls`.
+KickTracker's 200/403/404/429 pass through with its JSON; other answers are
+502; no key is 503. Cached 60 s per path (429 is not cached).
+
 ## Configuration (environment)
 
 | Variable | Default | Meaning |
@@ -48,6 +58,7 @@ fetch. Logs carry slug and status only, never the token.
 | `ALLOWED_ORIGINS` | unset | Comma list of exact origins allowed cross-origin. Unset: only `http://localhost:*` and `http://127.0.0.1:*`. |
 | `HLS_RATE_PER_MIN` | `60` | Requests per minute per client address (429 over) |
 | `STATIC_DIR` | unset | Directory of the built web app to serve |
+| `KICKTRACKER_KEY` | unset | KickTracker read-API key for `/tracker/`. Unset: `/tracker/` answers 503 and the stats section says KickTracker is not configured. Keep it out of the repo. |
 | `SESSION_KEY` | unset | Seals the sign-in cookie (AES-256-GCM): the browser holds the account, encrypted, and the server stores nothing, so restarts, deploys and several instances keep viewers signed in as long as the key is the same. At least 16 characters, e.g. `openssl rand -base64 32`; keep it out of the repo. Unset: a random key per start, so a restart signs everyone out. Changing it signs everyone out, nothing more. A sign-in lasts 30 days and renews itself when used in its last 7, so regular visitors stay signed in. Signing out clears the browser's cookie but cannot recall a copy of it. |
 | `TRUST_PROXY` | unset | `N`: client address is the Nth `X-Forwarded-For` entry from the right (`1` behind one proxy; `2` behind Caddy and kamal-proxy). Set only when the server is reachable solely through the proxy, or clients can spoof their address. |
 

@@ -19,6 +19,7 @@ abstract final class PreferenceKeys {
   static const hardwareDecoding = 'playback.hardwareDecoding';
   static const kickMaxMbps = 'playback.kickMaxMbps';
   static const kickFollows = 'kick.follows';
+  static const kickTrackerStats = 'kick.trackerStats';
 
   static const all = {
     maxHeight,
@@ -32,6 +33,7 @@ abstract final class PreferenceKeys {
     hardwareDecoding,
     kickMaxMbps,
     kickFollows,
+    kickTrackerStats,
   };
 }
 
@@ -77,6 +79,7 @@ final class PreferencesController extends Notifier<Preferences> {
       kickFollows: KickFollow.decodeList(
         store.getString(PreferenceKeys.kickFollows),
       ),
+      kickTrackerStats: store.getBool(PreferenceKeys.kickTrackerStats) ?? true,
     );
   }
 
@@ -172,6 +175,17 @@ final class PreferencesController extends Notifier<Preferences> {
       store.remove(PreferenceKeys.kickMaxMbps);
     } else {
       store.setInt(PreferenceKeys.kickMaxMbps, value);
+    }
+  }
+
+  void setKickTrackerStats(bool value) {
+    state = state.copyWith(kickTrackerStats: value);
+    final store = ref.read(sharedPreferencesProvider);
+    // On is the default, so it is stored as an absent key.
+    if (value) {
+      store.remove(PreferenceKeys.kickTrackerStats);
+    } else {
+      store.setBool(PreferenceKeys.kickTrackerStats, false);
     }
   }
 

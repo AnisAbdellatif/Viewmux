@@ -995,6 +995,69 @@ resolves, as a search result does; any other is resolved from Home, as a
 pasted link is, so an offline one leaves the tab on Home with Kick's answer in
 the banner rather than on an empty watch page.
 
+## KickTracker stats
+
+**KickTracker is not Kick, so none of it goes in kicksdk.** It is a separate
+site (kicktracker.anisabdellatif.me, read API `/api/v1`, contract in its repo's
+`API.md`) that polls the channels it tracks once a minute. `KickTrackerSection`
+(`ui/kick/`, both builds) sits under the channel header; the repository
+(`data/repositories/kick_tracker_repository.dart`) is web-safe and the
+transport is the only platform part: `KickTrackerClient` (dart:io, desktop)
+or `WebKickTrackerApi` (the relay's `/tracker/`).
+
+**The key is never in the repo, which is public.** It is KickPlus's key, public
+by design (public channels only; scopes `channels`, `live`, `viewers`, `chat`;
+rate-limited per address), but still not ours to publish. Desktop:
+`--dart-define=KICKTRACKER_KEY=...`. Release builds take it from the GitHub
+Actions secret `KICKTRACKER_KEY` (`release.yml`, passed through `env`, not
+interpolated); an unset secret builds a release that says "not configured".
+Web: `KICKTRACKER_KEY` in the relay's env (`app.env` on the server, by hand);
+KickTracker sends no CORS headers, so the browser cannot call it anyway.
+Without a key the section says "not configured". That key cannot read
+`followers` or `categories` (403 `out_of_scope`), which is why there is no
+follower chart; the repository reads `scopes` from the channel answer and asks
+only for what the key may read.
+
+**The relay forwards an allow-list, never a path.** `trackerUpstream` accepts
+`channels/<slug>` and its `streams`, `viewers`, `heatmap`, `now`, plus
+`streams/<digits>` and `streams/<digits>/chatters`; it rebuilds the query from
+`period`/`limit` (channels) and `from`/`window` (streams) only, parsing each
+value. Never let it pass a request path or query through: with the key attached
+that is an open proxy into whatever else the key reaches.
+
+**Nothing is fetched until the section is opened**, as comments load: the bar
+is collapsed by default and `_Body` calls `load()` after its first frame (a
+load on an autoDispose provider nobody watches yet could be thrown away).
+Successes are cached per channel for the session in the repository, so
+reopening is free; failures are not cached. "Show KickTracker stats" off means
+the section is not built at all. The setting is `Preferences.kickTrackerStats`
+on the desktop and localStorage (`viewmux.kickTrackerStats`, the gear menu in
+the header) on the web; each entry point overrides `kickTrackerEnabledProvider`.
+
+**The live chart is KickPlus's, read the same way.** While the channel is live
+the section's top chart draws viewers (left axis) and active chatters (right
+axis) over the last 5, 10 or 15 minutes (default 10); the range is both the span
+drawn and the chatter window. Each refresh is `channels/<slug>/now` for the
+stream id, then `streams/<id>?from=` and
+`streams/<id>/chatters?window=<5|10|15>&from=` in parallel, `from` being 15
+minutes back floored to the minute so the relay's per-path cache is shared by
+everyone asking in the same minute. A chatter count is aligned to the minute its
+viewer reading was taken in, or the minute before (KickPlus's
+`samplesFromApi`). Nothing is cached in the repository: it is live data.
+
+**The live refresh is scoped by `autoDispose`, like Kick follows' poll.**
+`kickTrackerLiveProvider` refreshes once a minute (KickTracker reads once a
+minute) and is watched only by the expanded section, so collapsing it, leaving
+the channel or switching tabs stops the timer. It stops itself when `/now` says
+the stream ended, and has `retry: (_, _) => null`: Riverpod 3 would otherwise
+retry a failing build on its own, hammering a rate-limited key. A failed refresh
+keeps the chart drawn; only the first answer failing shows the error. Never keep
+it alive or watch it from outside the section.
+
+**`null` is unknown, never zero** (KickTracker's own rule). The charts break
+the line at a null bucket and the summary tiles leave unknown streams out of
+their sums rather than counting them as 0.
+
 ## Icons
 
 The two platforms work nothing alike, and the Linux half is easy to get wrong.

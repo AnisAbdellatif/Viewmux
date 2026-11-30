@@ -95,6 +95,12 @@ untouched and stays read-only. Unverified against real Kick accounts so far:
 the token paste flow, followed paging and OAuth round trip were only exercised
 with fakes.
 
+## KickTracker stats
+The channel page's stats section reads KickTracker through the relay's
+`/tracker/` route, which holds the key (`KICKTRACKER_KEY` in the server's
+env, e.g. `/opt/viewmux/app.env`; see `server/README.md`). The browser setting
+is the gear menu in the header (localStorage).
+
 ## Master-playlist server
 
 Kick's HLS master playlist answers CORS only for kick.com-type origins, so the

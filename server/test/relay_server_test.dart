@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 import 'package:viewmux_relay/relay_server.dart';
+import 'package:viewmux_relay/tracker_proxy.dart';
 
 void main() {
   group('originAllowed', () {
@@ -211,12 +212,129 @@ void main() {
     });
   });
 
+  test('trackerUpstream allow-lists paths and rebuilds the query', () {
+    expect(trackerUpstream('channels/XQC', {}), 'channels/xqc');
+    expect(
+      trackerUpstream('channels/xqc/streams', {
+        'period': '30d',
+        'limit': '20',
+        'evil': '1',
+      }),
+      'channels/xqc/streams?period=30d&limit=20',
+    );
+    expect(
+      trackerUpstream('channels/xqc/viewers', {'period': '7d', 'limit': '9'}),
+      'channels/xqc/viewers?period=7d',
+    );
+    expect(
+      trackerUpstream('channels/xqc/heatmap', {'period': '7d'}),
+      'channels/xqc/heatmap',
+    );
+    expect(
+      trackerUpstream('channels/xqc/streams', {'period': 'all', 'limit': '0'}),
+      'channels/xqc/streams',
+    );
+    expect(
+      trackerUpstream('channels/XQC/now', {'from': '1'}),
+      'channels/xqc/now',
+    );
+    expect(
+      trackerUpstream('streams/42', {'from': '1796040900', 'x': 'y'}),
+      'streams/42?from=1796040900',
+    );
+    expect(
+      trackerUpstream('streams/42/chatters', {'window': '10', 'from': '5'}),
+      'streams/42/chatters?window=10&from=5',
+    );
+    expect(
+      trackerUpstream('streams/42/chatters', {'window': '7', 'from': '-1'}),
+      'streams/42/chatters',
+    );
+    for (final bad in [
+      'channels',
+      'channels/a.b',
+      'channels/xqc/chat-log/messages',
+      'channels/xqc/followers',
+      'streams/abc',
+      'streams/42/markers',
+      'streams/1234567890123',
+      'channels/xqc/now/x',
+      'live',
+      '../admin',
+    ]) {
+      expect(trackerUpstream(bad, {}), isNull, reason: bad);
+    }
+  });
+
+  group('GET /tracker over HTTP', () {
+    late HttpClient http;
+    final asked = <Uri>[];
+
+    Future<RelayServer> serve(String key) async {
+      final server = RelayServer(
+        RelayConfig(host: '127.0.0.1', port: 0, trackerKey: key),
+        trackerFetch: (u, k) async {
+          asked.add(u);
+          expect(k, key);
+          return u.path.endsWith('/gone')
+              ? (status: 404, body: '{"error":{"code":"not_found"}}')
+              : u.path.endsWith('/broken')
+              ? (status: 401, body: '{"error":{"code":"invalid_key"}}')
+              : (status: 200, body: '{"slug":"xqc"}');
+        },
+        log: (_) {},
+      );
+      await server.start();
+      return server;
+    }
+
+    setUp(() {
+      asked.clear();
+      http = HttpClient();
+    });
+    tearDown(() => http.close(force: true));
+
+    Future<(int, String)> get(RelayServer server, String path) async {
+      final req = await http.getUrl(
+        Uri.parse('http://127.0.0.1:${server.port}$path'),
+      );
+      final res = await req.close();
+      return (res.statusCode, await utf8.decodeStream(res));
+    }
+
+    test('forwards with the key, caches, maps errors', () async {
+      final server = await serve('k');
+      addTearDown(server.stop);
+      expect(await get(server, '/tracker/channels/XQC'), (
+        200,
+        '{"slug":"xqc"}',
+      ));
+      await get(server, '/tracker/channels/xqc');
+      expect(asked, [
+        Uri.parse('https://kicktracker.anisabdellatif.me/api/v1/channels/xqc'),
+      ]);
+      expect((await get(server, '/tracker/channels/gone')).$1, 404);
+      expect((await get(server, '/tracker/channels/broken')).$1, 502);
+      expect((await get(server, '/tracker/streams/x')).$1, 404);
+    });
+
+    test('no key: 503 and nothing asked', () async {
+      final server = await serve('');
+      addTearDown(server.stop);
+      expect((await get(server, '/tracker/channels/xqc')).$1, 503);
+      expect(asked, isEmpty);
+    });
+  });
+
   test('clientIp counts hops from the right', () {
     expect(
       clientIp('10.0.0.1', '1.2.3.4, 172.18.0.2', trustProxy: true, hops: 2),
       '1.2.3.4',
     );
-    expect(clientIp('10.0.0.1', '1.2.3.4', trustProxy: true, hops: 2), '1.2.3.4');
+    expect(
+      clientIp('10.0.0.1', '1.2.3.4', trustProxy: true, hops: 2),
+      '1.2.3.4',
+    );
   });
 
   test('clientIp honours X-Forwarded-For only when trusted', () {

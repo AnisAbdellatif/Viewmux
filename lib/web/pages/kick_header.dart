@@ -5,6 +5,7 @@ import '../../ui/kick/kick_find_channel.dart';
 import '../../ui/kick/kick_logo.dart';
 import '../../ui/kick/kick_theme.dart';
 import '../account/account_widgets.dart';
+import '../kick_tracker_setting.dart';
 import 'web_sidebar.dart';
 
 /// Wordmark (to the home page) and the one input the site has: a channel name.
@@ -54,6 +55,20 @@ class KickHeader extends ConsumerWidget {
                 ),
               ),
             ),
+          ),
+          // The web build's settings: one, so a menu rather than a page.
+          PopupMenuButton<void>(
+            tooltip: 'Settings',
+            icon: const Icon(Icons.settings_outlined),
+            itemBuilder: (context) => [
+              CheckedPopupMenuItem(
+                checked: ref.read(webKickTrackerEnabledProvider),
+                onTap: () => ref
+                    .read(webKickTrackerEnabledProvider.notifier)
+                    .set(!ref.read(webKickTrackerEnabledProvider)),
+                child: const Text('Show KickTracker stats'),
+              ),
+            ],
           ),
           const AccountButton(),
         ],

@@ -9,6 +9,7 @@ import 'data/services/managed_browser_service.dart';
 import 'data/services/window_service.dart';
 import 'domain/models/preferences.dart';
 import 'ui/kick/kick_data.dart';
+import 'ui/kick/kick_tracker_controller.dart';
 import 'ui/shell/widgets/app_shell.dart';
 
 Future<void> main() async {
@@ -48,6 +49,13 @@ Future<void> main() async {
         sharedPreferencesProvider.overrideWithValue(preferences),
         kickChannelSourceProvider.overrideWith(
           (ref) => ref.watch(kickApiProvider),
+        ),
+        kickTrackerTransportProvider.overrideWith(
+          (ref) => ref.watch(kickTrackerClientProvider),
+        ),
+        kickTrackerEnabledProvider.overrideWith(
+          (ref) =>
+              ref.watch(preferencesProvider.select((p) => p.kickTrackerStats)),
         ),
       ],
       child: const ViewmuxApp(),

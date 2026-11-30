@@ -10,6 +10,8 @@ import 'dart:typed_data';
 import 'dart:convert';
 import 'dart:io';
 
+import 'tracker_proxy.dart';
+
 /// Runtime configuration, read from env by `bin/relay.dart`.
 final class RelayConfig {
   const RelayConfig({
@@ -20,6 +22,7 @@ final class RelayConfig {
     this.staticDir,
     this.trustProxy = false,
     this.proxyHops = 1,
+    this.trackerKey = '',
   });
 
   final String host;
@@ -35,6 +38,9 @@ final class RelayConfig {
   /// the right of X-Forwarded-For (Caddy + kamal-proxy: 2).
   final int proxyHops;
 
+  /// KickTracker read-API key for `/tracker/`; empty answers 503.
+  final String trackerKey;
+
   factory RelayConfig.fromEnv(Map<String, String> env) {
     final origins = env['ALLOWED_ORIGINS']
         ?.split(',')
@@ -49,6 +55,7 @@ final class RelayConfig {
       staticDir: (env['STATIC_DIR'] ?? '').isEmpty ? null : env['STATIC_DIR'],
       trustProxy: (int.tryParse(env['TRUST_PROXY'] ?? '') ?? 0) > 0,
       proxyHops: int.tryParse(env['TRUST_PROXY'] ?? '') ?? 1,
+      trackerKey: env['KICKTRACKER_KEY'] ?? '',
     );
   }
 }
@@ -332,18 +339,23 @@ final class RelayServer {
   RelayServer(
     this.config, {
     Fetcher fetch = httpFetch,
+    TrackerFetcher trackerFetch = trackerHttpFetch,
     void Function(String)? log,
     this.extraRoutes,
   }) : _log = log ?? ((l) => stderr.writeln(l)),
-       _rate = RateLimiter(config.hlsRatePerMin) {
+       _rate = RateLimiter(config.hlsRatePerMin),
+       _trackerRate = RateLimiter(config.hlsRatePerMin) {
     _resolver = HlsResolver(fetch, log: _log);
+    _tracker = TrackerProxy(trackerFetch, config.trackerKey, log: _log);
   }
 
   final RelayConfig config;
   final ExtraRoutes? extraRoutes;
   final void Function(String) _log;
   final RateLimiter _rate;
+  final RateLimiter _trackerRate;
   late final HlsResolver _resolver;
+  late final TrackerProxy _tracker;
   late final HttpServer _http;
 
   int get port => _http.port;
@@ -379,6 +391,7 @@ final class RelayServer {
     final path = req.uri.path;
     if (path == '/healthz') return _text(req, 200, 'ok');
     if (path.startsWith('/hls/')) return _hls(req);
+    if (path.startsWith('/tracker/')) return _trackerRoute(req);
     if (await (extraRoutes?.call(req) ?? Future.value(false))) return;
     if (config.staticDir != null &&
         (req.method == 'GET' || req.method == 'HEAD')) {
@@ -387,30 +400,50 @@ final class RelayServer {
     return _text(req, 404, 'not found');
   }
 
-  Future<void> _hls(HttpRequest req) async {
+  /// Origin check, preflight, method and rate limit, shared by the
+  /// cross-origin GET routes. Returns the CORS headers to answer with, or
+  /// null once it has answered itself.
+  Future<Map<String, String>?> _crossOriginGet(
+    HttpRequest req,
+    RateLimiter rate,
+  ) async {
     final origin = req.headers.value('origin');
     // No Origin = same-origin fetch (or a script): allowed, no CORS headers.
     if (origin != null && !originAllowed(origin, config.allowedOrigins)) {
-      return _text(req, 403, 'origin not allowed');
+      await _text(req, 403, 'origin not allowed');
+      return null;
     }
     final cors = <String, String>{
       'access-control-allow-origin': ?origin,
       'vary': ?(origin == null ? null : 'Origin'),
     };
     if (req.method == 'OPTIONS') {
-      return _text(req, 204, '', {
+      await _text(req, 204, '', {
         ...cors,
         'access-control-allow-methods': 'GET',
       });
+      return null;
     }
-    if (req.method != 'GET') return _text(req, 405, 'method not allowed', cors);
+    if (req.method != 'GET') {
+      await _text(req, 405, 'method not allowed', cors);
+      return null;
+    }
     final ip = clientIp(
       req.connectionInfo?.remoteAddress.address ?? '?',
       req.headers.value('x-forwarded-for'),
       trustProxy: config.trustProxy,
       hops: config.proxyHops,
     );
-    if (!_rate.allow(ip)) return _text(req, 429, 'too many requests', cors);
+    if (!rate.allow(ip)) {
+      await _text(req, 429, 'too many requests', cors);
+      return null;
+    }
+    return cors;
+  }
+
+  Future<void> _hls(HttpRequest req) async {
+    final cors = await _crossOriginGet(req, _rate);
+    if (cors == null) return;
     final m = _hlsPath.firstMatch(req.uri.path);
     final slug = m == null ? null : parseSlug(m.group(1)!);
     if (slug == null) return _text(req, 404, 'unknown channel', cors);
@@ -420,6 +453,24 @@ final class RelayServer {
       ...cors,
       'cache-control': 'no-store',
     }, 'application/vnd.apple.mpegurl');
+  }
+
+  Future<void> _trackerRoute(HttpRequest req) async {
+    final cors = await _crossOriginGet(req, _trackerRate);
+    if (cors == null) return;
+    if (config.trackerKey.isEmpty) {
+      return _text(req, 503, 'kicktracker not configured', cors);
+    }
+    final upstream = trackerUpstream(
+      req.uri.path.substring('/tracker/'.length),
+      req.uri.queryParameters,
+    );
+    if (upstream == null) return _text(req, 404, 'not found', cors);
+    final r = await _tracker.get(upstream);
+    return _text(req, r.status, r.body, {
+      ...cors,
+      'cache-control': 'no-store',
+    }, 'application/json; charset=utf-8');
   }
 
   Future<void> _static(HttpRequest req) async {

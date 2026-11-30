@@ -60,6 +60,9 @@ What each destination does with a beta:
   Stables do not touch the tap yet.
 - **Builds:** `flutter build --build-name` gets only `1.2.0`, because Windows splits
   it into numeric version-resource fields; the full version is in the archive names.
+- **KickTracker key:** desktop builds get `--dart-define=KICKTRACKER_KEY` from the repository secret
+  `KICKTRACKER_KEY` (Settings → Secrets and variables → Actions). Without it the build still succeeds
+  and the stats section says KickTracker is not configured. Forks and PRs from forks never see it.
 - **pub.dev, npm, PyPI, crates.io, hex:** not used. `publish_to: none` is set, and
   nothing here publishes. If that ever changes: pre-release semver is native on
   pub.dev (tag pattern `v{{version}}` matches `v1.2.0-beta.1`, and it accepts
