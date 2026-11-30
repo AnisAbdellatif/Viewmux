@@ -59,3 +59,66 @@ final class KickTrackerStatsController
     if (ref.mounted) state = next;
   }
 }
+
+/// The live chart's readings for one channel, refreshed every
+/// [KickTrackerLive.refresh] while the channel is live. Watched only by the
+/// expanded section, so autoDispose is what stops the timer: collapsing the
+/// section, leaving the channel or switching tabs drops the last watcher.
+/// No automatic retry: a failure waits for the retry button.
+final kickTrackerLiveProvider = AsyncNotifierProvider.autoDispose
+    .family<KickTrackerLiveController, KickTrackerLive, String>(
+      KickTrackerLiveController.new,
+      retry: (_, _) => null,
+    );
+
+final class KickTrackerLiveController extends AsyncNotifier<KickTrackerLive> {
+  KickTrackerLiveController(this.slug);
+
+  final String slug;
+  Timer? _timer;
+  bool _busy = false;
+
+  @override
+  Future<KickTrackerLive> build() async {
+    ref.onDispose(() {
+      _timer?.cancel();
+      _timer = null;
+    });
+    final live = await ref.read(kickTrackerRepositoryProvider).live(slug);
+    if (live.live && ref.mounted) {
+      _timer = Timer.periodic(KickTrackerLive.refresh, (_) => _refresh());
+    }
+    return live;
+  }
+
+  bool get canRetry => switch (state.error) {
+    KickTrackerException(:final failure) => failure.transient,
+    _ => state.hasError,
+  };
+
+  /// After a failed first answer: ask again.
+  void retry() => ref.invalidateSelf();
+
+  Future<void> _refresh() async {
+    if (_busy) return;
+    _busy = true;
+    try {
+      final next = await AsyncValue.guard(
+        () => ref.read(kickTrackerRepositoryProvider).live(slug),
+      );
+      if (!ref.mounted) return;
+      if (next case AsyncData(:final value)) {
+        state = next;
+        if (!value.live) {
+          // The stream ended; nothing more to read until the section is opened again.
+          _timer?.cancel();
+          _timer = null;
+        }
+      }
+      // On error: keep the current state; one busy or unreachable minute is not
+      // worth blanking a chart that is on screen; the next tick asks again.
+    } finally {
+      _busy = false;
+    }
+  }
+}

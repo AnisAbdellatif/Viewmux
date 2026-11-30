@@ -1,8 +1,9 @@
 /// `GET /tracker/<path>`: KickTracker's read API for the web app's stats
 /// section. KickTracker sends no CORS headers, and its key must stay off the
 /// page, so this holds the key and forwards a fixed handful of read paths —
-/// the same idea as KickPlus's background worker, which allow-lists the paths
-/// its content script may ask for.
+/// `channels/<slug>` (and streams, viewers, heatmap, now) and `streams/<id>`
+/// (and chatters). The same idea as KickPlus's background worker, which
+/// allow-lists the paths its content script may ask for.
 library;
 
 import 'dart:async';
@@ -14,30 +15,47 @@ import 'relay_server.dart' show FetchResult;
 
 const trackerOrigin = 'https://kicktracker.anisabdellatif.me';
 
-final _trackerPath = RegExp(
-  r'^channels/([A-Za-z0-9_-]{1,40})(?:/(streams|viewers|heatmap))?$',
+final _channelPath = RegExp(
+  r'^channels/([A-Za-z0-9_-]{1,40})(?:/(streams|viewers|heatmap|now))?$',
 );
+final _streamPath = RegExp(r'^streams/(\d{1,12})(?:/(chatters))?$');
 const _periods = {'24h', '7d', '30d', '90d'};
+const _chatterWindows = {1, 5, 10, 15, 30};
 
 /// The KickTracker path (under `/api/v1/`) a request after `/tracker/` maps
-/// to, or null. Only the slug and two whitelisted query values reach
-/// KickTracker, and the query is rebuilt from them: anything else in the
-/// request is dropped, so this cannot be steered at other endpoints.
+/// to, or null. Only the channel slug or numeric stream id (up to 12 digits)
+/// and allow-listed query values reach KickTracker; every query value is
+/// parsed and re-serialised, and anything else in the request is dropped, so
+/// this cannot be steered at other endpoints.
 String? trackerUpstream(String path, Map<String, String> query) {
-  final m = _trackerPath.firstMatch(path);
-  if (m == null) return null;
-  final sub = m.group(2);
-  final period = query['period'];
-  final limit = int.tryParse(query['limit'] ?? '');
-  final params = {
-    if ((sub == 'streams' || sub == 'viewers') && _periods.contains(period))
-      'period': period!,
-    if (sub == 'streams' && limit != null && limit >= 1 && limit <= 100)
-      'limit': '$limit',
-  };
-  final base =
-      'channels/${m.group(1)!.toLowerCase()}${sub == null ? '' : '/$sub'}';
-  return params.isEmpty ? base : '$base?${Uri(queryParameters: params).query}';
+  if (_channelPath.firstMatch(path) case final m?) {
+    final sub = m.group(2);
+    final period = query['period'];
+    final limit = int.tryParse(query['limit'] ?? '');
+    final params = {
+      if ((sub == 'streams' || sub == 'viewers') && _periods.contains(period))
+        'period': period!,
+      if (sub == 'streams' && limit != null && limit >= 1 && limit <= 100)
+        'limit': '$limit',
+    };
+    final base =
+        'channels/${m.group(1)!.toLowerCase()}${sub == null ? '' : '/$sub'}';
+    return params.isEmpty ? base : '$base?${Uri(queryParameters: params).query}';
+  }
+  if (_streamPath.firstMatch(path) case final m?) {
+    final id = m.group(1)!;
+    final sub = m.group(2);
+    final window = int.tryParse(query['window'] ?? '');
+    final from = int.tryParse(query['from'] ?? '');
+    final params = {
+      if (sub == 'chatters' && window != null && _chatterWindows.contains(window))
+        'window': '$window',
+      if (from != null && from >= 0) 'from': '$from',
+    };
+    final base = 'streams/$id${sub == null ? '' : '/$sub'}';
+    return params.isEmpty ? base : '$base?${Uri(queryParameters: params).query}';
+  }
+  return null;
 }
 
 /// One GET to KickTracker with the key; throws on network error, timeout or

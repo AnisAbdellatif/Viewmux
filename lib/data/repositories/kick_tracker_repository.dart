@@ -64,6 +64,55 @@ final class KickTrackerRepository {
     });
   }
 
+  /// The stream on air, for the live chart: `/now`, then the stream's
+  /// readings and one chatters answer per window, in parallel. Never cached:
+  /// it is asked once a minute while the chart is open. [now] is for tests.
+  Future<KickTrackerLive> live(String slug, {DateTime? now}) async {
+    final path = 'channels/${Uri.encodeComponent(slug.toLowerCase())}/now';
+    final r = await _get(path);
+    if (r.status != 200 || r.body is! Map) {
+      throw KickTrackerException(_failureOf(r.status));
+    }
+    final body = r.body! as Map;
+    if (body['live'] != true) {
+      return const KickTrackerLive.offline();
+    }
+    final id = body['stream_id'];
+    if (id is! int) {
+      throw const KickTrackerException(KickTrackerFailure.liveOnly);
+    }
+    // Floored to the minute so the relay's one-minute cache (keyed on the path)
+    // is hit by every viewer asking in the same minute.
+    final currentSec = (now ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000;
+    final from =
+        (currentSec - KickTrackerLive.historyMinutes * 60) ~/ 60 * 60;
+
+    final [stream, ...windows] = await Future.wait([
+      _get('streams/$id?from=$from'),
+      for (final w in KickTrackerLive.windows)
+        _get('streams/$id/chatters?window=$w&from=$from'),
+    ]);
+    if (stream.status != 200) {
+      throw KickTrackerException(_failureOf(stream.status));
+    }
+    final viewers = KickTrackerSeries.fromJson(
+      stream.body is Map ? (stream.body! as Map)['viewers'] : null,
+    );
+    return KickTrackerLive(
+      live: true,
+      viewersNow: (body['viewers'] as num?)?.toInt(),
+      chattersNow: (body['active_chatters'] as num?)?.toInt(),
+      viewers: viewers,
+      chatters: viewers == null
+          ? const {}
+          : KickTrackerLive.alignChatters(viewers.t, {
+              for (var i = 0; i < windows.length; i++)
+                KickTrackerLive.windows[i]:
+                    windows[i].status == 200 ? windows[i].body : null,
+            }),
+    );
+  }
+
   Future<KickTrackerStats> _load(String slug) async {
     final path = 'channels/${Uri.encodeComponent(slug)}';
     final channel = await _get(path);

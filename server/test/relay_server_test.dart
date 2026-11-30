@@ -234,12 +234,31 @@ void main() {
       trackerUpstream('channels/xqc/streams', {'period': 'all', 'limit': '0'}),
       'channels/xqc/streams',
     );
+    expect(
+      trackerUpstream('channels/XQC/now', {'from': '1'}),
+      'channels/xqc/now',
+    );
+    expect(
+      trackerUpstream('streams/42', {'from': '1796040900', 'x': 'y'}),
+      'streams/42?from=1796040900',
+    );
+    expect(
+      trackerUpstream('streams/42/chatters', {'window': '10', 'from': '5'}),
+      'streams/42/chatters?window=10&from=5',
+    );
+    expect(
+      trackerUpstream('streams/42/chatters', {'window': '7', 'from': '-1'}),
+      'streams/42/chatters',
+    );
     for (final bad in [
       'channels',
       'channels/a.b',
       'channels/xqc/chat-log/messages',
       'channels/xqc/followers',
-      'streams/42',
+      'streams/abc',
+      'streams/42/markers',
+      'streams/1234567890123',
+      'channels/xqc/now/x',
       'live',
       '../admin',
     ]) {
@@ -296,7 +315,7 @@ void main() {
       ]);
       expect((await get(server, '/tracker/channels/gone')).$1, 404);
       expect((await get(server, '/tracker/channels/broken')).$1, 502);
-      expect((await get(server, '/tracker/streams/1')).$1, 404);
+      expect((await get(server, '/tracker/streams/x')).$1, 404);
     });
 
     test('no key: 503 and nothing asked', () async {

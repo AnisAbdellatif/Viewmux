@@ -152,6 +152,137 @@ void main() {
     flaky.answers['channels/xqc'] = (status: 200, body: _channel);
     expect((await repo.stats('xqc')).live, isTrue);
   });
+
+  group('live', () {
+    final now = DateTime.utc(2026, 11, 30, 12, 30, 40);
+    final from =
+        DateTime.utc(2026, 11, 30, 12, 15).millisecondsSinceEpoch ~/ 1000;
+
+    test('offline: /now -> live == false, only one request asked', () async {
+      final fake = _Fake({
+        'channels/xqc/now': (status: 200, body: {'slug': 'xqc', 'live': false}),
+      });
+      final repo = KickTrackerRepository(fake);
+      final res = await repo.live('XQC', now: now);
+      expect(res.live, isFalse);
+      expect(fake.asked, ['channels/xqc/now']);
+    });
+
+    test('live: loads stream and aligns chatters across windows', () async {
+      final fake = _Fake({
+        'channels/xqc/now': (
+          status: 200,
+          body: {
+            'slug': 'xqc',
+            'live': true,
+            'stream_id': 7,
+            'viewers': 1200,
+            'active_chatters': 40,
+          },
+        ),
+        'streams/7?from=$from': (
+          status: 200,
+          body: {
+            'viewers': {
+              't': [from + 60, from + 120, from + 180],
+              'avg': [1000, null, 1200],
+              'max': [1000, null, 1200],
+              'gaps': <Object>[],
+            },
+          },
+        ),
+        'streams/7/chatters?window=5&from=$from': (
+          status: 200,
+          body: {
+            'window': 5,
+            't': [from + 60, from + 120],
+            'chatters': [10, 12],
+          },
+        ),
+        'streams/7/chatters?window=10&from=$from': (status: 403, body: null),
+        'streams/7/chatters?window=15&from=$from': (
+          status: 200,
+          body: {
+            'window': 15,
+            't': [from + 60, from + 120, from + 180],
+            'chatters': [30, null, 33],
+          },
+        ),
+      });
+      final repo = KickTrackerRepository(fake);
+      final res = await repo.live('xqc', now: now);
+      expect(res.live, isTrue);
+      expect(res.viewersNow, 1200);
+      expect(res.chattersNow, 40);
+      expect(res.viewers!.avg, [1000.0, null, 1200.0]);
+      expect(res.chatters.keys.toSet(), {5, 15});
+      expect(res.chatters[5], [10, 12, 12]);
+      expect(res.chatters[15], [30, null, 33]);
+      expect(
+        fake.asked,
+        containsAll([
+          'streams/7?from=$from',
+          'streams/7/chatters?window=5&from=$from',
+          'streams/7/chatters?window=10&from=$from',
+          'streams/7/chatters?window=15&from=$from',
+        ]),
+      );
+    });
+
+    test('no stream_id throws KickTrackerException with failure liveOnly', () async {
+      final fake = _Fake({
+        'channels/xqc/now': (
+          status: 200,
+          body: {'slug': 'xqc', 'live': true},
+        ),
+      });
+      final repo = KickTrackerRepository(fake);
+      expect(
+        repo.live('xqc', now: now),
+        throwsA(
+          isA<KickTrackerException>().having(
+            (e) => e.failure,
+            'failure',
+            KickTrackerFailure.liveOnly,
+          ),
+        ),
+      );
+    });
+
+    test('/now 404 -> untracked; stream 429 -> busy', () async {
+      final untracked = KickTrackerRepository(_Fake({}));
+      expect(
+        untracked.live('xqc', now: now),
+        throwsA(
+          isA<KickTrackerException>().having(
+            (e) => e.failure,
+            'failure',
+            KickTrackerFailure.untracked,
+          ),
+        ),
+      );
+
+      final busy = KickTrackerRepository(
+        _Fake({
+          'channels/xqc/now': (
+            status: 200,
+            body: {'slug': 'xqc', 'live': true, 'stream_id': 7},
+          ),
+          'streams/7?from=$from': (status: 429, body: null),
+        }),
+      );
+      expect(
+        busy.live('xqc', now: now),
+        throwsA(
+          isA<KickTrackerException>().having(
+            (e) => e.failure,
+            'failure',
+            KickTrackerFailure.busy,
+          ),
+        ),
+      );
+    });
+  });
 }
 
 final class _Throws implements KickTrackerTransport {

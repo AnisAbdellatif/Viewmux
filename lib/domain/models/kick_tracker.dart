@@ -6,6 +6,8 @@
 /// stays null here and is never summed or drawn as 0.
 library;
 
+import 'dart:math' as math;
+
 /// One series from `/channels/<slug>/viewers`: bucket starts in unix seconds,
 /// each bucket's average and peak, and the stretches KickTracker was not
 /// collecting (drawn as breaks, not lines across).
@@ -151,6 +153,74 @@ final class KickTrackerStats {
         else
           List<int?>.filled(24, null),
     ];
+  }
+}
+
+/// The live chart's readings for the stream on air, as KickPlus draws them:
+/// the last [historyMinutes] of KickTracker's once-a-minute viewer readings
+/// and, per rolling window in [windows], the active chatters at each reading.
+final class KickTrackerLive {
+  const KickTrackerLive({
+    required this.live,
+    this.viewersNow,
+    this.chattersNow,
+    this.viewers,
+    this.chatters = const {},
+  });
+
+  /// Not live: nothing else is set.
+  const KickTrackerLive.offline() : this(live: false);
+
+  final bool live;
+
+  /// `/now`'s latest reading; null when KickTracker's is older than 5 minutes.
+  final int? viewersNow;
+
+  /// Distinct chatters in the last 5 whole minutes; null unless KickTracker
+  /// was listening to the chat all that time.
+  final int? chattersNow;
+
+  /// Readings since [historyMinutes] ago (avg is the reading). Null when the
+  /// key cannot read viewers or the answer had none.
+  final KickTrackerSeries? viewers;
+
+  /// Window (minutes) → active chatters at each of [viewers]'s readings, the
+  /// same length as its `t`. A window whose answer failed is absent.
+  final Map<int, List<int?>> chatters;
+
+  /// KickPlus's ranges: each is both the span drawn and the chatter window.
+  static const windows = [5, 10, 15];
+  static const defaultWindow = 10;
+  static const historyMinutes = 15;
+
+  /// KickTracker reads viewers once a minute; asking more often gains nothing.
+  static const refresh = Duration(minutes: 1);
+
+  /// A reading takes the count of the minute it was taken in, or of the
+  /// minute before when that minute has no entry yet (KickPlus's
+  /// `samplesFromApi`). [answers] maps window → decoded chatters body (or
+  /// null); malformed or null answers are left out.
+  static Map<int, List<int?>> alignChatters(
+    List<int> t,
+    Map<int, Object?> answers,
+  ) {
+    final result = <int, List<int?>>{};
+    for (final MapEntry(key: window, value: raw) in answers.entries) {
+      if (raw case {'t': final List ts, 'chatters': final List cs}) {
+        final len = math.min(ts.length, cs.length);
+        final byMinute = <int, int?>{
+          for (var i = 0; i < len; i++)
+            if (ts[i] case final num tn) tn.toInt(): (cs[i] as num?)?.toInt(),
+        };
+        final aligned = <int?>[];
+        for (final sec in t) {
+          final m = sec ~/ 60 * 60;
+          aligned.add(byMinute.containsKey(m) ? byMinute[m] : byMinute[m - 60]);
+        }
+        result[window] = aligned;
+      }
+    }
+    return result;
   }
 }
 
