@@ -325,4 +325,85 @@ void main() {
       expect(log, ['dismiss', 'extraAction']);
     });
   });
+
+  group('KickAccountPopover', () {
+    Widget buildHarness() => MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topRight,
+              child: KickAccountPopover(
+                anchorBuilder: (context, toggle) => TextButton(
+                  onPressed: toggle,
+                  child: const Text('anchor'),
+                ),
+                menuBuilder: (context, close) => SizedBox(
+                  width: 200,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('panel'),
+                      TextButton(
+                        onPressed: close,
+                        child: const Text('close me'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+    testWidgets('tapping the anchor opens and toggles the panel', (tester) async {
+      await tester.pumpWidget(buildHarness());
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('anchor'));
+      await tester.pumpAndSettle();
+      expect(find.text('panel'), findsOneWidget);
+
+      await tester.tap(find.text('anchor'));
+      await tester.pumpAndSettle();
+      expect(find.text('panel'), findsNothing);
+    });
+
+    testWidgets('Escape closes the panel', (tester) async {
+      await tester.pumpWidget(buildHarness());
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('anchor'));
+      await tester.pumpAndSettle();
+      expect(find.text('panel'), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('panel'), findsNothing);
+    });
+
+    testWidgets('tapping outside closes the panel', (tester) async {
+      await tester.pumpWidget(buildHarness());
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('anchor'));
+      await tester.pumpAndSettle();
+      expect(find.text('panel'), findsOneWidget);
+
+      await tester.tapAt(const Offset(5, 500));
+      await tester.pumpAndSettle();
+      expect(find.text('panel'), findsNothing);
+    });
+
+    testWidgets('close callback closes the panel', (tester) async {
+      await tester.pumpWidget(buildHarness());
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('anchor'));
+      await tester.pumpAndSettle();
+      expect(find.text('panel'), findsOneWidget);
+
+      await tester.tap(find.text('close me'));
+      await tester.pumpAndSettle();
+      expect(find.text('panel'), findsNothing);
+    });
+  });
 }

@@ -326,6 +326,8 @@ class _ProfileCard extends StatelessWidget {
                                 color: kickGreen,
                                 backgroundColor: kickLine,
                                 value: level.isLoading ? null : lvl?.progress,
+                                semanticsLabel: 'Level progress',
+                                semanticsValue: (!level.isLoading && lvl != null) ? '$pct%' : null,
                               ),
                             ),
                           CircleAvatar(
@@ -474,6 +476,7 @@ class _StreakCard extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 2),
                       child: Semantics(
                         label: 'Day ${day.number}: ${day.status.name}',
+                        excludeSemantics: true,
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -671,34 +674,49 @@ class _KickAccountPopoverState extends State<KickAccountPopover> {
       link: _link,
       child: OverlayPortal(
         controller: _controller,
-        overlayChildBuilder: (context) => CompositedTransformFollower(
-          link: _link,
-          targetAnchor: Alignment.bottomRight,
-          followerAnchor: Alignment.topRight,
-          offset: const Offset(0, 8),
-          child: Align(
-            alignment: Alignment.topRight, // so the follower takes its child's size
-            child: TapRegion(
-              groupId: _group,
-              onTapOutside: (_) => _controller.hide(),
-              child: CallbackShortcuts(
-                bindings: {
-                  const SingleActivator(LogicalKeyboardKey.escape): _controller.hide,
-                },
-                child: Focus(
-                  autofocus: true,
-                  child: ConstrainedBox(
-                    // never taller than the window below the button
-                    constraints: BoxConstraints(
-                      maxHeight: math.max(0.0, MediaQuery.sizeOf(context).height - 80),
+        overlayChildBuilder: (overlayContext) {
+          // Room left under the anchor, so the panel scrolls instead of running off the window.
+          final anchor = context.findRenderObject() as RenderBox?;
+          final anchorBottom = anchor != null && anchor.hasSize
+              ? anchor.localToGlobal(Offset(0, anchor.size.height)).dy
+              : 0.0;
+          final maxHeight = math.max(
+            0.0,
+            MediaQuery.sizeOf(overlayContext).height - anchorBottom - 16,
+          );
+          return CompositedTransformFollower(
+            link: _link,
+            targetAnchor: Alignment.bottomRight,
+            followerAnchor: Alignment.topRight,
+            offset: const Offset(0, 8),
+            child: Align(
+              alignment: Alignment.topRight, // pins the panel's top-right corner under the anchor's bottom-right
+              child: TapRegion(
+                groupId: _group,
+                onTapOutside: (_) => _controller.hide(),
+                child: CallbackShortcuts(
+                  bindings: {
+                    const SingleActivator(LogicalKeyboardKey.escape): _controller.hide,
+                  },
+                  child: FocusScope(
+                    autofocus: true,
+                    child: Semantics(
+                      container: true,
+                      label: 'Account menu',
+                      explicitChildNodes: true,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: maxHeight,
+                        ),
+                        child: widget.menuBuilder(overlayContext, _controller.hide),
+                      ),
                     ),
-                    child: widget.menuBuilder(context, _controller.hide),
                   ),
                 ),
               ),
             ),
-          ),
-        ),
+          );
+        },
         child: TapRegion(
           groupId: _group,
           child: widget.anchorBuilder(context, _controller.toggle),
