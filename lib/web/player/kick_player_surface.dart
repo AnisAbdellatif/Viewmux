@@ -208,6 +208,30 @@ class _Controls extends StatelessWidget {
                   color: c.statsOpen ? Colors.red : Colors.white,
                 ),
               ),
+              PopupMenuButton<double>(
+                tooltip: 'Playback speed',
+                onOpened: () => c.setMenuOpen(true),
+                onCanceled: () => c.setMenuOpen(false),
+                onSelected: (v) {
+                  c.setMenuOpen(false);
+                  c.setSpeed(v);
+                },
+                itemBuilder: (_) => [
+                  for (final v in KickPlayerController.speeds)
+                    CheckedPopupMenuItem<double>(
+                      value: v,
+                      checked: v == c.speed,
+                      child: Text(v == 1 ? 'Normal' : '${v}x'),
+                    ),
+                ],
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Text(
+                    '${c.speed}x',
+                    style: white.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
               PopupMenuButton<int>(
                 tooltip: 'Quality',
                 icon: const Icon(Icons.settings),

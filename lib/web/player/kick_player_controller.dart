@@ -68,6 +68,10 @@ final class KickPlayerController extends ChangeNotifier {
   double? baseline;
   bool catchingUp = false;
 
+  /// The viewer's choice. Catch-up only runs at 1x; any other speed is theirs.
+  static const speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+  double speed = 1;
+
   bool get paused => state == _api?.state('READY');
   bool get buffering => reconnecting || state == _api?.state('BUFFERING');
   bool get behindLive => latency > goLiveAfter;
@@ -217,11 +221,11 @@ final class KickPlayerController extends ChangeNotifier {
     _samples.clear();
     _ticksSincePlay = _driftTicks = 0;
     catchingUp = false;
-    _player?.setPlaybackRate(1);
+    _player?.setPlaybackRate(speed);
   }
 
   void _catchUp(IvsPlayer p, double l) {
-    if (l <= 0 || state != _api?.state('PLAYING')) return;
+    if (l <= 0 || speed != 1 || state != _api?.state('PLAYING')) return;
     final base = baseline;
     if (base == null) {
       // Skip the start-up wobble, then take the median of a window.
@@ -246,7 +250,7 @@ final class KickPlayerController extends ChangeNotifier {
       }
     } else if (drift < _releaseBelow) {
       catchingUp = false;
-      p.setPlaybackRate(1);
+      p.setPlaybackRate(speed);
     }
     if (catchingUp) p.setPlaybackRate(drift > 4 ? 1.1 : 1.05);
   }
@@ -313,6 +317,13 @@ final class KickPlayerController extends ChangeNotifier {
     _resetCatchUp();
     p.load(_stream.playbackUrl.toString());
     p.play();
+  }
+
+  void setSpeed(double v) {
+    speed = v;
+    // A different pace changes the latency on purpose: measure it afresh.
+    _resetCatchUp();
+    notifyListeners();
   }
 
   void toggleStats() {
