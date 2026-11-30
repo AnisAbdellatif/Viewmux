@@ -70,3 +70,4 @@ add one.
 | Date | Run | Failed | Missed check / fix |
 |------|-----|--------|--------------------|
 | 2026-11-29 | (local, pre-push) | `shellcheck` SC1007 on `CDPATH= cd` in `linux/packaging/*.sh`; `tool/*.sh` glob matched nothing | Item added: shellcheck over `git ls-files '*.sh'`. Fixed `CDPATH=''`. |
+| 2026-11-30 | 46400747253 | `flutter analyze`: `uri_does_not_exist` in `server/bin/relay.dart`; shellcheck SC2155 in `tool/dev_web.sh` | Local analyze passed only because `server/` had a pub get; `server/**` now excluded in `analysis_options.yaml`. Run `scripts/preflight` checks on a fresh clone state: never trust a local analyze when a nested package exists. Fixed SC2155. |

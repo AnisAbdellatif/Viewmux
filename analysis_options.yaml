@@ -18,6 +18,8 @@ analyzer:
     - ios/**
     - web/**
     - macos/**
+    # Separate package with its own analysis_options; CI never runs its pub get.
+    - server/**
 
 linter:
   # The lint rules applied to this project can be customized in the
