@@ -297,7 +297,7 @@ class _LiveSectionState extends ConsumerState<_LiveSection> {
               'No readings for this stream yet. KickTracker reads once a minute.',
               style: TextStyle(color: kickMuted),
             ),
-            SizedBox(height: 8),
+            SizedBox(height: 16),
           ],
         ),
       AsyncData(:final value) => _live(value),
@@ -397,18 +397,20 @@ class _LiveSectionState extends ConsumerState<_LiveSection> {
           'viewers and active chatters, last $_window minutes',
           top: 0,
         ),
-        Row(
+        // A Wrap, not a Row: the web build can be phone-narrow.
+        Wrap(
+          spacing: 16,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             _Legend(
               color: kickGreen,
               text: '${viewersLabel ?? '—'} viewers',
             ),
-            const SizedBox(width: 16),
             _Legend(
               color: _chattersColor,
               text: '${chattersLabel ?? '—'} chatters',
             ),
-            const Spacer(),
             SegmentedButton<int>(
               segments: [
                 for (final w in KickTrackerLive.windows)
@@ -442,6 +444,7 @@ class _LiveSectionState extends ConsumerState<_LiveSection> {
               style: TextStyle(color: kickMuted, fontSize: 12),
             ),
           ),
+        const SizedBox(height: 16),
       ],
     );
   }
