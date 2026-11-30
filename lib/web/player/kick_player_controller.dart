@@ -56,6 +56,18 @@ final class KickPlayerController extends ChangeNotifier {
   bool _activity = true;
   bool statsOpen = false;
 
+  // Catch-up: the latency a fresh load settles at is the "initial state"; if
+  // playback drifts past it (stalls that rebuffer without jumping, a throttled
+  // tab, a long pause) we speed up slightly until we are back there. Not a
+  // chase to zero: below Kick's own floor that only buys stalls.
+  static const _warmup = 10, _sampleWindow = 10; // ticks (1 s each)
+  static const _engageAbove = 1.5, _releaseBelow = 0.5; // s over baseline
+  static const _reloadAbove = 20.0; // too far to catch up gently
+  final _samples = <double>[];
+  int _ticksSincePlay = 0, _driftTicks = 0;
+  double? baseline;
+  bool catchingUp = false;
+
   bool get paused => state == _api?.state('READY');
   bool get buffering => reconnecting || state == _api?.state('BUFFERING');
   bool get behindLive => latency > goLiveAfter;
@@ -105,6 +117,7 @@ final class KickPlayerController extends ChangeNotifier {
     _stream = s;
     final p = _player!;
     _started = true;
+    _resetCatchUp();
     p.load(s.playbackUrl.toString());
     p.setMuted(needsUnmute ? true : muted);
     p.play();
@@ -186,6 +199,7 @@ final class KickPlayerController extends ChangeNotifier {
     if (p == null) return;
     var changed = false;
     final l = p.getLiveLatency().toDouble();
+    _catchUp(p, l);
     if ((l - latency).abs() >= 0.1) {
       latency = l;
       changed = true;
@@ -196,6 +210,45 @@ final class KickPlayerController extends ChangeNotifier {
     } else if (changed) {
       notifyListeners();
     }
+  }
+
+  void _resetCatchUp() {
+    baseline = null;
+    _samples.clear();
+    _ticksSincePlay = _driftTicks = 0;
+    catchingUp = false;
+    _player?.setPlaybackRate(1);
+  }
+
+  void _catchUp(IvsPlayer p, double l) {
+    if (l <= 0 || state != _api?.state('PLAYING')) return;
+    final base = baseline;
+    if (base == null) {
+      // Skip the start-up wobble, then take the median of a window.
+      if (++_ticksSincePlay <= _warmup) return;
+      _samples.add(l);
+      if (_samples.length >= _sampleWindow) {
+        baseline = (_samples..sort())[_samples.length ~/ 2];
+        _samples.clear();
+      }
+      return;
+    }
+    final drift = l - base;
+    if (drift > _reloadAbove) {
+      // Minutes behind (e.g. a long pause): a reload lands at the live edge.
+      goLive();
+    } else if (!catchingUp) {
+      // Sustained, so one slow segment does not trigger it.
+      _driftTicks = drift > _engageAbove ? _driftTicks + 1 : 0;
+      if (_driftTicks >= 3) {
+        catchingUp = true;
+        _driftTicks = 0;
+      }
+    } else if (drift < _releaseBelow) {
+      catchingUp = false;
+      p.setPlaybackRate(1);
+    }
+    if (catchingUp) p.setPlaybackRate(drift > 4 ? 1.1 : 1.05);
   }
 
   void _syncQuality() {
@@ -291,6 +344,11 @@ final class KickPlayerController extends ChangeNotifier {
       ('Buffer health', '${p.getBufferDuration().toStringAsFixed(1)} s forward'),
       ('Dropped frames', '$dropped / $decoded'),
       ('State', p.getState()),
+      if (baseline case final b?)
+        (
+          'Latency baseline',
+          '${b.toStringAsFixed(1)} s${catchingUp ? ' · catching up' : ''}',
+        ),
       if (p.getPlaybackRate() != 1) ('Speed', '${p.getPlaybackRate()}x'),
     ];
   }

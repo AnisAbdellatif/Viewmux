@@ -83,6 +83,7 @@ extension type IvsPlayer._(JSObject _o) implements JSObject {
   external num getBandwidthEstimate();
   external num getAverageBitrate();
   external num getPlaybackRate();
+  external void setPlaybackRate(num rate);
 
   external void addEventListener(String name, JSFunction fn);
   external void removeEventListener(String name, JSFunction fn);
