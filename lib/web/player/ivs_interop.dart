@@ -70,6 +70,8 @@ extension type IvsPlayer._(JSObject _o) implements JSObject {
   external num getLiveLatency();
   external num getBufferDuration();
   external num getPosition();
+  external num getDuration();
+  external void seekTo(num time);
   external String getState();
 
   external String getVersion();

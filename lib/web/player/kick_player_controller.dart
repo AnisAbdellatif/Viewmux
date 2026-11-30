@@ -50,6 +50,8 @@ final class KickPlayerController extends ChangeNotifier {
   String? error;
   double volume = 1;
   double latency = 0;
+  double position = 0;
+  double duration = 0;
   List<IvsQuality> qualities = const [];
   IvsQuality? quality;
   bool autoQuality = true;
@@ -77,6 +79,7 @@ final class KickPlayerController extends ChangeNotifier {
   static const speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
   double speed = 1;
 
+  bool get isVod => _stream.isVod;
   bool get paused => state == _api?.state('READY');
   bool get buffering => reconnecting || state == _api?.state('BUFFERING');
   bool get behindLive => latency > goLiveAfter;
@@ -93,15 +96,16 @@ final class KickPlayerController extends ChangeNotifier {
     try {
       final api = _api = await loadIvs();
       if (_disposed) return;
-      if (!api.isSupported)
+      if (!api.isSupported) {
         throw StateError('This browser cannot play IVS streams.');
+      }
       final p = _player = api.create(
         wasmWorker: '$ivsBase/amazon-ivs-wasmworker.min.js',
         wasmBinary: '$ivsBase/amazon-ivs-wasmworker.min.wasm',
       );
       p.attachHTMLVideoElement(video);
-      p.setLiveLowLatencyEnabled(true);
-      p.setRebufferToLive(true);
+      p.setLiveLowLatencyEnabled(!_stream.isVod);
+      p.setRebufferToLive(!_stream.isVod);
       _listen(api.event('ERROR'), (_) => _onError());
       _listen(api.event('QUALITY_CHANGED'), (_) => _syncQuality());
       _listen(api.event('AUDIO_BLOCKED'), (_) => _blocked());
@@ -165,6 +169,9 @@ final class KickPlayerController extends ChangeNotifier {
     if (state == api.state('PLAYING')) {
       _attempt = 0;
       reconnecting = false;
+    } else if (_started && state == api.state('ENDED') && isVod) {
+      // A recording that reached its end has ended; nothing to reconnect to.
+      ended = true;
     } else if (_started &&
         (state == api.state('IDLE') || state == api.state('ENDED'))) {
       _scheduleReconnect();
@@ -204,6 +211,12 @@ final class KickPlayerController extends ChangeNotifier {
 
   /// "Stream ended" Retry.
   void retry() {
+    if (isVod && ended && error == null && _player != null) {
+      ended = false;
+      seek(0);
+      _player!.play();
+      return;
+    }
     _retry?.cancel();
     _retry = null;
     ended = false;
@@ -225,11 +238,21 @@ final class KickPlayerController extends ChangeNotifier {
     // kept catch-up from ever starting), so the poll reconciles them.
     if (p.getState() != state) _onState();
     var changed = false;
-    final l = p.getLiveLatency().toDouble();
-    _catchUp(p, l);
-    if ((l - latency).abs() >= 0.1) {
-      latency = l;
-      changed = true;
+    if (isVod) {
+      final pos = p.getPosition().toDouble();
+      final dur = p.getDuration().toDouble();
+      if ((pos - position).abs() >= 0.25 || dur != duration) {
+        position = pos;
+        duration = dur.isFinite ? dur : 0;
+        changed = true;
+      }
+    } else {
+      final l = p.getLiveLatency().toDouble();
+      _catchUp(p, l);
+      if ((l - latency).abs() >= 0.1) {
+        latency = l;
+        changed = true;
+      }
     }
     // The browser can mute or change volume behind our back.
     if (p.isMuted() != muted || (p.getVolume() - volume).abs() > 0.01) {
@@ -343,10 +366,21 @@ final class KickPlayerController extends ChangeNotifier {
   // at a seek target the typings do not document for live streams.
   void goLive() {
     final p = _player;
-    if (p == null) return;
+    if (p == null || isVod) return;
     _resetCatchUp();
     p.load(_stream.playbackUrl.toString());
     p.play();
+  }
+
+  /// A recording only: a broadcast has nowhere to seek to.
+  void seek(double seconds) {
+    final p = _player;
+    if (p == null || !isVod) return;
+    final target = seconds.clamp(0, duration > 0 ? duration : seconds).toDouble();
+    ended = false;
+    position = target;
+    p.seekTo(target);
+    notifyListeners();
   }
 
   void setSpeed(double v) {
@@ -359,6 +393,17 @@ final class KickPlayerController extends ChangeNotifier {
   void toggleStats() {
     statsOpen = !statsOpen;
     notifyListeners();
+  }
+
+  static String clock(double s) {
+    if (!s.isFinite || s <= 0) return '0:00';
+    final totalSeconds = s.floor();
+    final hours = totalSeconds ~/ 3600;
+    final minutes = (totalSeconds % 3600) ~/ 60;
+    final seconds = (totalSeconds % 60).toString().padLeft(2, '0');
+    return hours > 0
+        ? '$hours:${minutes.toString().padLeft(2, '0')}:$seconds'
+        : '$minutes:$seconds';
   }
 
   /// Read on demand by the stats panel (once a second while open), never on
@@ -374,6 +419,7 @@ final class KickPlayerController extends ChangeNotifier {
     final dropped = p.getDroppedFrames().toInt();
     return [
       ('Channel', _stream.slug),
+      if (isVod) ('Position', '${clock(position)} / ${clock(duration)}'),
       ('Player', 'Amazon IVS ${p.getVersion()}'),
       ('Session', p.getSessionId()),
       ('Quality', '${q.name} · ${q.codecs}'),
@@ -385,17 +431,19 @@ final class KickPlayerController extends ChangeNotifier {
       ('Rendition bitrate', mbps(q.bitrate)),
       ('Average bitrate', mbps(p.getAverageBitrate())),
       ('Bandwidth estimate', mbps(p.getBandwidthEstimate())),
-      ('Live latency', '${p.getLiveLatency().toStringAsFixed(1)} s behind'),
+      if (!isVod)
+        ('Live latency', '${p.getLiveLatency().toStringAsFixed(1)} s behind'),
       (
         'Buffer health',
         '${p.getBufferDuration().toStringAsFixed(1)} s forward',
       ),
       ('Dropped frames', '$dropped / $decoded'),
       ('State', p.getState()),
-      (
-        'Latency target',
-        '${_target.toStringAsFixed(1)} s${catchingUp ? ' · catching up' : ''}',
-      ),
+      if (!isVod)
+        (
+          'Latency target',
+          '${_target.toStringAsFixed(1)} s${catchingUp ? ' · catching up' : ''}',
+        ),
       if (p.getPlaybackRate() != 1) ('Speed', '${p.getPlaybackRate()}x'),
     ];
   }

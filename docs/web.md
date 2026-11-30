@@ -14,7 +14,7 @@ platform actions (opening a link) come in as callbacks. Add shared Kick UI
 there, not in a second copy under `lib/web/`.
 
 The URL is the navigation: `/` is the home (featured live channels),
-`/<channel>` is a channel.
+`/<channel>` is a channel, `/<channel>/videos/<uuid>` is a past broadcast.
 
 ## Build and run
 
@@ -70,6 +70,8 @@ The web player drives the Amazon IVS Player Web SDK (what kick.com itself uses) 
 - Licence: the SDK is AWS Content under the AWS Customer Agreement, so it is fetched at build time and never committed (`/web/ivs/` is git-ignored).
 - Fullscreen fullscreens the document and moves the player into a full-window route, because a platform view cannot be overlaid on another element.
 - Tokens last about ten minutes: on a fatal player error the controller re-resolves the channel with backoff (1 s doubling to 30 s) and reloads; an offline channel shows "Stream ended" with Retry.
+- A past broadcast (VOD) plays Kick's own unsigned master playlist straight from `stream.kick.com` (it answers `Access-Control-Allow-Origin: *`), so it does not go through `server/`. It gets a scrubber, no catch-up and no Go live; reaching the end shows Replay instead of reconnecting.
+- An offline channel shows its page (header, About, past broadcasts, chat) with an offline card in place of the player; the card offers Watch live when the status poll sees the channel start.
 
 ## Chat
 
@@ -81,7 +83,7 @@ the chat header (`lib/web/chat/chat_server.dart`): **Dev**
 `FRAME_ANCESTORS` must list this app's origin on whichever server is chosen
 (`config/deploy*.yml` in the BetterChat repo), otherwise the browser refuses to
 show the frame; only dev lists `http://localhost:*` today. The page runs its own feed relay, so
-nothing in this repo serves chat.
+nothing in this repo serves chat. A past broadcast's page has no chat column.
 
 ## Accounts
 Optional: playback and read-only chat never need one. The header's **Sign in**
