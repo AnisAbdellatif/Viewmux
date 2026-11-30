@@ -79,12 +79,16 @@ class KickSidebar extends ConsumerWidget {
         ),
         child: Row(
           children: [
-            SizedBox(
-              width: expanded ? 44 : 40,
-              child: Icon(
-                icon,
-                size: 20,
-                color: selected ? _green : Colors.white70,
+            // Collapsed, the rail minus margins and border is 39 px: take
+            // whatever is there instead of a fixed width that overflows.
+            Flexible(
+              child: SizedBox(
+                width: 44,
+                child: Icon(
+                  icon,
+                  size: 20,
+                  color: selected ? _green : Colors.white70,
+                ),
               ),
             ),
             if (expanded)

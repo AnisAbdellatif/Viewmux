@@ -56,146 +56,163 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
       fontFeatures: const [FontFeature.tabularFigures()],
     );
 
-    return Row(
-      children: [
-        IconButton.filledTonal(
-          onPressed: playback.hasVideo ? controller.togglePlayPause : null,
-          tooltip: playback.isPlaying ? 'Pause' : 'Play',
-          icon: Icon(playback.isPlaying ? Icons.pause : Icons.play_arrow),
-        ),
-        const SizedBox(width: 8),
-        // A broadcast has no length and no position worth naming, so it gets
-        // the one thing a viewer wants to know instead: that this is now.
-        if (playback.isLive) ...[
-          const _LiveBadge(),
-          const Spacer(),
-        ] else ...[
-          Text(
-            _format(Duration(milliseconds: (_scrubbing ?? positionMs).round())),
-            style: timeStyle,
-          ),
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) => MouseRegion(
-                onEnter: (event) =>
-                    setState(() => _hoverX = event.localPosition.dx),
-                onHover: (event) =>
-                    setState(() => _hoverX = event.localPosition.dx),
-                onExit: (_) => setState(() => _hoverX = null),
-                // Clip.none so the preview can sit above the track, in the
-                // scrim's own padding, rather than inside the slider.
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    SliderTheme(
-                      // The default secondary track is barely distinguishable from the
-                      // inactive one, and a buffer you cannot see is not worth
-                      // drawing.
-                      data: SliderTheme.of(context).copyWith(
-                        secondaryActiveTrackColor: theme.colorScheme.primary
-                            .withValues(alpha: 0.35),
-                        // Material's Slider draws exactly one secondary stretch, so
-                        // it can show the read-ahead but not the disjoint regions
-                        // left behind by seeking around. This paints those on top.
-                        trackShape: _CachedRangesTrackShape(
-                          ranges: playback.cachedRanges,
-                          duration: playback.duration,
+    // Below this the fixed-width controls outgrow the row and the scrubber's
+    // Expanded goes negative, so the optional ones drop out.
+    return LayoutBuilder(
+      builder: (context, box) {
+        final compact = box.maxWidth < 700;
+        return Row(
+          children: [
+            IconButton.filledTonal(
+              onPressed: playback.hasVideo ? controller.togglePlayPause : null,
+              tooltip: playback.isPlaying ? 'Pause' : 'Play',
+              icon: Icon(playback.isPlaying ? Icons.pause : Icons.play_arrow),
+            ),
+            const SizedBox(width: 8),
+            // A broadcast has no length and no position worth naming, so it gets
+            // the one thing a viewer wants to know instead: that this is now.
+            if (playback.isLive) ...[
+              const _LiveBadge(),
+              const Spacer(),
+            ] else ...[
+              Text(
+                _format(
+                  Duration(milliseconds: (_scrubbing ?? positionMs).round()),
+                ),
+                style: timeStyle,
+              ),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) => MouseRegion(
+                    onEnter: (event) =>
+                        setState(() => _hoverX = event.localPosition.dx),
+                    onHover: (event) =>
+                        setState(() => _hoverX = event.localPosition.dx),
+                    onExit: (_) => setState(() => _hoverX = null),
+                    // Clip.none so the preview can sit above the track, in the
+                    // scrim's own padding, rather than inside the slider.
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        SliderTheme(
+                          // The default secondary track is barely distinguishable from the
+                          // inactive one, and a buffer you cannot see is not worth
+                          // drawing.
+                          data: SliderTheme.of(context).copyWith(
+                            secondaryActiveTrackColor: theme.colorScheme.primary
+                                .withValues(alpha: 0.35),
+                            // Material's Slider draws exactly one secondary stretch, so
+                            // it can show the read-ahead but not the disjoint regions
+                            // left behind by seeking around. This paints those on top.
+                            trackShape: _CachedRangesTrackShape(
+                              ranges: playback.cachedRanges,
+                              duration: playback.duration,
+                            ),
+                          ),
+                          child: Slider(
+                            value: _scrubbing ?? positionMs,
+                            max: sliderMax,
+                            // How far the read-ahead reaches. Clamped to the track: the
+                            // Slider asserts a secondary value inside its own range.
+                            secondaryTrackValue: switch (playback.bufferedTo) {
+                              final end? =>
+                                end.inMilliseconds
+                                    .clamp(0, durationMs)
+                                    .toDouble(),
+                              _ => null,
+                            },
+                            onChanged: enabled
+                                ? (value) => setState(() => _scrubbing = value)
+                                : null,
+                            onChangeEnd: enabled
+                                ? (value) {
+                                    // Not awaited. `seek` publishes the new position
+                                    // synchronously before it touches the player, so the
+                                    // thumb can be handed straight back — waiting for the
+                                    // whole seek left it pinned to the drag value, and
+                                    // with a pre-roll on an uncached target that is now
+                                    // seconds rather than milliseconds.
+                                    unawaited(
+                                      controller.seek(
+                                        Duration(milliseconds: value.round()),
+                                      ),
+                                    );
+                                    setState(() => _scrubbing = null);
+                                  }
+                                : null,
+                          ),
                         ),
-                      ),
-                      child: Slider(
-                        value: _scrubbing ?? positionMs,
-                        max: sliderMax,
-                        // How far the read-ahead reaches. Clamped to the track: the
-                        // Slider asserts a secondary value inside its own range.
-                        secondaryTrackValue: switch (playback.bufferedTo) {
-                          final end? =>
-                            end.inMilliseconds.clamp(0, durationMs).toDouble(),
-                          _ => null,
-                        },
-                        onChanged: enabled
-                            ? (value) => setState(() => _scrubbing = value)
-                            : null,
-                        onChangeEnd: enabled
-                            ? (value) {
-                                // Not awaited. `seek` publishes the new position
-                                // synchronously before it touches the player, so the
-                                // thumb can be handed straight back — waiting for the
-                                // whole seek left it pinned to the drag value, and
-                                // with a pre-roll on an uncached target that is now
-                                // seconds rather than milliseconds.
-                                unawaited(
-                                  controller.seek(
-                                    Duration(milliseconds: value.round()),
+                        if (_hoverX case final x? when enabled)
+                          Positioned(
+                            left: x.clamp(0.0, constraints.maxWidth),
+                            bottom: 38,
+                            child: FractionalTranslation(
+                              // Centred on the pointer rather than starting at
+                              // it, so the time sits over the spot it describes.
+                              translation: const Offset(-0.5, 0),
+                              child: IgnorePointer(
+                                child: _HoverTime(
+                                  label: _format(
+                                    _timeAt(
+                                      x,
+                                      constraints.maxWidth,
+                                      durationMs,
+                                    ),
                                   ),
-                                );
-                                setState(() => _scrubbing = null);
-                              }
-                            : null,
-                      ),
-                    ),
-                    if (_hoverX case final x? when enabled)
-                      Positioned(
-                        left: x.clamp(0.0, constraints.maxWidth),
-                        bottom: 38,
-                        child: FractionalTranslation(
-                          // Centred on the pointer rather than starting at
-                          // it, so the time sits over the spot it describes.
-                          translation: const Offset(-0.5, 0),
-                          child: IgnorePointer(
-                            child: _HoverTime(
-                              label: _format(
-                                _timeAt(x, constraints.maxWidth, durationMs),
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
-                  ],
+                      ],
+                    ),
+                  ),
                 ),
               ),
+              Text(_format(playback.duration), style: timeStyle),
+            ],
+            const SizedBox(width: 8),
+            // Only videos with dubs get an audio picker; one entry is noise.
+            if (!compact && playback.audioTracks.length > 1)
+              AudioMenu(
+                tracks: playback.audioTracks,
+                current: playback.audio,
+                onSelected: controller.selectAudio,
+                onOpenChanged: (open) => ref
+                    .read(controlsPinnedProvider(widget.tabId).notifier)
+                    .pin(open),
+              ),
+            // Hidden on a broadcast, which has no speed worth choosing.
+            if (!compact && !playback.isLive)
+              SpeedMenu(
+                rates: FvpPlayer.playbackRates,
+                current: playback.playbackRate,
+                onSelected: controller.setPlaybackRate,
+                onOpenChanged: (open) => ref
+                    .read(controlsPinnedProvider(widget.tabId).notifier)
+                    .pin(open),
+              ),
+            QualityMenu(
+              tracks: playback.qualities,
+              current: playback.track,
+              onSelected: controller.selectTrack,
+              onOpenChanged: (open) => ref
+                  .read(controlsPinnedProvider(widget.tabId).notifier)
+                  .pin(open),
             ),
-          ),
-          Text(_format(playback.duration), style: timeStyle),
-        ],
-        const SizedBox(width: 8),
-        // Only videos with dubs get an audio picker; one entry is noise.
-        if (playback.audioTracks.length > 1)
-          AudioMenu(
-            tracks: playback.audioTracks,
-            current: playback.audio,
-            onSelected: controller.selectAudio,
-            onOpenChanged: (open) => ref
-                .read(controlsPinnedProvider(widget.tabId).notifier)
-                .pin(open),
-          ),
-        // Hidden on a broadcast, which has no speed worth choosing.
-        if (!playback.isLive)
-          SpeedMenu(
-            rates: FvpPlayer.playbackRates,
-            current: playback.playbackRate,
-            onSelected: controller.setPlaybackRate,
-            onOpenChanged: (open) => ref
-                .read(controlsPinnedProvider(widget.tabId).notifier)
-                .pin(open),
-          ),
-        QualityMenu(
-          tracks: playback.qualities,
-          current: playback.track,
-          onSelected: controller.selectTrack,
-          onOpenChanged: (open) =>
-              ref.read(controlsPinnedProvider(widget.tabId).notifier).pin(open),
-        ),
-        _VolumeControl(
-          volume: playback.volume,
-          onChanged: controller.setVolume,
-          onToggleMute: controller.toggleMute,
-        ),
-        IconButton(
-          onPressed: ref.read(fullscreenProvider.notifier).toggle,
-          tooltip: fullscreen ? 'Exit fullscreen (Esc)' : 'Fullscreen (F)',
-          icon: Icon(fullscreen ? Icons.fullscreen_exit : Icons.fullscreen),
-        ),
-      ],
+            _VolumeControl(
+              volume: playback.volume,
+              onChanged: controller.setVolume,
+              onToggleMute: controller.toggleMute,
+              compact: compact,
+            ),
+            IconButton(
+              onPressed: ref.read(fullscreenProvider.notifier).toggle,
+              tooltip: fullscreen ? 'Exit fullscreen (Esc)' : 'Fullscreen (F)',
+              icon: Icon(fullscreen ? Icons.fullscreen_exit : Icons.fullscreen),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -344,11 +361,13 @@ class _VolumeControl extends StatelessWidget {
     required this.volume,
     required this.onChanged,
     required this.onToggleMute,
+    required this.compact,
   });
 
   final double volume;
   final ValueChanged<double> onChanged;
   final VoidCallback onToggleMute;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -362,17 +381,18 @@ class _VolumeControl extends StatelessWidget {
         ),
         // The slider is continuous, so its precision is however many pixels it
         // spans: a longer track is a finer one.
-        SizedBox(
-          width: 160,
-          child: SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              trackHeight: 3,
-              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-              overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+        if (!compact)
+          SizedBox(
+            width: 160,
+            child: SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: 3,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+              ),
+              child: Slider(value: volume, onChanged: onChanged),
             ),
-            child: Slider(value: volume, onChanged: onChanged),
           ),
-        ),
       ],
     );
   }
