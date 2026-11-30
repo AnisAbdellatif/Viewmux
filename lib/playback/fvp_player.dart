@@ -100,6 +100,19 @@ final class FvpPlayer extends ChangeNotifier {
   /// default, and what fvp's `lowLatency: 1` leaves in place.
   static const _kickLiveBufferMax = Duration(seconds: 4);
 
+  /// Catch-up, the desktop twin of the web player's: a broadcast that has
+  /// settled further behind its newest data than the latency target is played
+  /// a little fast until it is back, then returns to 1x. It must be sustained
+  /// ([_catchUpEngageAfter]) so one slow segment does not trigger it, and the
+  /// start-up wobble is skipped ([_catchUpWarmup]). If catching up runs the
+  /// stream dry, the target is raised above where it stalled, so a connection
+  /// that cannot hold the viewer's choice settles instead of looping. Kick
+  /// only; the jump above stays as the backstop for being far behind.
+  static const _catchUpWarmup = Duration(seconds: 8);
+  static const _catchUpEngageAfter = Duration(seconds: 3);
+  static const _catchUpEngageAbove = Duration(seconds: 1);
+  static const _catchUpStallMargin = Duration(milliseconds: 1500);
+
   /// Two jumps cannot happen closer together than this, so a jump that fails
   /// to recover cannot turn into a loop of jumps.
   static const _liveJumpCooldown = Duration(seconds: 5);
@@ -160,6 +173,10 @@ final class FvpPlayer extends ChangeNotifier {
   /// as far as the player can see it.
   Duration _liveEdge = Duration.zero;
   DateTime? _lastLiveJump;
+  Duration _latencyTarget = Preferences.defaultKickLatencyTarget;
+  Duration _target = Preferences.defaultKickLatencyTarget;
+  DateTime? _catchUpFrom, _driftSince;
+  bool _catchingUp = false;
   double _volume = 1;
   String? _decoder;
   String? _errorMessage;
@@ -272,6 +289,60 @@ final class FvpPlayer extends ChangeNotifier {
     _playbackRate = value;
     _player.playbackRate = value;
     notifyListeners();
+  }
+
+  /// The viewer's choice of how far behind its newest data a Kick broadcast
+  /// should sit. See [_catchUp].
+  Duration get latencyTarget => _latencyTarget;
+
+  set latencyTarget(Duration value) {
+    if (value == _latencyTarget) return;
+    _latencyTarget = _target = value;
+    _resetCatchUp();
+  }
+
+  /// Playback is currently sped up to reach the latency target.
+  bool get catchingUp => _catchingUp;
+
+  void _resetCatchUp() {
+    _catchUpFrom = DateTime.now().add(_catchUpWarmup);
+    _driftSince = null;
+    if (!_catchingUp) return;
+    _catchingUp = false;
+    _player.playbackRate = 1;
+    notifyListeners();
+  }
+
+  void _catchUp() {
+    final from = _catchUpFrom;
+    if (_video?.site != MediaSite.kick ||
+        _phase != PlaybackPhase.playing ||
+        from == null ||
+        DateTime.now().isBefore(from)) {
+      return;
+    }
+    final excess = liveLag - _target;
+    if (!_catchingUp) {
+      if (excess <= _catchUpEngageAbove) {
+        _driftSince = null;
+        return;
+      }
+      final since = _driftSince ??= DateTime.now();
+      if (DateTime.now().difference(since) < _catchUpEngageAfter) return;
+      _catchingUp = true;
+      _driftSince = null;
+      notifyListeners();
+    } else if (excess <= Duration.zero) {
+      _catchingUp = false;
+      _player.playbackRate = 1;
+      notifyListeners();
+      return;
+    }
+    _player.playbackRate = excess.inSeconds > 5
+        ? 1.5
+        : excess.inSeconds > 2
+        ? 1.25
+        : 1.1;
   }
 
   /// How far behind the live edge playback has drifted, or zero for a video.
@@ -472,6 +543,9 @@ final class FvpPlayer extends ChangeNotifier {
     _isLive = video.isLive;
     _liveEdge = Duration.zero;
     _lastLiveJump = null;
+    _target = _latencyTarget;
+    _catchingUp = false;
+    _resetCatchUp();
     _decoder = null;
     _errorMessage = null;
     // Assigned rather than routed through _setPhase, which stays silent when
@@ -968,6 +1042,7 @@ final class FvpPlayer extends ChangeNotifier {
       // A broadcast that has lost ground is put back at the edge rather than
       // left to play out an ever-growing delay.
       if (_isLive && liveLag > _liveLagLimit) _jumpToLive();
+      if (_isLive) _catchUp();
       notifyListeners();
     });
   }
@@ -1156,6 +1231,14 @@ final class FvpPlayer extends ChangeNotifier {
       phase = PlaybackPhase.buffering;
     }
     if (_phase == phase) return;
+    if (_catchingUp &&
+        _phase == PlaybackPhase.playing &&
+        phase == PlaybackPhase.buffering) {
+      _target = liveLag + _catchUpStallMargin > _target
+          ? liveLag + _catchUpStallMargin
+          : _target;
+      _resetCatchUp();
+    }
     _phase = phase;
     notifyListeners();
   }

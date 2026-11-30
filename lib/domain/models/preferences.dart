@@ -17,6 +17,7 @@ final class Preferences {
     this.cookieFile,
     this.cacheWindow = defaultCacheWindow,
     this.startBuffer = defaultStartBuffer,
+    this.kickLatencyTarget = defaultKickLatencyTarget,
     this.kickLowLatency = true,
     this.hardwareDecoding = true,
     this.kickMaxMbps,
@@ -84,6 +85,9 @@ final class Preferences {
   /// pushed further behind by waiting.
   final Duration startBuffer;
 
+  /// Applies live, to tabs already playing a Kick broadcast.
+  final Duration kickLatencyTarget;
+
   /// Hard ceiling on Kick's download rate in Mbps, or null for none. Kick
   /// sends 2-second segments that arrive in bursts far above the stream's own
   /// bitrate (about 8.4 Mbps nominal); with a cap, segments are paced through
@@ -117,6 +121,16 @@ final class Preferences {
   /// Enough to be a real head start without the wait being noticeable.
   /// libmdk's own default is one second.
   static const defaultStartBuffer = Duration(seconds: 2);
+
+  /// How far behind its own newest data a Kick broadcast is sped up to sit;
+  /// see `FvpPlayer.latencyTarget`. Matches the web player's default.
+  static const defaultKickLatencyTarget = Duration(seconds: 1);
+  static const offeredKickLatencyTargets = [
+    Duration(seconds: 1),
+    Duration(seconds: 2),
+    Duration(seconds: 3),
+    Duration(seconds: 5),
+  ];
 
   /// Offered in settings. Zero means start decoding the moment anything
   /// arrives, which is the fastest start and the most fragile.
@@ -197,6 +211,7 @@ final class Preferences {
     Object? cookieFile = _keep,
     Object? cacheWindow = _keep,
     Duration? startBuffer,
+    Duration? kickLatencyTarget,
     bool? kickLowLatency,
     bool? hardwareDecoding,
     Object? kickMaxMbps = _keep,
@@ -218,6 +233,7 @@ final class Preferences {
         ? this.cacheWindow
         : cacheWindow as Duration?,
     startBuffer: startBuffer ?? this.startBuffer,
+    kickLatencyTarget: kickLatencyTarget ?? this.kickLatencyTarget,
     kickLowLatency: kickLowLatency ?? this.kickLowLatency,
     hardwareDecoding: hardwareDecoding ?? this.hardwareDecoding,
     kickMaxMbps: identical(kickMaxMbps, _keep)
@@ -249,6 +265,7 @@ final class Preferences {
           cookieFile == other.cookieFile &&
           cacheWindow == other.cacheWindow &&
           startBuffer == other.startBuffer &&
+          kickLatencyTarget == other.kickLatencyTarget &&
           kickLowLatency == other.kickLowLatency &&
           hardwareDecoding == other.hardwareDecoding &&
           kickMaxMbps == other.kickMaxMbps &&
@@ -264,6 +281,7 @@ final class Preferences {
     cookieFile,
     cacheWindow,
     startBuffer,
+    kickLatencyTarget,
     kickLowLatency,
     hardwareDecoding,
     kickMaxMbps,
