@@ -103,6 +103,12 @@ void main() {
     }
     expect(full.copyWith(), full);
     expect(full.copyWith().hashCode, full.hashCode);
+    // Follows compare by value, not by list identity.
+    final sameFollows = full.copyWith(
+      kickFollows: [KickFollow(slug: 'XQC', name: 'xQc')],
+    );
+    expect(sameFollows, full);
+    expect(sameFollows.hashCode, full.hashCode);
   });
 
   group('PreferencesController kick follows', () {

@@ -55,14 +55,24 @@ final managedBrowserServiceProvider = Provider<ManagedBrowserService>(
 /// `firefox:` for the managed browser because that is yt-dlp's reader for any
 /// Gecko profile, and a path rather than a profile name so it can never
 /// collide with a profile the viewer uses themselves.
+///
+/// Selects the two fields it reads rather than watching every preference.
+/// The list it returns is new each time, so any rebuild reads as a change —
+/// and following a Kick channel would otherwise rebuild yt-dlp's service and
+/// throw away `VideoRepository`'s cache with it.
 final cookieArgumentsProvider = Provider<List<String>>((ref) {
-  final preferences = ref.watch(preferencesProvider);
-  return switch (preferences.cookieSource) {
+  final (:source, :file) = ref.watch(
+    preferencesProvider.select(
+      (preferences) =>
+          (source: preferences.cookieSource, file: preferences.cookieFile),
+    ),
+  );
+  return switch (source) {
     Preferences.managedBrowser => [
       '--cookies-from-browser',
       ref.watch(managedBrowserServiceProvider).cookiesArgument,
     ],
-    Preferences.cookieFileSource => switch (preferences.cookieFile) {
+    Preferences.cookieFileSource => switch (file) {
       final path? => ['--cookies', path],
       _ => const [],
     },

@@ -57,4 +57,23 @@ abstract final class KickLink {
     if (_reserved.contains(slug) || !_slug.hasMatch(slug)) return null;
     return slug;
   }
+
+  /// A channel from a `kick.com/<channel>` link *or* a bare name, with an
+  /// `@` in front or not, lower-cased; null if it can be neither.
+  ///
+  /// Only for fields that are about Kick already, such as following a
+  /// channel. The bar at the top must keep using [channelOf]: there a bare
+  /// word is a search, and a slug looks exactly like one.
+  static String? channelOrNameOf(String input) {
+    final trimmed = input.trim();
+    if (channelOf(trimmed) case final slug?) return slug;
+    // A link without the scheme, the way people copy it from an address bar.
+    if (channelOf('https://$trimmed') case final slug?) return slug;
+    final name = (trimmed.startsWith('@') ? trimmed.substring(1) : trimmed)
+        .toLowerCase();
+    if (name.isEmpty || _reserved.contains(name) || !_slug.hasMatch(name)) {
+      return null;
+    }
+    return name;
+  }
 }
