@@ -5,6 +5,8 @@
 /// (`test/kick_chat_reducer_test.dart`). What each op means is
 /// `docs/core-protocol.md`, "Operations"; the web page's `applyOp` in
 /// `site/app.js` is the reference for drawing them, and this follows it.
+/// The moderation log is folded here too, from `mod` lines and
+/// `deleted: 'deleted'` updates.
 library;
 
 import '../../../domain/models/kick_chat.dart';
@@ -16,7 +18,14 @@ typedef _Json = Map<String, Object?>;
 ///
 /// Ops it does not know are skipped, as the protocol asks; so are updates
 /// and removals for rows it does not have.
-KickChatState reduceChatOps(KickChatState state, List<Object?> ops) {
+KickChatState reduceChatOps(
+  KickChatState state,
+  List<Object?> ops, {
+  DateTime? now,
+}) {
+  final at = now ?? DateTime.now();
+  List<ModLogEntry>? added;
+
   // One copy of the list per batch, however many ops touch it.
   List<ChatRow>? rows;
   List<ChatRow> mutableRows() => rows ??= [...state.rows];
@@ -36,22 +45,37 @@ KickChatState reduceChatOps(KickChatState state, List<Object?> ops) {
           heldBack++;
           if (row is ChatMessage) unseen++;
         }
+        if (row is ChatLine) {
+          if (ModLogEntry.fromLine(row, at) case final e?) {
+            (added ??= []).add(e);
+          }
+        }
       case 'update':
         final list = mutableRows();
-        final at = _indexOf(list, op['id']);
-        if (at == -1) break;
-        if ((list[at], op['patch']) case (
+        final idx = _indexOf(list, op['id']);
+        if (idx == -1) break;
+        if ((list[idx], op['patch']) case (
           final ChatMessage message,
           final _Json patch,
         )) {
-          list[at] = message.patched(patch);
+          if (patch['deleted'] == 'deleted' && message.deleted != 'deleted') {
+            (added ??= []).add(
+              ModLogEntry(
+                at: at,
+                action: ModAction.deleted,
+                target: message.username,
+                text: chatPlainText(message.parts),
+              ),
+            );
+          }
+          list[idx] = message.patched(patch);
         }
       case 'remove':
         final list = mutableRows();
-        final at = _indexOf(list, op['id']);
-        if (at == -1) break;
-        if (at >= list.length - heldBack) heldBack--;
-        list.removeAt(at);
+        final idx = _indexOf(list, op['id']);
+        if (idx == -1) break;
+        if (idx >= list.length - heldBack) heldBack--;
+        list.removeAt(idx);
       case 'trim':
         // Always the oldest rows, oldest first.
         if (op['ids'] case final List<Object?> ids when ids.isNotEmpty) {
@@ -104,6 +128,13 @@ KickChatState reduceChatOps(KickChatState state, List<Object?> ops) {
     heldBack: heldBack.clamp(0, (list ?? state.rows).length),
     unseen: unseen,
     verified: verified == null ? null : Set.unmodifiable(verified),
+    modLog: added == null
+        ? null
+        : List.unmodifiable(
+            [...added.reversed, ...state.modLog].take(
+              KickChatState.modLogLimit,
+            ),
+          ),
   );
 }
 

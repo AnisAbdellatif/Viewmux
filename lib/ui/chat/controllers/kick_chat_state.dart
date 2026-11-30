@@ -80,7 +80,11 @@ final class KickChatState {
     this.status,
     this.channelInfo,
     this.userCard,
+    this.modLog = const [],
   });
+
+  /// The most moderation actions kept for one chat session.
+  static const modLogLimit = 200;
 
   /// Nothing open: the tab's video is not a Kick channel, or its chat
   /// column has never been opened.
@@ -122,6 +126,10 @@ final class KickChatState {
   final ChatChannel? channelInfo;
   final OpenUserCard? userCard;
 
+  /// Moderation actions since this chat was opened, newest first, at most
+  /// [modLogLimit]. Session-only: Kick sends no history of them.
+  final List<ModLogEntry> modLog;
+
   /// How many of [rows], from the oldest, are drawn.
   int get visibleCount => rows.length - heldBack;
 
@@ -142,6 +150,7 @@ final class KickChatState {
     Object? status = _keep,
     Object? channelInfo = _keep,
     Object? userCard = _keep,
+    List<ModLogEntry>? modLog,
   }) => KickChatState(
     channel: identical(channel, _keep) ? this.channel : channel as String?,
     failure: identical(failure, _keep) ? this.failure : failure as String?,
@@ -160,5 +169,6 @@ final class KickChatState {
     userCard: identical(userCard, _keep)
         ? this.userCard
         : userCard as OpenUserCard?,
+    modLog: modLog ?? this.modLog,
   );
 }
