@@ -3,9 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../config/providers.dart';
 import '../../../domain/models/kick_emote.dart';
-import '../controllers/kick_chat_controller.dart';
 import 'chat_inline.dart';
 
 /// The chat's message box, with an emote and emoji picker above it.
@@ -13,11 +11,27 @@ import 'chat_inline.dart';
 /// Signed out it stays a disabled box that says so: watching a chat never
 /// needs an account, only talking in it does. The picker opens inline rather
 /// than as a popup — the column is too narrow to anchor one to.
+///
+/// Shared by the desktop chat and the web one: each hands in its own account
+/// state, emote source and send path, so nothing here knows which it is in.
 class ChatComposer extends ConsumerStatefulWidget {
-  const ChatComposer({required this.channel, required this.tabId, super.key});
+  const ChatComposer({
+    required this.signedIn,
+    required this.emotes,
+    required this.onSend,
+    this.signedOutHint = 'Sign in to Kick in Settings to chat',
+    super.key,
+  });
 
-  final String channel;
-  final int tabId;
+  final bool signedIn;
+
+  /// The emote sets the chat accepts; a failure should read as an empty list.
+  final FutureProvider<List<KickEmoteSet>> emotes;
+
+  /// Sends the wire text; returns Kick's refusal, or null once it went.
+  final Future<String?> Function(String text) onSend;
+
+  final String signedOutHint;
 
   @override
   ConsumerState<ChatComposer> createState() => _ChatComposerState();
@@ -70,7 +84,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
 
     final found = <_Suggestion>[];
     try {
-      final sets = await ref.read(kickEmotesProvider(widget.channel).future);
+      final sets = await ref.read(widget.emotes.future);
       final emotes =
           [for (final set in sets) ...set.emotes]
               .where((e) => e.name.toLowerCase().contains(query))
@@ -115,9 +129,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
       _sending = true;
       _error = null;
     });
-    final error = await ref
-        .read(kickChatProvider(widget.tabId).notifier)
-        .send(text);
+    final error = await widget.onSend(text);
     if (!mounted) return;
     setState(() {
       _sending = false;
@@ -143,7 +155,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
 
   @override
   Widget build(BuildContext context) {
-    final signedIn = ref.watch(kickAuthProvider.select((a) => a.value != null));
+    final signedIn = widget.signedIn;
     final theme = Theme.of(context);
     // Scrolls rather than overflows when the window is too short for the
     // picker or the suggestions; reversed so the box itself stays in view.
@@ -161,9 +173,10 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
               SizedBox(
                 height: 440,
                 child: _Picker(
-                  channel: widget.channel,
+                  emotes: widget.emotes,
                   text: _text,
                   onEmote: (e) => _insert('${_text.encode(e)} '),
+                  onEmoji: _insert,
                 ),
               ),
             Padding(
@@ -197,7 +210,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
                         counterText: '',
                         hintText: signedIn
                             ? 'Send a message'
-                            : 'Sign in to Kick in Settings to chat',
+                            : widget.signedOutHint,
                         prefixIcon: IconButton(
                           tooltip: 'Emotes and emoji',
                           icon: Icon(
@@ -328,26 +341,37 @@ class _SuggestionList extends StatelessWidget {
   }
 }
 
-/// Kick emotes in one tab, Unicode emoji in the other.
-class _Picker extends StatelessWidget {
+/// Kick emotes in one tab, Unicode emoji in the other, each with a box that
+/// filters what is above it.
+class _Picker extends StatefulWidget {
   const _Picker({
-    required this.channel,
+    required this.emotes,
     required this.text,
     required this.onEmote,
+    required this.onEmoji,
   });
 
-  final String channel;
+  final FutureProvider<List<KickEmoteSet>> emotes;
   final TextEditingController text;
   final ValueChanged<KickEmote> onEmote;
+  final ValueChanged<String> onEmoji;
 
   static const _background = Color(0xFF12151B);
+
+  @override
+  State<_Picker> createState() => _PickerState();
+}
+
+class _PickerState extends State<_Picker> {
+  var _emoteQuery = '';
+  var _emojiQuery = '';
 
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
       length: 2,
       child: ColoredBox(
-        color: _background,
+        color: _Picker._background,
         child: Column(
           children: [
             const TabBar(
@@ -359,28 +383,40 @@ class _Picker extends StatelessWidget {
             Expanded(
               child: TabBarView(
                 children: [
-                  _EmoteGrid(channel: channel, onPick: onEmote),
-                  EmojiPicker(
-                    textEditingController: text,
-                    config: const Config(
-                      height: null,
-                      emojiViewConfig: EmojiViewConfig(
-                        columns: 8,
-                        backgroundColor: _background,
-                      ),
-                      categoryViewConfig: CategoryViewConfig(
-                        backgroundColor: _background,
-                      ),
-                      // Only for its search button; backspace is the keyboard's.
-                      bottomActionBarConfig: BottomActionBarConfig(
-                        showBackspaceButton: false,
-                        backgroundColor: _background,
-                        buttonColor: _background,
-                      ),
-                      searchViewConfig: SearchViewConfig(
-                        backgroundColor: _background,
-                      ),
+                  _Searchable(
+                    hint: 'Search emotes',
+                    onChanged: (q) => setState(() => _emoteQuery = q),
+                    child: _EmoteGrid(
+                      emotes: widget.emotes,
+                      query: _emoteQuery,
+                      onPick: widget.onEmote,
                     ),
+                  ),
+                  _Searchable(
+                    hint: 'Search emoji',
+                    onChanged: (q) => setState(() => _emojiQuery = q),
+                    child: _emojiQuery.trim().isEmpty
+                        ? EmojiPicker(
+                            textEditingController: widget.text,
+                            config: const Config(
+                              height: null,
+                              emojiViewConfig: EmojiViewConfig(
+                                columns: 8,
+                                backgroundColor: _Picker._background,
+                              ),
+                              categoryViewConfig: CategoryViewConfig(
+                                backgroundColor: _Picker._background,
+                              ),
+                              // The box below replaces the built-in search.
+                              bottomActionBarConfig: BottomActionBarConfig(
+                                enabled: false,
+                              ),
+                            ),
+                          )
+                        : _EmojiResults(
+                            query: _emojiQuery.trim(),
+                            onPick: widget.onEmoji,
+                          ),
                   ),
                 ],
               ),
@@ -392,62 +428,155 @@ class _Picker extends StatelessWidget {
   }
 }
 
-class _EmoteGrid extends ConsumerWidget {
-  const _EmoteGrid({required this.channel, required this.onPick});
+/// [child] with a text box under it that reports each change.
+class _Searchable extends StatelessWidget {
+  const _Searchable({
+    required this.hint,
+    required this.onChanged,
+    required this.child,
+  });
 
-  final String channel;
+  final String hint;
+  final ValueChanged<String> onChanged;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Expanded(child: child),
+        Padding(
+          padding: const EdgeInsets.all(8),
+          child: TextField(
+            onChanged: onChanged,
+            decoration: InputDecoration(
+              hintText: hint,
+              isDense: true,
+              border: const OutlineInputBorder(),
+              prefixIcon: const Icon(Icons.search, size: 18),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _EmojiResults extends StatelessWidget {
+  const _EmojiResults({required this.query, required this.onPick});
+
+  final String query;
+  final ValueChanged<String> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<Emoji>>(
+      // A new query is a new future, so a slow answer cannot show for a newer one.
+      key: ValueKey(query),
+      future: EmojiPickerUtils().searchEmoji(query, defaultEmojiSet),
+      builder: (context, snapshot) {
+        final found = snapshot.data;
+        if (found == null) return const SizedBox.shrink();
+        if (found.isEmpty) return const Center(child: Text('No emoji found.'));
+        return GridView.count(
+          crossAxisCount: 8,
+          padding: const EdgeInsets.all(8),
+          children: [
+            for (final e in found)
+              Tooltip(
+                message: e.name,
+                child: InkWell(
+                  onTap: () => onPick(e.emoji),
+                  child: Center(
+                    child: Text(e.emoji, style: const TextStyle(fontSize: 24)),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _EmoteGrid extends ConsumerWidget {
+  const _EmoteGrid({
+    required this.emotes,
+    required this.query,
+    required this.onPick,
+  });
+
+  final FutureProvider<List<KickEmoteSet>> emotes;
+  final String query;
   final ValueChanged<KickEmote> onPick;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final sets = ref.watch(kickEmotesProvider(channel));
+    final sets = ref.watch(emotes);
     return sets.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (_, _) => const Center(child: Text('Could not load emotes.')),
-      data: (sets) => sets.isEmpty
-          ? const Center(child: Text('No emotes available.'))
-          : ListView(
-              padding: const EdgeInsets.all(8),
-              children: [
-                for (final set in sets) ...[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
-                    child: Text(
-                      set.name,
-                      style: Theme.of(context).textTheme.labelMedium,
+      data: (all) {
+        final q = query.trim().toLowerCase();
+        final sets = [
+          for (final set in all)
+            (
+              name: set.name,
+              emotes: [
+                for (final e in set.emotes)
+                  if (e.name.toLowerCase().contains(q)) e,
+              ],
+            ),
+        ].where((set) => set.emotes.isNotEmpty).toList();
+        return sets.isEmpty
+            ? Center(
+                child: Text(
+                  all.isEmpty ? 'No emotes available.' : 'No emotes found.',
+                ),
+              )
+            : ListView(
+                padding: const EdgeInsets.all(8),
+                children: [
+                  for (final set in sets) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
+                      child: Text(
+                        set.name,
+                        style: Theme.of(context).textTheme.labelMedium,
+                      ),
                     ),
-                  ),
-                  Wrap(
-                    spacing: 4,
-                    runSpacing: 4,
-                    children: [
-                      for (final emote in set.emotes)
-                        Tooltip(
-                          message: emote.subscribersOnly
-                              ? '${emote.name} (subscribers)'
-                              : emote.name,
-                          child: InkWell(
-                            onTap: () => onPick(emote),
-                            borderRadius: BorderRadius.circular(4),
-                            child: Padding(
-                              padding: const EdgeInsets.all(2),
-                              child: Opacity(
-                                opacity: emote.subscribersOnly ? 0.45 : 1,
-                                child: ChatImage(
-                                  url: emote.url,
-                                  height: 32,
-                                  width: 32,
-                                  fallback: emote.name,
+                    Wrap(
+                      spacing: 4,
+                      runSpacing: 4,
+                      children: [
+                        for (final emote in set.emotes)
+                          Tooltip(
+                            message: emote.subscribersOnly
+                                ? '${emote.name} (subscribers)'
+                                : emote.name,
+                            child: InkWell(
+                              onTap: () => onPick(emote),
+                              borderRadius: BorderRadius.circular(4),
+                              child: Padding(
+                                padding: const EdgeInsets.all(2),
+                                child: Opacity(
+                                  opacity: emote.subscribersOnly ? 0.45 : 1,
+                                  child: ChatImage(
+                                    url: emote.url,
+                                    height: 32,
+                                    width: 32,
+                                    fallback: emote.name,
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                    ],
-                  ),
+                      ],
+                    ),
+                  ],
                 ],
-              ],
-            ),
+              );
+      },
     );
   }
 }

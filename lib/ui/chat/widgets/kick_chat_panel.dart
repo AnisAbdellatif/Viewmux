@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../config/providers.dart';
 import '../controllers/kick_chat_controller.dart';
 import 'chat_composer.dart';
 import 'chat_look.dart';
@@ -173,7 +174,13 @@ class _KickChatPanelState extends ConsumerState<KickChatPanel> {
             ),
             const Divider(height: 1),
             Expanded(child: body),
-            ChatComposer(channel: widget.channel, tabId: widget.tabId),
+            ChatComposer(
+              signedIn: ref.watch(
+                kickAuthProvider.select((a) => a.value != null),
+              ),
+              emotes: kickEmotesProvider(widget.channel),
+              onSend: ref.read(kickChatProvider(widget.tabId).notifier).send,
+            ),
           ],
         ),
       ),
