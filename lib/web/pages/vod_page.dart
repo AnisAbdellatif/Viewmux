@@ -30,6 +30,7 @@ class VodPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final vod = ref.watch(kickVodProvider(uuid));
+    final slug = vod.value?.slug ?? channel;
     web.document.title = '${vod.value?.title ?? channel} - Viewmux';
     return Scaffold(
       backgroundColor: kickPage,
@@ -59,19 +60,19 @@ class VodPage extends ConsumerWidget {
                   ),
                 },
                 videos: KickVideosSection(
-                  channel: channel,
+                  channel: slug,
                   currentUuid: uuid,
                   onOpen: (v) => Navigator.pushReplacementNamed(
                     context,
-                    '/$channel/videos/${v.uuid}',
+                    '/$slug/videos/${v.uuid}',
                   ),
                 ),
                 about: KickAboutSection(
-                  channel: channel,
+                  channel: slug,
                   fallbackBio: vod.value?.bio,
                   onOpenLink: openExternal,
                 ),
-                nav: WebSidebar(currentSlug: channel),
+                nav: WebSidebar(currentSlug: slug),
               ),
             },
           ),

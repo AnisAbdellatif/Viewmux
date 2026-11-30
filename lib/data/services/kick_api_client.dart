@@ -143,7 +143,7 @@ final class KickApiClient implements KickChannelSource {
     );
     final video = KickVideo.fromJson(Map<String, Object?>.from(raw));
     final source = video?.source;
-    if (video == null || source == null) {
+    if (video == null || source == null || video.channel == null) {
       throw const KickException('That Kick video cannot be played.');
     }
     final variants = sdk.Website.parseHlsMaster(

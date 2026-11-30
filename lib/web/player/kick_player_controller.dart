@@ -128,12 +128,15 @@ final class KickPlayerController extends ChangeNotifier {
   }
 
   void _loadStream(WebKickStream s) {
+    // A recording reloaded after an error picks up where it was, not at 0.
+    final resumeAt = s.isVod ? position : 0.0;
     _stream = s;
     final p = _player!;
     _started = true;
     _target = _initialTarget;
     _resetCatchUp();
     p.load(s.playbackUrl.toString());
+    if (resumeAt > 0) p.seekTo(resumeAt);
     p.setMuted(needsUnmute ? true : muted);
     p.play();
   }
@@ -200,8 +203,11 @@ final class KickPlayerController extends ChangeNotifier {
       final s = await resolve();
       if (_disposed) return;
       _loadStream(s);
-    } on WebKickException {
+    } on WebKickException catch (e) {
       ended = true;
+      // A recording that can no longer be resolved is an error, not an end:
+      // Replay would seek a player with nothing loaded.
+      if (isVod) error = '$e';
       reconnecting = false;
       notifyListeners();
     } on Object {
@@ -376,7 +382,8 @@ final class KickPlayerController extends ChangeNotifier {
   void seek(double seconds) {
     final p = _player;
     if (p == null || !isVod) return;
-    final target = seconds.clamp(0, duration > 0 ? duration : seconds).toDouble();
+    final upper = duration > 0 ? duration : double.infinity;
+    final target = seconds.clamp(0.0, upper).toDouble();
     ended = false;
     position = target;
     p.seekTo(target);

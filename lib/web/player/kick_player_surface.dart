@@ -330,6 +330,7 @@ class _ScrubberState extends State<_Scrubber> {
     return Slider(
       value: (_drag ?? c.position).clamp(0, c.duration),
       max: c.duration,
+      semanticFormatterCallback: KickPlayerController.clock,
       onChangeStart: (_) => c.setMenuOpen(true),
       onChanged: (v) => setState(() => _drag = v),
       onChangeEnd: (v) {
