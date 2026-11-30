@@ -218,6 +218,9 @@ final class KickPlayerController extends ChangeNotifier {
   void _tick() {
     final p = _player;
     if (p == null) return;
+    // State events were not reaching _onState (state stayed empty, which also
+    // kept catch-up from ever starting), so the poll reconciles them.
+    if (p.getState() != state) _onState();
     var changed = false;
     final l = p.getLiveLatency().toDouble();
     _catchUp(p, l);
