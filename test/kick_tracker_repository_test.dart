@@ -26,9 +26,11 @@ void main() {
   test('loads every part, parses it, then serves the cache', () async {
     final fake = _Fake({
       'channels/xqc': (status: 200, body: _channel),
-      'channels/xqc/streams?period=30d&limit=100': (
+      'channels/xqc/streams?period=90d&limit=500': (
         status: 200,
         body: {
+          'from': 1700000000,
+          'to': 1707777777,
           'streams': [
             {
               'id': 1,
@@ -39,44 +41,25 @@ void main() {
               'avg_viewers': 742.5,
               'peak_viewers': 1001,
               'hours_watched': null,
+              'follower_gain': 15,
               'excluded': false,
             },
             {'id': 'bad'},
           ],
         },
       ),
-      'channels/xqc/viewers?period=7d': (
-        status: 200,
-        body: {
-          't': [1, 2, 3],
-          'avg': [10, null],
-          'max': [12, null, 5],
-          'gaps': [
-            [2, 3],
-          ],
-        },
-      ),
-      'channels/xqc/heatmap': (
-        status: 200,
-        body: {
-          'values': List.generate(
-            7,
-            (d) => List.generate(24, (h) => d == 0 ? h : null),
-          ),
-        },
-      ),
     });
     final repo = KickTrackerRepository(fake);
     final stats = await repo.stats('XQC');
     expect(stats.live, isTrue);
-    expect(stats.timezone, 'Africa/Tunis');
+    expect(stats.streamsFrom, 1700000000);
+    expect(stats.streamsTo, 1707777777);
     expect(stats.streams, hasLength(1));
     final s = stats.streams!.single;
-    expect((s.live, s.peakViewers, s.hoursWatched), (true, 1001, null));
-    expect(stats.viewers!.avg, [10, null, null]);
-    expect(stats.viewers!.gaps, [(2, 3)]);
-    expect(stats.heatmap![0][5], 5);
-    expect(stats.heatmap![1][5], isNull);
+    expect(
+      (s.live, s.peakViewers, s.hoursWatched, s.followerGain),
+      (true, 1001, null, 15),
+    );
 
     final before = fake.asked.length;
     expect(identical(await repo.stats('xqc'), stats), isTrue);
@@ -92,10 +75,10 @@ void main() {
           'scopes': ['channels'],
         },
       ),
-      'channels/xqc/streams?period=30d&limit=100': (status: 403, body: null),
+      'channels/xqc/streams?period=90d&limit=500': (status: 403, body: null),
     });
     final stats = await KickTrackerRepository(fake).stats('xqc');
-    expect((stats.streams, stats.viewers, stats.heatmap), (null, null, null));
+    expect(stats.streams, isNull);
     expect(fake.asked, hasLength(2));
   });
 
@@ -130,7 +113,10 @@ void main() {
       await failure(
         _Fake({
           'channels/xqc': (status: 200, body: _channel),
-          'channels/xqc/heatmap': (status: 429, body: null),
+          'channels/xqc/streams?period=90d&limit=500': (
+            status: 429,
+            body: null,
+          ),
         }),
       ),
       KickTrackerFailure.busy,

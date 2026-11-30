@@ -660,6 +660,8 @@ do not "fix" it with either URL. `duration` is milliseconds; the list's
 `start_time` has no zone and is UTC (`parseKickTime`), the single answer's
 has one. The two answers nest the stream and the video the opposite way
 round; kicksdk's `ChannelVideo` flattens both (and `_flattenVideo` on web).
+The channel page shows only the latest three (`latestShown`); the endpoint
+takes no limit, so the rest arrive and are dropped.
 
 **Kick resolves through its own API, not yt-dlp.** `KickApiClient` reads
 `/api/v2/channels/<slug>` for `playback_url`, then fetches that HLS master and
@@ -824,6 +826,22 @@ only asks it to `open` the channel (after the frame, as comments load); the
 controller closes the session when the tab's video becomes anything other
 than that channel, and `TabsController.release` invalidates it with the
 tab's other providers. Don't move the session into a widget.
+
+**The moderation log is session-only, and desktop-only for now.** Kick sends
+no history of moderation, so `KickChatState.modLog` holds what this chat saw
+since it was opened: `mod` lines (bans, timeouts, unbans, chat clears, with the
+moderator when Kick names one) and `update { deleted: 'deleted' }` on a message
+row, folded in `reduceChatOps`, newest first, at most 200. It lives in the
+tab's chat state, not the rows, because trims drop rows and the log should
+outlive them; the viewer's own `clear` does not empty it. It depends on the
+defaults `showModeration: true` and `deletedMessages: 'gray'`: under 'remove'
+a deletion arrives as a bare `remove` with no reason, and is not logged.
+Kick does not say who deleted a message. The panel keeps the message list
+mounted (an `IndexedStack`) behind the Chat | Moderation switch so it keeps
+its scroll and hold. The web chat is BetterChat's page in a cross-origin
+iframe that sends the host no ops, so the web build has no log until
+BetterChat's `embed=1` page posts its moderation ops to the parent — a
+BetterChat change, not one to make here.
 
 **Dispose a session; never just drop it.** A `ChatEngine` holds Dart timers,
 an `HttpClient` and kicksdk's connection to Kick's chat feed, and they keep
@@ -1099,15 +1117,16 @@ Actions secret `KICKTRACKER_KEY` (`release.yml`, passed through `env`, not
 interpolated); an unset secret builds a release that says "not configured".
 Web: `KICKTRACKER_KEY` in the relay's env (`app.env` on the server, by hand);
 KickTracker sends no CORS headers, so the browser cannot call it anyway.
-Without a key the section says "not configured". That key cannot read
-`followers` or `categories` (403 `out_of_scope`), which is why there is no
-follower chart; the repository reads `scopes` from the channel answer and asks
-only for what the key may read.
+Without a key the section says "not configured". KickPlus's key cannot read
+`followers` or `categories` (403 `out_of_scope`). The repository reads
+`scopes` from the channel answer and asks only for what the key may read, and
+KickTracker leaves out of each stream the figures a scope does not cover — so
+the Follower gain card appears exactly when the key has `followers`.
 
 **The relay forwards an allow-list, never a path.** `trackerUpstream` accepts
-`channels/<slug>` and its `streams`, `viewers`, `heatmap`, `now`, plus
+`channels/<slug>` and its `streams` and `now`, plus
 `streams/<digits>` and `streams/<digits>/chatters`; it rebuilds the query from
-`period`/`limit` (channels) and `from`/`window` (streams) only, parsing each
+`period`/`limit` (streams only; `limit` up to 500, the API's maximum) and `from`/`window` (streams) only, parsing each
 value. Never let it pass a request path or query through: with the key attached
 that is an open proxy into whatever else the key reaches.
 
@@ -1140,9 +1159,34 @@ retry a failing build on its own, hammering a rate-limited key. A failed refresh
 keeps the chart drawn; only the first answer failing shows the error. Never keep
 it alive or watch it from outside the section.
 
-**`null` is unknown, never zero** (KickTracker's own rule). The charts break
-the line at a null bucket and the summary tiles leave unknown streams out of
-their sums rather than counting them as 0.
+**`null` is unknown, never zero** (KickTracker's own rule). The chart breaks
+the line at a null bucket. Each card's figure is taken over the streams that
+recorded it, never counting a missing one as 0, and a card whose figure no
+stream recorded is not drawn at all.
+
+**Under the live chart are summary cards, and nothing else.** Streams,
+airtime, average and peak viewers, hours watched, follower gain, messages,
+average unique chatters per stream and messages per hour live, over the last
+30 days (`KickTrackerStats.current`, `KickTrackerPeriod`). The 7-day viewers
+chart, the recent-streams list and the weekday × hour heatmap were removed at
+the user's request, with the `viewers` and `heatmap` requests and their relay
+entries; a miss now costs two requests (channel, streams).
+
+**Unique chatters cannot be summed, so the card is an average.** The API has
+a distinct-chatter count per stream and none per period; adding the streams'
+counts would count a regular once per stream. Hence "Avg unique chatters /
+stream". If KickTracker ever adds a period-level distinct count, use that.
+
+**"vs previous" compares two equal periods from one request, or nothing.**
+`streams?period=90d&limit=500` (30d would not reach the period before) is
+split by `started_at` at the answer's own `to` minus 30 and 60 days; excluded
+streams count in neither. `KickTrackerStats.previous` is null — and every pill
+hidden — when the answer does not cover the whole previous period: `from` is
+later than 60 days back (a clamped key) or the 500-stream limit cut into it. A
+part of a period compared with a whole one would be a confident wrong
+percentage. A previous figure that is unknown or not positive also hides its
+pill (`percentChange`). A current period cut the same way is labelled "only
+since <date>".
 
 ## Kick Daily Rewards
 

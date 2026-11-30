@@ -7,6 +7,7 @@ import 'channel_points.dart';
 import 'chat_composer.dart';
 import 'chat_look.dart';
 import 'chat_message_list.dart';
+import 'chat_moderation_log.dart';
 import 'chat_pin_banner.dart';
 import 'chat_user_card.dart';
 
@@ -36,6 +37,10 @@ class KickChatPanel extends ConsumerStatefulWidget {
 
 class _KickChatPanelState extends ConsumerState<KickChatPanel> {
   final _cardPortal = OverlayPortalController();
+
+  /// View state; the log itself is in the tab's chat state so switching back
+  /// and forth loses nothing.
+  bool _moderation = false;
 
   /// Where the open user card is anchored, in the overlay's coordinates.
   Offset? _cardAt;
@@ -111,7 +116,8 @@ class _KickChatPanelState extends ConsumerState<KickChatPanel> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (chat.pin case final pin? when chat.settings.showPinned)
+            if (chat.pin case final pin?
+                when !_moderation && chat.settings.showPinned)
               ChatPinBanner(
                 pin: pin,
                 collapsed: chat.pinCollapsed,
@@ -119,7 +125,16 @@ class _KickChatPanelState extends ConsumerState<KickChatPanel> {
                 look: look,
               ),
             Expanded(
-              child: ChatMessageList(tabId: widget.tabId, onUserTap: _openCard),
+              // A stack, so the list keeps its scroll position and hold
+              // while the log is shown.
+              child: IndexedStack(
+                index: _moderation ? 1 : 0,
+                sizing: StackFit.expand,
+                children: [
+                  ChatMessageList(tabId: widget.tabId, onUserTap: _openCard),
+                  ChatModerationLog(tabId: widget.tabId),
+                ],
+              ),
             ),
           ],
         ),
@@ -154,12 +169,25 @@ class _KickChatPanelState extends ConsumerState<KickChatPanel> {
               padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
               child: Row(
                 children: [
-                  const Expanded(
-                    child: Text(
-                      'Stream chat',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: SegmentedButton<bool>(
+                        segments: const [
+                          ButtonSegment(value: false, label: Text('Chat')),
+                          ButtonSegment(value: true, label: Text('Moderation')),
+                        ],
+                        selected: {_moderation},
+                        showSelectedIcon: false,
+                        onSelectionChanged: (s) =>
+                            setState(() => _moderation = s.first),
+                        style: SegmentedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          foregroundColor: const Color(0xFFA9ADB5),
+                          selectedForegroundColor: Colors.black,
+                          selectedBackgroundColor: const Color(0xFF53FC18),
+                        ),
                       ),
                     ),
                   ),

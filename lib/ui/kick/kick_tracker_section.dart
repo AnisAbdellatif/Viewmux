@@ -11,7 +11,7 @@ import 'kick_tracker_controller.dart';
 const _chattersColor = Color(0xffb18cff); // KickPlus's chatters line
 
 /// KickTracker's figures for the channel, under its header: a collapsed bar
-/// until clicked, so nobody pays four requests for a section they never open.
+/// until clicked, so nobody pays for requests in a section they never open.
 /// While live, the top chart refreshes once a minute, and only while the
 /// section is expanded.
 /// Not built at all while "Show KickTracker stats" is off. Both builds draw it.
@@ -167,70 +167,88 @@ class _Stats extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final counted = stats.counted.toList();
-    final airtime = counted.fold(Duration.zero, (a, s) => a + s.airtime);
-    // Average over the streams that recorded viewers: Σ hours watched over
-    // their airtime. Unknown figures are left out, never counted as zero.
-    final watched = counted.where((s) => s.hoursWatched != null);
-    final watchedHours = watched.fold(0.0, (a, s) => a + s.hoursWatched!);
-    final watchedAirtime = watched.fold(
-      0.0,
-      (a, s) => a + s.airtime.inSeconds / 3600,
-    );
-    final peaks = counted.map((s) => s.peakViewers).nonNulls;
-    final streams = stats.streams;
-    final viewers = stats.viewers;
-    final heatmap = stats.heatmap;
-    final window = stats.streamsCapped
-        ? 'latest ${KickTrackerStats.streamsLimit} streams'
-        : 'last 30 days';
+    final cur = stats.current;
+    final prev = stats.previous;
+    final since = stats.currentSince;
+    final caption = since != null
+        ? 'only since ${_date(since.toLocal())}'
+        : stats.previous != null
+        ? 'compared with the 30 days before'
+        : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _LiveSection(slug: stats.slug),
-        if (streams != null)
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              _Tile('Streams', '${counted.length}', window),
-              _Tile('Airtime', _duration(airtime), window),
-              _Tile(
-                'Avg viewers',
-                watchedAirtime > 0
-                    ? groupedCount((watchedHours / watchedAirtime).round())
-                    : '—',
-                'across streams',
+        if (stats.streams != null) ...[
+          _Heading('Last 30 days', caption, top: 0),
+          _StatGrid(
+            cards: [
+              _StatCard(
+                'Streams',
+                Icons.videocam_outlined,
+                groupedCount(cur.streams),
+                percentChange(cur.streams, prev?.streams),
               ),
-              _Tile(
-                'Peak viewers',
-                peaks.isEmpty ? '—' : groupedCount(peaks.reduce(math.max)),
-                window,
+              _StatCard(
+                'Airtime',
+                Icons.schedule,
+                _duration(cur.airtime),
+                percentChange(cur.airtime.inSeconds, prev?.airtime.inSeconds),
               ),
-              _Tile(
-                'Hours watched',
-                watched.isEmpty ? '—' : compactCount(watchedHours.round()),
-                window,
-              ),
+              if (cur.avgViewers case final avgViewers?)
+                _StatCard(
+                  'Avg viewers',
+                  Icons.visibility_outlined,
+                  groupedCount(avgViewers.round()),
+                  percentChange(avgViewers, prev?.avgViewers),
+                ),
+              if (cur.peakViewers case final peakViewers?)
+                _StatCard(
+                  'Peak viewers',
+                  Icons.show_chart,
+                  groupedCount(peakViewers),
+                  percentChange(peakViewers, prev?.peakViewers),
+                ),
+              if (cur.hoursWatched case final hoursWatched?)
+                _StatCard(
+                  'Hours watched',
+                  Icons.hourglass_bottom,
+                  compactCount(hoursWatched.round()),
+                  percentChange(hoursWatched, prev?.hoursWatched),
+                ),
+              if (cur.followerGain case final g?)
+                _StatCard(
+                  'Follower gain',
+                  Icons.person_add_alt,
+                  '${g > 0 ? '+' : ''}${groupedCount(g)}',
+                  percentChange(g, prev?.followerGain),
+                ),
+              if (cur.messages case final messages?)
+                _StatCard(
+                  'Messages',
+                  Icons.chat_bubble_outline,
+                  compactCount(messages),
+                  percentChange(messages, prev?.messages),
+                ),
+              if (cur.avgUniqueChatters case final avgUniqueChatters?)
+                _StatCard(
+                  'Avg unique chatters / stream',
+                  Icons.people_outline,
+                  groupedCount(avgUniqueChatters.round()),
+                  percentChange(avgUniqueChatters, prev?.avgUniqueChatters),
+                ),
+              if (cur.messagesPerHour case final messagesPerHour?)
+                _StatCard(
+                  'Messages per hour live',
+                  Icons.speed,
+                  groupedCount(messagesPerHour.round()),
+                  percentChange(messagesPerHour, prev?.messagesPerHour),
+                ),
             ],
           ),
-        if (viewers != null && viewers.hasData) ...[
-          const _Heading('Viewers', 'last 7 days, your time'),
-          _Chart(data: _weekChart(viewers)),
         ],
-        if (streams != null && streams.isNotEmpty) ...[
-          const _Heading('Recent streams', null),
-          _StreamList(streams: streams.take(8).toList()),
-        ],
-        if (heatmap != null && heatmap.any((r) => r.any((v) => v != null))) ...[
-          _Heading(
-            'When they stream',
-            'average viewers by hour, ${stats.timezone ?? 'UTC'}',
-          ),
-          _Heatmap(values: heatmap),
-        ],
-        if (streams == null && viewers == null && heatmap == null)
+        if (stats.streams == null)
           const Text(
             'KickTracker has nothing to show for this channel yet.',
             style: TextStyle(color: kickMuted),
@@ -352,7 +370,6 @@ class _LiveSectionState extends ConsumerState<_LiveSection> {
       from: from,
       to: to,
       gaps: v.gaps,
-      axis: _TimeAxis.minutes,
       left: [(values: slicedViewers, color: kickGreen, width: 2, fill: true)],
       right: slicedChatters == null
           ? null
@@ -465,36 +482,164 @@ class _Legend extends StatelessWidget {
   );
 }
 
-class _Tile extends StatelessWidget {
-  const _Tile(this.label, this.value, this.caption);
-  final String label, value, caption;
+class _StatGrid extends StatelessWidget {
+  const _StatGrid({required this.cards});
+  final List<_StatCard> cards;
 
   @override
-  Widget build(BuildContext context) => Container(
-    width: 150,
-    padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(
-      color: kickPage,
-      borderRadius: BorderRadius.circular(8),
-      border: Border.all(color: kickLine),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: const TextStyle(color: kickMuted, fontSize: 12)),
-        const SizedBox(height: 4),
-        Text(
-          value,
-          style: const TextStyle(
-            color: kickGreen,
-            fontSize: 22,
-            fontWeight: FontWeight.w800,
-          ),
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final cols = math.max(1, (constraints.maxWidth + 12) ~/ (220 + 12));
+      final width = (constraints.maxWidth - 12 * (cols - 1)) / cols;
+      return Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        children: [for (final c in cards) SizedBox(width: width, child: c)],
+      );
+    },
+  );
+}
+
+class _StatCard extends StatelessWidget {
+  const _StatCard(this.label, this.icon, this.value, this.change);
+  final String label;
+  final IconData icon;
+  final String value;
+  final double? change;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    label:
+        '$label $value${change == null ? '' : ', ${change!.toStringAsFixed(1)} percent vs previous'}',
+    excludeSemantics: true,
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: kickPage,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: kickLine),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const ColoredBox(color: kickGreen, child: SizedBox(height: 3)),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: kickGreen.withValues(alpha: .12),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: SizedBox(
+                          width: 32,
+                          height: 32,
+                          child: Icon(icon, color: kickGreen, size: 18),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: kickMuted,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  // Scaled down rather than clipped on a phone-narrow page.
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      value,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 28,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  if (change != null) ...[
+                    const SizedBox(height: 10),
+                    _TrendPill(change!),
+                  ],
+                ],
+              ),
+            ),
+          ],
         ),
-        Text(caption, style: const TextStyle(color: kickMuted, fontSize: 11)),
-      ],
+      ),
     ),
   );
+}
+
+class _TrendPill extends StatelessWidget {
+  const _TrendPill(this.change);
+  final double change;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = change > 0
+        ? kickGreen
+        : change < 0
+        ? kickRed
+        : kickMuted;
+    final icon = change > 0
+        ? Icons.trending_up
+        : change < 0
+        ? Icons.trending_down
+        : Icons.trending_flat;
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: .15),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 14, color: color),
+                  const SizedBox(width: 4),
+                  Text(
+                    '${change.abs().toStringAsFixed(1)}%',
+                    style: TextStyle(
+                      color: color,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          const Text(
+            'vs previous',
+            style: TextStyle(color: kickMuted, fontSize: 12),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _Heading extends StatelessWidget {
@@ -526,8 +671,6 @@ class _Heading extends StatelessWidget {
 
 // ---- Chart ------------------------------------------------------------------
 
-enum _TimeAxis { days, minutes }
-
 /// One line on a [_Chart], its values aligned with the chart's `t`.
 typedef _Line = ({List<double?> values, Color color, double width, bool fill});
 
@@ -540,7 +683,6 @@ final class _ChartData {
     required this.from,
     required this.to,
     required this.left,
-    required this.axis,
     required this.tooltip,
     required this.semantics,
     this.right,
@@ -551,7 +693,6 @@ final class _ChartData {
   final List<_Line> left;
   final _Line? right;
   final List<(int, int)> gaps;
-  final _TimeAxis axis;
 
   /// The tooltip's lines for reading [i].
   final List<String> Function(int i) tooltip;
@@ -593,47 +734,6 @@ class _ChartState extends State<_Chart> {
       ),
     ),
   );
-}
-
-_ChartData _weekChart(KickTrackerSeries s) => _ChartData(
-  t: s.t,
-  from: s.t.first,
-  to: s.t.last,
-  gaps: s.gaps,
-  axis: _TimeAxis.days,
-  left: [
-    (
-      values: s.max,
-      color: kickGreen.withValues(alpha: .35),
-      width: 1,
-      fill: false,
-    ),
-    (values: s.avg, color: kickGreen, width: 2, fill: true),
-  ],
-  tooltip: (i) {
-    final at = DateTime.fromMillisecondsSinceEpoch(s.t[i] * 1000);
-    return [
-      '${_weekdays[at.weekday - 1]} ${_date(at)}, ${_clock(at)}',
-      switch ((s.avg[i], s.max[i])) {
-        (final avg?, final max?) =>
-          '${groupedCount(avg.round())} avg · ${groupedCount(max.round())} peak',
-        (final avg?, null) => '${groupedCount(avg.round())} avg',
-        _ => 'Offline or not recorded',
-      },
-    ];
-  },
-  semantics: _summary(s),
-);
-
-String _summary(KickTrackerSeries s) {
-  final avg = s.avg.nonNulls;
-  final peak = s.max.nonNulls;
-  return [
-    'Viewers over the last 7 days',
-    if (avg.isNotEmpty)
-      'average ${groupedCount((avg.reduce((a, b) => a + b) / avg.length).round())}',
-    if (peak.isNotEmpty) 'peak ${groupedCount(peak.reduce(math.max).round())}',
-  ].join(', ');
 }
 
 class _ChartPainter extends CustomPainter {
@@ -708,36 +808,18 @@ class _ChartPainter extends CustomPainter {
     }
 
     // X axis labels
-    switch (d.axis) {
-      case _TimeAxis.days:
-        var day = DateTime.fromMillisecondsSinceEpoch(d.from * 1000);
-        day = DateTime(day.year, day.month, day.day + 1);
-        while (day.millisecondsSinceEpoch ~/ 1000 < d.to) {
-          final dx = x(day.millisecondsSinceEpoch ~/ 1000);
-          canvas.drawLine(Offset(dx, plot.top), Offset(dx, plot.bottom), grid);
-          _text(
-            canvas,
-            '${_weekdays[day.weekday - 1]} ${day.day}',
-            Offset(dx + 4, plot.bottom + 4),
-            align: Alignment.topLeft,
-            maxRight: size.width,
-          );
-          day = DateTime(day.year, day.month, day.day + 1);
-        }
-      case _TimeAxis.minutes:
-        _text(
-          canvas,
-          '-${((d.to - d.from) / 60).round()} min',
-          Offset(plot.left, plot.bottom + 4),
-          align: Alignment.topLeft,
-        );
-        _text(
-          canvas,
-          'now',
-          Offset(plot.right, plot.bottom + 4),
-          align: Alignment.topRight,
-        );
-    }
+    _text(
+      canvas,
+      '-${((d.to - d.from) / 60).round()} min',
+      Offset(plot.left, plot.bottom + 4),
+      align: Alignment.topLeft,
+    );
+    _text(
+      canvas,
+      'now',
+      Offset(plot.right, plot.bottom + 4),
+      align: Alignment.topRight,
+    );
 
     for (final (from, to) in d.gaps) {
       final cFrom = from.clamp(d.from, d.to);
@@ -917,235 +999,8 @@ double _niceStep(double raw) {
   return 10 * mag;
 }
 
-// ---- Recent streams ---------------------------------------------------------
-
-class _StreamList extends StatelessWidget {
-  const _StreamList({required this.streams});
-  final List<KickTrackerStream> streams;
-
-  @override
-  Widget build(BuildContext context) {
-    final top = streams.map((s) => s.peakViewers ?? 0).fold(1, math.max);
-    return Column(
-      children: [
-        for (final s in streams)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 92,
-                  child: Text(
-                    _date(s.startedAt.toLocal()),
-                    style: const TextStyle(color: kickMuted, fontSize: 13),
-                  ),
-                ),
-                Expanded(
-                  flex: 3,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              s.category ?? 'No category',
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          if (s.live) const _Badge('LIVE', kickGreen),
-                          if (s.excluded) const _Badge('EXCLUDED', kickMuted),
-                        ],
-                      ),
-                      Text(
-                        [
-                          _duration(s.airtime),
-                          if (s.messages case final m?)
-                            '${compactCount(m)} messages',
-                          if (s.uniqueChatters case final c?)
-                            '${compactCount(c)} chatters',
-                        ].join(' · '),
-                        style: const TextStyle(color: kickMuted, fontSize: 12),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  flex: 2,
-                  child: Tooltip(
-                    message: s.peakViewers == null
-                        ? 'Viewers not recorded'
-                        : '${groupedCount(s.avgViewers?.round() ?? 0)} average'
-                              ' · ${groupedCount(s.peakViewers!)} peak',
-                    child: _Bar(
-                      avg: (s.avgViewers ?? 0) / top,
-                      peak: (s.peakViewers ?? 0) / top,
-                      label: s.avgViewers == null
-                          ? '—'
-                          : compactCount(s.avgViewers!.round()),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _Badge extends StatelessWidget {
-  const _Badge(this.text, this.color);
-  final String text;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.only(left: 6),
-    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-    decoration: BoxDecoration(
-      color: color,
-      borderRadius: BorderRadius.circular(4),
-    ),
-    child: Text(
-      text,
-      style: const TextStyle(
-        color: Colors.black,
-        fontSize: 10,
-        fontWeight: FontWeight.w800,
-      ),
-    ),
-  );
-}
-
-/// The average as a solid bar over the peak as a faint one, both against
-/// the busiest stream in the list.
-class _Bar extends StatelessWidget {
-  const _Bar({required this.avg, required this.peak, required this.label});
-  final double avg, peak;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Expanded(
-        child: SizedBox(
-          height: 10,
-          child: Stack(
-            children: [
-              Container(
-                decoration: BoxDecoration(
-                  color: kickLine,
-                  borderRadius: BorderRadius.circular(5),
-                ),
-              ),
-              FractionallySizedBox(
-                widthFactor: peak.clamp(0, 1),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: kickGreen.withValues(alpha: .3),
-                    borderRadius: BorderRadius.circular(5),
-                  ),
-                ),
-              ),
-              FractionallySizedBox(
-                widthFactor: avg.clamp(0, 1),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: kickGreen,
-                    borderRadius: BorderRadius.circular(5),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-      SizedBox(
-        width: 48,
-        child: Text(
-          label,
-          textAlign: TextAlign.right,
-          style: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-      ),
-    ],
-  );
-}
-
-// ---- Weekday × hour heatmap -------------------------------------------------
-
-class _Heatmap extends StatelessWidget {
-  const _Heatmap({required this.values});
-  final List<List<int?>> values;
-
-  @override
-  Widget build(BuildContext context) {
-    final top = values.expand((r) => r).nonNulls.fold(1, math.max);
-    const label = TextStyle(color: kickMuted, fontSize: 11);
-    return Column(
-      children: [
-        for (var d = 0; d < 7; d++)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 3),
-            child: Row(
-              children: [
-                SizedBox(width: 36, child: Text(_weekdays[d], style: label)),
-                for (var h = 0; h < 24; h++)
-                  Expanded(
-                    child: Tooltip(
-                      message:
-                          '${_weekdays[d]} ${h.toString().padLeft(2, '0')}:00 · '
-                          '${switch (values[d][h]) {
-                            final v? => '${groupedCount(v)} avg viewers',
-                            null => 'no readings',
-                          }}',
-                      child: Container(
-                        height: 18,
-                        margin: const EdgeInsets.symmetric(horizontal: 1.5),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(3),
-                          color: switch (values[d][h]) {
-                            null => kickPage,
-                            // Floor of .12 so the quietest hour on air still
-                            // reads apart from an hour with no readings.
-                            final v => Color.lerp(
-                              kickLine,
-                              kickGreen,
-                              .12 + .88 * v / top,
-                            ),
-                          },
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        Row(
-          children: [
-            const SizedBox(width: 36),
-            for (var h = 0; h < 24; h++)
-              Expanded(
-                child: Text(
-                  h % 6 == 0 ? '${h.toString().padLeft(2, '0')}h' : '',
-                  style: label,
-                ),
-              ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
 // ---- Formats ----------------------------------------------------------------
 
-const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const _months = [
   'Jan',
   'Feb',

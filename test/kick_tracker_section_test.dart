@@ -21,6 +21,46 @@ final class _FakeTransport implements KickTrackerTransport {
         },
       );
     }
+    if (path.startsWith('channels/xqc/streams')) {
+      final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      return (
+        status: 200,
+        body: {
+          'from': nowSec - 90 * 86400,
+          'to': nowSec,
+          'streams': [
+            {
+              'id': 101,
+              'started_at': DateTime.fromMillisecondsSinceEpoch(
+                (nowSec - 86400) * 1000,
+                isUtc: true,
+              ).toIso8601String(),
+              'airtime_s': 7200,
+              'avg_viewers': 500.0,
+              'peak_viewers': 800,
+              'hours_watched': 1000.0,
+              'messages': 5000,
+              'unique_chatters': 250,
+              'excluded': false,
+            },
+            {
+              'id': 100,
+              'started_at': DateTime.fromMillisecondsSinceEpoch(
+                (nowSec - 40 * 86400) * 1000,
+                isUtc: true,
+              ).toIso8601String(),
+              'airtime_s': 7200,
+              'avg_viewers': 400.0,
+              'peak_viewers': 700,
+              'hours_watched': 800.0,
+              'messages': 4000,
+              'unique_chatters': 200,
+              'excluded': false,
+            },
+          ],
+        },
+      );
+    }
     if (path == 'channels/xqc/now') {
       return (
         status: 200,
@@ -128,6 +168,38 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.textContaining('Not live right now'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  });
+
+  testWidgets('stat cards: shows cards with vs previous, omits null cards', (
+    tester,
+  ) async {
+    final fake = _FakeTransport()..isLive = false;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          kickTrackerTransportProvider.overrideWithValue(fake),
+          kickTrackerEnabledProvider.overrideWithValue(true),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(child: KickTrackerSection(slug: 'xqc')),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Channel stats'));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Messages'), findsOneWidget);
+    expect(find.text('Avg unique chatters / stream'), findsOneWidget);
+    expect(find.text('vs previous'), findsWidgets);
+    expect(find.text('Follower gain'), findsNothing);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump();

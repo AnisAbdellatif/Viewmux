@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5,6 +7,9 @@ import '../../domain/models/kick_video.dart';
 import 'kick_data.dart';
 import 'kick_theme.dart';
 import 'kick_video_card.dart';
+
+/// How many past broadcasts the channel page shows.
+const latestShown = 3;
 
 /// A channel's past broadcasts as a grid. Both builds draw it; the platform
 /// decides what opening one does.
@@ -36,6 +41,7 @@ class KickVideosSection extends ConsumerWidget {
             'No past broadcasts.',
             style: TextStyle(color: kickMuted),
           ),
+          // Kick lists newest first and its endpoint takes no limit.
           AsyncData(:final value) => GridView.builder(
             shrinkWrap: true,
             primary: false,
@@ -46,7 +52,7 @@ class KickVideosSection extends ConsumerWidget {
               crossAxisSpacing: 16,
               mainAxisSpacing: 16,
             ),
-            itemCount: value.length,
+            itemCount: math.min(value.length, latestShown),
             itemBuilder: (_, i) => KickVideoCard(
               video: value[i],
               current: value[i].uuid == currentUuid,

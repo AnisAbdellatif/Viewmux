@@ -53,7 +53,7 @@ final class KickTrackerRepository {
   final _cache = <String, KickTrackerStats>{};
   final _inflight = <String, Future<KickTrackerStats>>{};
 
-  /// Four requests on a miss (channel, streams, viewers, heatmap), none after.
+  /// Two requests on a miss (channel, streams), none after.
   Future<KickTrackerStats> stats(String slug) {
     final key = slug.toLowerCase();
     if (_cache[key] case final hit?) return Future.value(hit);
@@ -135,29 +135,23 @@ final class KickTrackerRepository {
       return r.status == 200 ? r.body : null;
     }
 
-    // Future.wait rethrows the first failure itself (a busy answer).
-    final [streams, viewers, heatmap] = await Future.wait([
-      part(
-        'channels',
-        'streams?period=${KickTrackerStats.streamsPeriod}&limit=${KickTrackerStats.streamsLimit}',
-      ),
-      part('viewers', 'viewers?period=${KickTrackerStats.viewersPeriod}'),
-      part('viewers', 'heatmap'),
-    ]);
+    final streams = await part(
+      'channels',
+      'streams?period=${KickTrackerStats.streamsPeriod}&limit=${KickTrackerStats.streamsLimit}',
+    );
 
     final stats = KickTrackerStats(
       slug: slug,
       live: c['live'] == true,
       trackedSince: DateTime.tryParse('${c['tracked_since']}'),
-      timezone: c['timezone'] as String?,
       streams: switch (streams) {
         {'streams': final List list} => [
           for (final s in list) ?KickTrackerStream.fromJson(s),
         ],
         _ => null,
       },
-      viewers: KickTrackerSeries.fromJson(viewers),
-      heatmap: KickTrackerStats.heatmapFromJson(heatmap),
+      streamsFrom: streams is Map ? (streams['from'] as num?)?.toInt() : null,
+      streamsTo: streams is Map ? (streams['to'] as num?)?.toInt() : null,
     );
     _cache[slug] = stats;
     return stats;

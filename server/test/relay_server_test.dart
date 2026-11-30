@@ -216,26 +216,27 @@ void main() {
     expect(trackerUpstream('channels/XQC', {}), 'channels/xqc');
     expect(
       trackerUpstream('channels/xqc/streams', {
-        'period': '30d',
-        'limit': '20',
+        'period': '90d',
+        'limit': '500',
         'evil': '1',
       }),
-      'channels/xqc/streams?period=30d&limit=20',
+      'channels/xqc/streams?period=90d&limit=500',
+    );
+    expect(
+      trackerUpstream('channels/xqc/streams', {'limit': '501'}),
+      'channels/xqc/streams',
     );
     expect(
       trackerUpstream('channels/xqc/viewers', {'period': '7d', 'limit': '9'}),
-      'channels/xqc/viewers?period=7d',
+      isNull,
     );
-    expect(
-      trackerUpstream('channels/xqc/heatmap', {'period': '7d'}),
-      'channels/xqc/heatmap',
-    );
+    expect(trackerUpstream('channels/xqc/heatmap', {'period': '7d'}), isNull);
     expect(
       trackerUpstream('channels/xqc/streams', {'period': 'all', 'limit': '0'}),
       'channels/xqc/streams',
     );
     expect(
-      trackerUpstream('channels/XQC/now', {'from': '1'}),
+      trackerUpstream('channels/XQC/now', {'from': '1', 'period': '7d'}),
       'channels/xqc/now',
     );
     expect(

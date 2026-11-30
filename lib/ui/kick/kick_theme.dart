@@ -10,6 +10,9 @@ const kickLine = Color(0xff24272c);
 const kickGreen = Color(0xff53fc18);
 const kickMuted = Color(0xffa9adb5);
 
+/// A fall, beside kickGreen's rise.
+const kickRed = Color(0xffff5c5c);
+
 /// 1.2K, 3M: how Kick abbreviates a count.
 String compactCount(int n) => switch (n) {
   >= 1000000 => '${(n / 1000000).toStringAsFixed(1)}M',
