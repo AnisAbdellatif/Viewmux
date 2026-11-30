@@ -109,7 +109,7 @@ server's origin (empty = same origin, when the server also hosts the build).
 deploy-kit (vendored in `.kamal/`, preset `behind-caddy`) on BetterChat's server, the same shared kamal-proxy and Caddy. The root `Dockerfile` builds the Flutter web app and the relay into one image; CI's `image` job pushes it to ghcr.io tagged with the commit and attests it, and `kit deploy` only pulls it.
 
 ```
-git switch dev  && .kamal/kit/bin/kit deploy -d dev         # dev.viewmux.anisabdellatif.me
+git switch dev  && .kamal/kit/bin/kit deploy -d dev         # viewmux-dev.anisabdellatif.me
 git switch main && .kamal/kit/bin/kit deploy -d production  # viewmux.anisabdellatif.me
 ```
 One-time setup:
