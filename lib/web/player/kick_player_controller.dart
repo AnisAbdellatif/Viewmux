@@ -140,8 +140,15 @@ final class KickPlayerController extends ChangeNotifier {
   void _onState() {
     final p = _player;
     if (p == null) return;
+    final was = state;
     state = p.getState();
     final api = _api!;
+    // Sped up until it ran out of buffer: the edge is reached, so go back to 1x.
+    if (speed > 1 &&
+        was == api.state('PLAYING') &&
+        state == api.state('BUFFERING')) {
+      setSpeed(1);
+    }
     if (state == api.state('PLAYING')) {
       _attempt = 0;
       reconnecting = false;
