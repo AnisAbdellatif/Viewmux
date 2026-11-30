@@ -1,4 +1,4 @@
-/// HTTP face of [AccountService]: `/auth/*`, `/followed`, `/recommended`, `/chat/<slug>`.
+/// HTTP face of [AccountService]: `/auth/*`, `/followed`, `/recommended`, `/gamification/*`, `/chat/<slug>`.
 ///
 /// Auth is an HttpOnly cookie holding the sealed account, so every cross-origin call needs
 /// `credentials: include` on the client and an allow-listed Origin here (CORS
@@ -39,6 +39,8 @@ final class AccountRoutes {
         path.startsWith('/auth/') ||
         path == '/followed' ||
         path == '/recommended' ||
+        path == '/gamification/level' ||
+        path == '/gamification/streak' ||
         path.startsWith('/chat/');
     if (!mine) return false;
     try {
@@ -129,6 +131,16 @@ final class AccountRoutes {
                   if (c[k] != null) k: c[k],
               },
           ],
+        });
+      case ('GET', '/gamification/level'):
+        if (account == null) throw const AccountError(401, 'Sign in first.');
+        return _json(req, 200, {
+          'level': await service.level(account),
+        });
+      case ('GET', '/gamification/streak'):
+        if (account == null) throw const AccountError(401, 'Sign in first.');
+        return _json(req, 200, {
+          'streak': await service.streak(account),
         });
     }
     final chat = req.method == 'POST' ? _chatPath.firstMatch(path) : null;

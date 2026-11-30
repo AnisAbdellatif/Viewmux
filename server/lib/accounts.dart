@@ -46,6 +46,12 @@ abstract interface class KickGateway {
   /// plus `thumbnail`.
   Future<List<Json>> recommended(String session);
 
+  /// kicksdk's level map; needs the session token.
+  Future<Json> level(String session);
+
+  /// kicksdk's streak map; needs the session token.
+  Future<Json> streak(String session);
+
   Future<({int chatroomId, int userId})> channel(String slug);
   Future<void> sendWithSession(String session, int chatroomId, String text);
 
@@ -341,6 +347,26 @@ final class AccountService {
     final list = await gateway.recommended(a.secret);
     _recommendedCache[sid] = (_now(), list);
     return list;
+  }
+
+  /// The viewer's level and streak live behind the website session, like [followed].
+  Future<Json> level(Account a) {
+    _needToken(a);
+    return gateway.level(a.secret);
+  }
+
+  Future<Json> streak(Account a) {
+    _needToken(a);
+    return gateway.streak(a.secret);
+  }
+
+  static void _needToken(Account a) {
+    if (!a.canFollowed) {
+      throw const AccountError(
+        403,
+        'Levels and streaks need a session token. Sign in with one to see them.',
+      );
+    }
   }
 
   /// Sends the message. Returns a new cookie value when sending refreshed the

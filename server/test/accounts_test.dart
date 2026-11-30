@@ -39,6 +39,23 @@ final class FakeGateway implements KickGateway {
   ];
 
   @override
+  Future<Json> level(String s) async => {
+    'level': 49,
+    'progress_xp': 830,
+    'xp_to_next_level': 170,
+  };
+
+  @override
+  Future<Json> streak(String s) async => {
+    'current_streak': 3,
+    'cells': [
+      {'streak_number': 1, 'status': 'claimed'},
+    ],
+    'recharges': 1,
+    'can_recharge': true,
+  };
+
+  @override
   Future<({int chatroomId, int userId})> channel(String slug) async =>
       (chatroomId: 11, userId: 22);
 
@@ -113,6 +130,15 @@ void main() {
       expect(r.returnPath, '/xqc');
       expect(
         () async => s.followed(r.sid, (await s.lookup(r.sid))!),
+        throwsA(isA<AccountError>().having((e) => e.status, 'status', 403)),
+      );
+      final oauthAccount = (await s.lookup(r.sid))!;
+      expect(
+        () => s.level(oauthAccount),
+        throwsA(isA<AccountError>().having((e) => e.status, 'status', 403)),
+      );
+      expect(
+        () => s.streak(oauthAccount),
         throwsA(isA<AccountError>().having((e) => e.status, 'status', 403)),
       );
       // State is single-use.
@@ -295,6 +321,25 @@ void main() {
         'thumbnail': 't',
       });
 
+      final lvl = await call('GET', '/gamification/level', cookie: cookie);
+      expect(lvl.$1, 200);
+      expect(lvl.$2['level'], {
+        'level': 49,
+        'progress_xp': 830,
+        'xp_to_next_level': 170,
+      });
+
+      final stk = await call('GET', '/gamification/streak', cookie: cookie);
+      expect(stk.$1, 200);
+      expect(stk.$2['streak'], {
+        'current_streak': 3,
+        'cells': [
+          {'streak_number': 1, 'status': 'claimed'},
+        ],
+        'recharges': 1,
+        'can_recharge': true,
+      });
+
       expect(
         (await call(
           'POST',
@@ -316,6 +361,8 @@ void main() {
 
     test('anonymous callers get 401, bad origins get 403', () async {
       expect((await call('GET', '/followed')).$1, 401);
+      expect((await call('GET', '/gamification/level')).$1, 401);
+      expect((await call('GET', '/gamification/streak')).$1, 401);
       expect((await call('POST', '/chat/xqc', body: {'content': 'x'})).$1, 401);
       expect((await call('GET', '/auth/me', from: 'http://evil.com')).$1, 403);
       expect((await call('GET', '/auth/me')).$2['user'], isNull);

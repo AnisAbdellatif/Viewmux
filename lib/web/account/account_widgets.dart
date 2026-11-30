@@ -3,13 +3,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:web/web.dart' as web;
 
 import '../../ui/chat/widgets/chat_composer.dart';
-import '../data/web_account_api.dart';
-import '../providers.dart';
+import '../../ui/kick/kick_account_menu.dart';
 import '../../ui/kick/kick_theme.dart';
+import '../data/web_account_api.dart';
+import '../open_external.dart';
+import '../providers.dart';
 import 'account_providers.dart';
 
-/// "Sign in" when signed out, else the avatar with a sign-out menu. A failing
-/// server just shows "Sign in": the account is optional.
+/// Where "Drops & rewards" leads. The single hook for the native rewards screen
+/// (feat/kick-rewards-autoclaim): wire it here at merge; until then, kick.com's page.
+void openWebKickDrops() => openExternal(kickDropsUrl);
+
+/// "Sign in" when signed out, else the avatar with a popover showing profile,
+/// level progress, streaks, and navigation. A failing server just shows "Sign in":
+/// the account is optional.
 class AccountButton extends ConsumerWidget {
   const AccountButton({super.key});
 
@@ -22,34 +29,45 @@ class AccountButton extends ConsumerWidget {
         child: const Text('Sign in'),
       );
     }
-    return PopupMenuButton<String>(
-      tooltip: account.username,
-      onSelected: (v) {
-        if (v == 'out') ref.read(accountProvider.notifier).signOut();
-        if (v == 'token') showSignInDialog(context);
-      },
-      itemBuilder: (_) => [
-        PopupMenuItem(
-          enabled: false,
-          child: Text(
-            '${account.username} · '
-            '${account.kind == AccountKind.token ? 'session token' : 'Kick sign-in'}',
+    final slug = account.slug;
+    return KickAccountPopover(
+      anchorBuilder: (context, toggle) => Tooltip(
+        message: account.username,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: toggle,
+          child: CircleAvatar(
+            radius: 16,
+            backgroundColor: kickSurface,
+            foregroundImage: account.avatarUrl == null
+                ? null
+                : NetworkImage(account.avatarUrl!),
+            child: Text(account.username.characters.first.toUpperCase()),
           ),
         ),
-        if (account.kind == AccountKind.oauth)
-          const PopupMenuItem(
-            value: 'token',
-            child: Text('Add a session token for followed channels'),
-          ),
-        const PopupMenuItem(value: 'out', child: Text('Sign out')),
-      ],
-      child: CircleAvatar(
-        radius: 16,
-        backgroundColor: kickSurface,
-        foregroundImage: account.avatarUrl == null
-            ? null
-            : NetworkImage(account.avatarUrl!),
-        child: Text(account.username.characters.first.toUpperCase()),
+      ),
+      menuBuilder: (_, close) => Consumer(
+        builder: (_, ref, _) => KickAccountMenu(
+          username: account.username,
+          avatarUrl: account.avatarUrl,
+          level: ref.watch(webLevelProvider),
+          streak: ref.watch(webStreakProvider),
+          onDismiss: close,
+          onViewChannel: slug != null
+              ? () => Navigator.pushNamed(context, '/$slug')
+              : null,
+          onOpenLink: (l) => openExternal(l.url),
+          onDrops: openWebKickDrops,
+          onSettings: null,
+          extraAction: account.kind == AccountKind.oauth
+              ? (
+                  label: 'Add a session token',
+                  icon: Icons.key,
+                  onTap: () => showSignInDialog(context),
+                )
+              : null,
+          onSignOut: () => ref.read(accountProvider.notifier).signOut(),
+        ),
       ),
     );
   }

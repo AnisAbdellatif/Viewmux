@@ -4,12 +4,14 @@ final class KickAccount {
     required this.sessionToken,
     this.username,
     this.avatarUrl,
+    this.channelSlug,
     required this.connectedAt,
   });
 
   final String sessionToken;
   final String? username;
   final String? avatarUrl;
+  final String? channelSlug;
   final DateTime connectedAt;
 
   @override

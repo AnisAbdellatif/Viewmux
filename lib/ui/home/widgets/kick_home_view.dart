@@ -117,7 +117,7 @@ class KickHomeView extends ConsumerWidget {
                   ),
                   // The bare icon only stands in for the button when there is no room.
                   if (box.maxWidth >= 600)
-                    const KickAccountButton()
+                    KickAccountButton(tabId: tabId)
                   else
                     Tooltip(
                       message: kickAuth.value != null

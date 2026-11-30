@@ -22,6 +22,7 @@ class KickAuthController extends AsyncNotifier<KickAccount?> {
         sessionToken: token,
         username: profile.username,
         avatarUrl: profile.avatarUrl,
+        channelSlug: profile.channelSlug,
         connectedAt: DateTime.now(),
       );
     } on KickAuthException {
@@ -50,6 +51,7 @@ class KickAuthController extends AsyncNotifier<KickAccount?> {
         sessionToken: token,
         username: profile.username,
         avatarUrl: profile.avatarUrl,
+        channelSlug: profile.channelSlug,
         connectedAt: DateTime.now(),
       );
       state = AsyncData(account);
@@ -73,6 +75,7 @@ class KickAuthController extends AsyncNotifier<KickAccount?> {
         sessionToken: token,
         username: profile.username,
         avatarUrl: profile.avatarUrl,
+        channelSlug: profile.channelSlug,
         connectedAt: DateTime.now(),
       );
       state = AsyncData(account);

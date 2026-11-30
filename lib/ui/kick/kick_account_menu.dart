@@ -44,6 +44,7 @@ class KickAccountMenu extends StatelessWidget {
     required this.onDrops,
     this.dropsCount,
     this.onSettings,
+    this.extraAction,
     required this.onSignOut,
   });
 
@@ -57,6 +58,7 @@ class KickAccountMenu extends StatelessWidget {
   final VoidCallback onDrops;
   final int? dropsCount;
   final VoidCallback? onSettings;
+  final ({String label, IconData icon, VoidCallback onTap})? extraAction;
   final VoidCallback onSignOut;
 
   @override
@@ -175,6 +177,15 @@ class KickAccountMenu extends StatelessWidget {
                     onTap: () {
                       onDismiss();
                       onSettings!();
+                    },
+                  ),
+                if (extraAction != null)
+                  _MenuRow(
+                    icon: extraAction!.icon,
+                    label: extraAction!.label,
+                    onTap: () {
+                      onDismiss();
+                      extraAction!.onTap();
                     },
                   ),
                 const Divider(color: kickLine),

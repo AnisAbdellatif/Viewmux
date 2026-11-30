@@ -288,5 +288,41 @@ void main() {
       await tester.pump();
       expect(find.text('panel'), findsNothing);
     });
+
+    testWidgets('tapping extraAction calls onDismiss then extraAction.onTap', (tester) async {
+      final log = <String>[];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: KickAccountMenu(
+                username: 'README_md',
+                level: const AsyncData(null),
+                streak: const AsyncData(null),
+                onDismiss: () => log.add('dismiss'),
+                onOpenLink: (_) {},
+                onDrops: () {},
+                onSignOut: () {},
+                extraAction: (
+                  label: 'Add a session token',
+                  icon: Icons.key,
+                  onTap: () => log.add('extraAction'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Add a session token'), findsOneWidget);
+      expect(find.byIcon(Icons.key), findsOneWidget);
+
+      await tester.tap(find.text('Add a session token'));
+      await tester.pump();
+
+      expect(log, ['dismiss', 'extraAction']);
+    });
   });
 }

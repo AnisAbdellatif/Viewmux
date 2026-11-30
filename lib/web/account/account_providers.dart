@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/kick_follow.dart';
+import '../../domain/models/kick_gamification.dart';
 import '../data/web_account_api.dart';
 import '../providers.dart';
 
@@ -61,3 +62,15 @@ final recommendedProvider = FutureProvider.autoDispose<List<KickChannelStatus>>(
     return ref.watch(webKickApiProvider).featured();
   },
 );
+
+/// The level, while the account menu is open; null when the sign-in cannot read it (OAuth).
+final webLevelProvider = FutureProvider.autoDispose<KickLevel?>((ref) async {
+  final status = await ref.watch(accountProvider.future);
+  return status.canFollowed ? ref.read(webAccountApiProvider).level() : null;
+});
+
+/// The streak, while the account menu is open; null when the sign-in cannot read it (OAuth).
+final webStreakProvider = FutureProvider.autoDispose<KickStreak?>((ref) async {
+  final status = await ref.watch(accountProvider.future);
+  return status.canFollowed ? ref.read(webAccountApiProvider).streak() : null;
+});
