@@ -7,6 +7,7 @@ import 'package:web/web.dart' as web;
 import '../../domain/models/kick_channel_about.dart';
 import '../../domain/models/kick_emote.dart';
 import '../../domain/models/kick_follow.dart';
+import '../../domain/models/kick_video.dart';
 import '../../ui/kick/kick_data.dart';
 import '../config.dart';
 
@@ -20,6 +21,11 @@ final class WebKickException implements Exception {
   String toString() => message;
 }
 
+/// The channel exists and is not live: it has a page to show.
+final class WebKickOffline extends WebKickException {
+  const WebKickOffline(String name) : super('$name is offline.');
+}
+
 /// What the player needs for one live channel.
 final class WebKickStream {
   const WebKickStream({
@@ -29,16 +35,21 @@ final class WebKickStream {
     required this.playbackUrl,
     this.bio,
     this.avatarUrl,
+    this.isVod = false,
   });
   final String slug;
   final String name;
   final String title;
 
-  /// The IVS *master* playlist (token included). The IVS player takes the
-  /// master as is and does its own variant selection.
+  /// The IVS *master* playlist. A live one carries a token and comes through
+  /// server/; a VOD's is unsigned and open to any origin, so it is Kick's own
+  /// URL.
   final Uri playbackUrl;
   final String? bio;
   final String? avatarUrl;
+
+  /// A past broadcast: seekable, with an end, nothing to catch up to.
+  final bool isVod;
 }
 
 /// Kick's unofficial web API, called straight from the browser: kick.com sends
@@ -63,13 +74,14 @@ final class WebKickApi implements KickChannelSource {
     );
   }
 
-  /// Throws [WebKickException] when the channel is offline or unknown.
+  /// Throws [WebKickOffline] when the channel is offline, [WebKickException]
+  /// when unknown.
   Future<WebKickStream> resolve(String slug) async {
     final c = _flatten(await _channel(slug.toLowerCase()));
     final name = c['username'] as String? ?? slug;
     final playbackUrl = c['playback_url'] as String?;
     if (c['live'] != true || playbackUrl == null) {
-      throw WebKickException('$name is offline.');
+      throw WebKickOffline(name);
     }
     final title = (c['session_title'] as String?)?.trim();
     return WebKickStream(
@@ -86,6 +98,78 @@ final class WebKickApi implements KickChannelSource {
       bio: c['bio'] as String?,
       avatarUrl: c['profile_pic'] as String?,
     );
+  }
+
+  @override
+  Future<List<KickVideo>> channelVideos(String slug) async {
+    final lower = slug.toLowerCase();
+    final json = await _getJson(
+      'https://kick.com/api/v2/channels/${Uri.encodeComponent(lower)}/videos',
+      notFound: 'There is no Kick channel by that name.',
+    );
+    return [
+      if (json is List)
+        for (final v in json)
+          if (v is Map<String, Object?>)
+            ?KickVideo.fromJson(_flattenVideo(v), channel: lower),
+    ];
+  }
+
+  /// Throws [WebKickException] when the video is unknown or unplayable.
+  Future<WebKickStream> resolveVideo(String uuid) async {
+    final json = await _getJson(
+      'https://kick.com/api/v1/video/${Uri.encodeComponent(uuid)}',
+      notFound: 'That Kick video does not exist or was removed.',
+    );
+    if (json is! Map<String, Object?>) {
+      throw const WebKickException('Kick returned something unexpected.');
+    }
+    final video = KickVideo.fromJson(_flattenVideo(json));
+    final source = video?.source;
+    if (video == null || source == null || video.channel == null) {
+      throw const WebKickException('That Kick video cannot be played.');
+    }
+    final ls = json['livestream'];
+    final user =
+        ls is Map && ls['channel'] is Map && (ls['channel'] as Map)['user'] is Map
+            ? (ls['channel'] as Map)['user'] as Map
+            : const {};
+    return WebKickStream(
+      slug: video.channel!,
+      name: video.channelName ?? video.channel!,
+      title: video.title,
+      playbackUrl: source,
+      bio: user['bio'] as String?,
+      avatarUrl: video.avatarUrl,
+      isVod: true,
+    );
+  }
+
+  /// A past broadcast in kicksdk's `ChannelVideo` shape, from either answer:
+  /// a list item carries the stream at the top level and the video under
+  /// `video`; the single answer the other way round.
+  static Map<String, Object?> _flattenVideo(Map<String, Object?> v) {
+    final nested = v['video'];
+    final single = nested is! Map;
+    final ls = single
+        ? (v['livestream'] is Map ? v['livestream'] as Map : const {})
+        : v;
+    final channel = ls['channel'] is Map ? ls['channel'] as Map : const {};
+    final user = channel['user'] is Map ? channel['user'] as Map : const {};
+    final cat = _first(ls['categories']);
+    return {
+      'uuid': single ? v['uuid'] : nested['uuid'],
+      'title': ls['session_title'],
+      'source': v['source'],
+      'started_at': ls['start_time'],
+      'duration_ms': ls['duration'],
+      'views': v['views'] ?? (single ? null : nested['views']),
+      'category': cat is Map ? cat['name'] : null,
+      'language': ls['language'],
+      'channel_slug': channel['slug'],
+      'channel_name': user['username'],
+      'profile_picture': user['profilepic'] ?? user['profile_pic'],
+    };
   }
 
   /// kick.com's featured live channels. The same list kicksdk reads

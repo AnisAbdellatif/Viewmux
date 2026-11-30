@@ -10,8 +10,10 @@ import '../../../domain/media_link.dart';
 import '../../home/widgets/home_view.dart';
 import '../../home/widgets/kick_home_view.dart';
 import '../../home/widgets/provider_picker.dart';
+import '../../kick/kick_data.dart';
 import '../../player/controllers/fullscreen_controller.dart';
 import '../../player/controllers/video_loader.dart';
+import '../../player/widgets/kick_channel_view.dart';
 import '../../player/widgets/search_field.dart';
 import '../../player/widgets/watch_view.dart';
 import '../../search/controllers/search_controller.dart';
@@ -83,6 +85,8 @@ class TabView extends ConsumerWidget {
                       initialText: switch (navigation.current) {
                         WatchRoute(:final watchUrl) => watchUrl,
                         SearchRoute(:final query) => query,
+                        KickChannelRoute(:final slug) =>
+                          MediaRef.kick(slug).pageUrl,
                         _ => '',
                       },
                       onSubmit: (input) => _submit(ref, input),
@@ -118,6 +122,11 @@ class TabView extends ConsumerWidget {
                 onOpenVideo: (video) => _open(ref, video),
               ),
               WatchRoute() => WatchView(tabId: tabId),
+              KickChannelRoute(:final slug) => KickChannelView.offline(
+                key: ValueKey(('kick-offline', tabId, slug)),
+                tabId: tabId,
+                channel: slug,
+              ),
             },
           ),
         ],
@@ -135,6 +144,10 @@ class TabView extends ConsumerWidget {
         ref.invalidate(searchProvider(query));
       case ProviderHomeRoute(site: MediaSite.kick):
         ref.read(followedChannelsProvider.notifier).refresh();
+      case KickChannelRoute(:final slug):
+        ref.invalidate(kickLiveStatusProvider(slug));
+        ref.invalidate(kickChannelAboutProvider(slug));
+        ref.invalidate(kickChannelVideosProvider(slug));
       case HomeRoute() || ProviderHomeRoute():
         break;
     }

@@ -3,22 +3,29 @@ import 'dart:ui_web' as ui_web;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/web_kick_api.dart';
 import '../providers.dart';
 import 'kick_player_controller.dart';
 import 'kick_player_surface.dart';
 
-/// Plays [slug]'s live stream with the Amazon IVS Player in a `<video>`
-/// element, with Flutter controls over it.
+/// Plays [slug]'s live stream, or the past broadcast [uuid], with the Amazon
+/// IVS Player in a `<video>` element, with Flutter controls over it.
 class KickPlayer extends ConsumerWidget {
-  const KickPlayer({required this.slug, super.key});
-  final String slug;
+  const KickPlayer({required String this.slug, super.key}) : uuid = null;
+  const KickPlayer.video({required String this.uuid, super.key}) : slug = null;
+
+  final String? slug;
+  final String? uuid;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final FutureProvider<WebKickStream> provider = uuid != null
+        ? kickVodProvider(uuid!)
+        : kickStreamProvider(slug!);
     return ColoredBox(
       color: Colors.black,
       child: ref
-          .watch(kickStreamProvider(slug))
+          .watch(provider)
           .when(
             loading: () => const Center(child: CircularProgressIndicator()),
             error: (e, _) => Center(
@@ -28,13 +35,19 @@ class KickPlayer extends ConsumerWidget {
                   Text('$e', style: const TextStyle(color: Colors.white70)),
                   const SizedBox(height: 12),
                   FilledButton(
-                    onPressed: () => ref.invalidate(kickStreamProvider(slug)),
+                    onPressed: () => ref.invalidate(provider),
                     child: const Text('Retry'),
                   ),
                 ],
               ),
             ),
-            data: (_) => _LivePlayer(key: ValueKey(slug), slug: slug),
+            data: (_) => _Player(
+              key: ValueKey(uuid ?? slug),
+              provider: provider,
+              resolve: uuid != null
+                  ? () => ref.read(webKickApiProvider).resolveVideo(uuid!)
+                  : () => ref.read(webKickApiProvider).resolve(slug!),
+            ),
           ),
     );
   }
@@ -42,15 +55,21 @@ class KickPlayer extends ConsumerWidget {
 
 int _instances = 0;
 
-class _LivePlayer extends ConsumerStatefulWidget {
-  const _LivePlayer({required this.slug, super.key});
-  final String slug;
+class _Player extends ConsumerStatefulWidget {
+  const _Player({
+    required this.provider,
+    required this.resolve,
+    super.key,
+  });
+
+  final FutureProvider<WebKickStream> provider;
+  final Future<WebKickStream> Function() resolve;
 
   @override
-  ConsumerState<_LivePlayer> createState() => _LivePlayerState();
+  ConsumerState<_Player> createState() => _PlayerState();
 }
 
-class _LivePlayerState extends ConsumerState<_LivePlayer> {
+class _PlayerState extends ConsumerState<_Player> {
   late final KickPlayerController _c;
   late final String _viewType = 'kick-player-${_instances++}';
   bool _routeOpen = false;
@@ -58,12 +77,12 @@ class _LivePlayerState extends ConsumerState<_LivePlayer> {
   @override
   void initState() {
     super.initState();
-    final initial = ref.read(kickStreamProvider(widget.slug)).requireValue;
+    final initial = ref.read(widget.provider).requireValue;
     // Resolve through the API directly: invalidating the provider would flip
     // the parent to loading on error and dispose this player mid-backoff.
     _c = KickPlayerController(
       initial: initial,
-      resolve: () => ref.read(webKickApiProvider).resolve(widget.slug),
+      resolve: widget.resolve,
     )..addListener(_onChange);
     ui_web.platformViewRegistry.registerViewFactory(_viewType, (_) => _c.video);
     _c.start();

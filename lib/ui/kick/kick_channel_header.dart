@@ -15,6 +15,8 @@ class KickChannelHeader extends ConsumerWidget {
     required this.title,
     required this.actions,
     this.avatarUrl,
+    this.live = true,
+    this.subtitle,
     super.key,
   });
 
@@ -24,12 +26,19 @@ class KickChannelHeader extends ConsumerWidget {
   final String? avatarUrl;
   final Widget actions;
 
+  /// False on an offline channel or a past broadcast: no LIVE badge, no viewer
+  /// count, and [title] is not replaced by the live title.
+  final bool live;
+
+  /// A muted line under the title (`Offline`, `Past broadcast`).
+  final String? subtitle;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final status = ref.watch(kickLiveStatusProvider(slug)).value;
-    final live = status?.live;
-    final shownTitle = live?.title?.trim().isNotEmpty == true
-        ? live!.title!.trim()
+    final session = live ? status?.live : null;
+    final shownTitle = (live && session?.title?.trim().isNotEmpty == true)
+        ? session!.title!.trim()
         : title;
 
     final avatar = Stack(
@@ -56,30 +65,31 @@ class KickChannelHeader extends ConsumerWidget {
             ),
           ),
         ),
-        Positioned(
-          bottom: -4,
-          left: 0,
-          right: 0,
-          child: Center(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: kickGreen,
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                child: Text(
-                  'LIVE',
-                  style: TextStyle(
-                    color: Colors.black,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
+        if (live)
+          Positioned(
+            bottom: -4,
+            left: 0,
+            right: 0,
+            child: Center(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: kickGreen,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  child: Text(
+                    'LIVE',
+                    style: TextStyle(
+                      color: Colors.black,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
               ),
             ),
           ),
-        ),
       ],
     );
 
@@ -115,8 +125,11 @@ class KickChannelHeader extends ConsumerWidget {
                     ),
                 ],
               ),
-              Text(shownTitle, maxLines: 2, overflow: TextOverflow.ellipsis),
-              if (live != null)
+              if (shownTitle.isNotEmpty)
+                Text(shownTitle, maxLines: 2, overflow: TextOverflow.ellipsis),
+              if (subtitle case final s?)
+                Text(s, style: const TextStyle(color: kickMuted)),
+              if (session != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: Wrap(
@@ -124,7 +137,7 @@ class KickChannelHeader extends ConsumerWidget {
                     runSpacing: 4,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      if (live.category case final category?)
+                      if (session.category case final category?)
                         Text(
                           category,
                           style: const TextStyle(
@@ -132,7 +145,7 @@ class KickChannelHeader extends ConsumerWidget {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                      for (final tag in [?live.language, ...live.tags])
+                      for (final tag in [?session.language, ...session.tags])
                         DecoratedBox(
                           decoration: BoxDecoration(
                             color: kickSurface,
@@ -164,19 +177,21 @@ class KickChannelHeader extends ConsumerWidget {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.groups, size: 18, color: kickGreen),
-            const SizedBox(width: 6),
-            Text(
-              live?.viewerCount == null
-                  ? '—'
-                  : groupedCount(live!.viewerCount!),
-              style: const TextStyle(
-                color: kickGreen,
-                fontWeight: FontWeight.w700,
+            if (live) ...[
+              const Icon(Icons.groups, size: 18, color: kickGreen),
+              const SizedBox(width: 6),
+              Text(
+                session?.viewerCount == null
+                    ? '—'
+                    : groupedCount(session!.viewerCount!),
+                style: const TextStyle(
+                  color: kickGreen,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-            ),
-            const Text(' watching'),
-            const SizedBox(width: 16),
+              const Text(' watching'),
+              const SizedBox(width: 16),
+            ],
             IconButton(
               tooltip: 'Copy channel link',
               icon: const Icon(Icons.share_outlined, size: 20),

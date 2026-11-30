@@ -142,6 +142,16 @@ final class KickChannelStatus {
       'KickChannelStatus($slug, live: $isLive, title: ${live?.title})';
 }
 
+/// Kick writes UTC without a zone ("2026-11-29 10:30:00") in most answers and
+/// zoned in a few; both read as the same instant.
+DateTime? parseKickTime(String? s) {
+  if (s == null) return null;
+  final zoned = RegExp(r'(Z|[+-]\d\d:?\d\d)$').hasMatch(s);
+  return DateTime.tryParse(
+    zoned ? s : '${s.replaceFirst(' ', 'T')}Z',
+  );
+}
+
 /// Information about an active Kick livestream session.
 final class KickLiveSession {
   const KickLiveSession({
@@ -168,10 +178,6 @@ final class KickLiveSession {
     Map<String, Object?> c, {
     String? thumbnailUrl,
   }) {
-    // Kick writes UTC without a zone ("2026-11-29 10:30:00").
-    final started = c['started_at'] as String?;
-    final zoned =
-        started != null && RegExp(r'(Z|[+-]\d\d:?\d\d)$').hasMatch(started);
     return KickLiveSession(
       title: c['session_title'] as String?,
       viewerCount: (c['viewer_count'] as num?)?.toInt(),
@@ -179,11 +185,7 @@ final class KickLiveSession {
       category: c['category'] as String?,
       language: c['language'] as String?,
       tags: [...?(c['category_tags'] as List?)?.whereType<String>()],
-      startedAt: started == null
-          ? null
-          : DateTime.tryParse(
-              zoned ? started : '${started.replaceFirst(' ', 'T')}Z',
-            ),
+      startedAt: parseKickTime(c['started_at'] as String?),
     );
   }
 

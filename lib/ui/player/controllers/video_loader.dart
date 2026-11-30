@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../config/preferences.dart';
 import '../../../config/providers.dart';
+import '../../../data/services/kick_api_client.dart' show KickChannelOffline;
 import '../../../domain/models/media_ref.dart';
 import '../../../domain/models/resolved_video.dart';
 import '../../../domain/models/tab_route.dart';
@@ -167,6 +168,7 @@ final class VideoLoader extends AsyncNotifier<ResolvedVideo?> {
   }
 
   Future<void> load(MediaRef media, {bool fresh = false}) async {
+    final previous = state.value;
     final request = ++_request;
     state = const AsyncValue.loading();
     final result = await AsyncValue.guard(() async {
@@ -190,6 +192,13 @@ final class VideoLoader extends AsyncNotifier<ResolvedVideo?> {
       return video;
     });
     if (_released || request != _request) return;
+    // An offline channel is not a failure: it has a page, with its past
+    // broadcasts. Whatever the tab held stays loaded underneath.
+    if (result case AsyncError(error: KickChannelOffline(:final slug))) {
+      state = AsyncValue.data(previous);
+      ref.read(navigationProvider(tabId).notifier).go(KickChannelRoute(slug));
+      return;
+    }
     state = result;
     // Navigating here rather than from a listener in the tab's view: the
     // view exists only while the tab is on screen, so a video resolved in a

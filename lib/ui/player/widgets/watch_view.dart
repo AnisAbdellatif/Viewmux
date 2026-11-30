@@ -60,13 +60,16 @@ class _WatchViewState extends ConsumerState<WatchView> {
           videoId: state.video?.id,
           isLive: state.isLive,
           site: state.video?.site,
+          kind: state.video?.kind,
+          channelId: state.video?.channelId,
         ),
       ),
     );
     final fullscreen = ref.watch(fullscreenProvider);
-    // The column holds comments for a YouTube video and live chat for a Kick
-    // channel. A YouTube broadcast has neither — its chat is not something
-    // the Data API serves — so it never reserves the space.
+    // The column holds comments for a YouTube video, live chat for a Kick
+    // channel, and nothing for a Kick past broadcast. A YouTube broadcast has
+    // neither — its chat is not something the Data API serves — so it never
+    // reserves the space.
     final isKick = page.site == MediaSite.kick;
     final commentsOpen =
         ref.watch(commentsPanelProvider(tabId)) && (isKick || !page.isLive);
@@ -112,12 +115,22 @@ class _WatchViewState extends ConsumerState<WatchView> {
             : LayoutBuilder(
                 builder: (context, constraints) {
                   if (page.videoId case final id? when isKick) {
-                    return KickChannelView(
-                      key: ValueKey((tabId, id)),
-                      tabId: tabId,
-                      channel: id,
-                      stage: stage,
-                    );
+                    // A past broadcast hangs off its channel's page; the channel's slug is
+                    // ResolvedVideo.channelId there, not the id (which is the video's uuid).
+                    return page.kind == MediaKind.video
+                        ? KickChannelView.video(
+                            key: ValueKey((tabId, id)),
+                            tabId: tabId,
+                            channel: page.channelId ?? id,
+                            stage: stage,
+                            currentVideo: id,
+                          )
+                        : KickChannelView(
+                            key: ValueKey((tabId, id)),
+                            tabId: tabId,
+                            channel: id,
+                            stage: stage,
+                          );
                   }
                   return Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,

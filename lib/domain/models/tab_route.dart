@@ -66,3 +66,17 @@ final class WatchRoute extends TabRoute {
   @override
   int get hashCode => Object.hash(WatchRoute, media);
 }
+
+/// A Kick channel that is not live: its page without a player. A live one is
+/// a [WatchRoute]; resolving an offline one lands here instead of failing.
+final class KickChannelRoute extends TabRoute {
+  const KickChannelRoute(this.slug);
+  final String slug;
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is KickChannelRoute && slug == other.slug;
+  @override
+  int get hashCode => Object.hash(KickChannelRoute, slug);
+}
+

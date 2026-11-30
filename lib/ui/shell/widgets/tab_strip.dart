@@ -177,6 +177,7 @@ class _PlayerTab extends ConsumerWidget {
       // whatever the loader eventually reports for a pasted link.
       WatchRoute(:final title?) => title,
       WatchRoute() => resolvedTitle,
+      KickChannelRoute(:final slug) => slug,
     };
     final loading = ref.watch(
       videoLoaderProvider(id).select((state) => state.isLoading),

@@ -44,9 +44,9 @@ class KickChatController extends Notifier<KickChatState> {
   @override
   KickChatState build() {
     ref.onDispose(() => unawaited(_close()));
-    // A tab that moves on to another channel or a YouTube video has no use
-    // for the old chat. Navigating to search or home does not count: the
-    // video is still this tab's, paused, and so is its chat.
+    // A tab that moves on to another channel, a past broadcast or a YouTube
+    // video has no use for the old chat. Navigating to search or home does not
+    // count: the video is still this tab's, paused, and so is its chat.
     ref.listen(playbackProvider(tabId).select((state) => state.video?.ref), (
       _,
       media,
