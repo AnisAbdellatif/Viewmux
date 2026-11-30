@@ -1,7 +1,7 @@
 /// `GET /tracker/<path>`: KickTracker's read API for the web app's stats
 /// section. KickTracker sends no CORS headers, and its key must stay off the
 /// page, so this holds the key and forwards a fixed handful of read paths —
-/// `channels/<slug>` (and streams, viewers, heatmap, now) and `streams/<id>`
+/// `channels/<slug>` (and streams, now) and `streams/<id>`
 /// (and chatters). The same idea as KickPlus's background worker, which
 /// allow-lists the paths its content script may ask for.
 library;
@@ -16,7 +16,7 @@ import 'relay_server.dart' show FetchResult;
 const trackerOrigin = 'https://kicktracker.anisabdellatif.me';
 
 final _channelPath = RegExp(
-  r'^channels/([A-Za-z0-9_-]{1,40})(?:/(streams|viewers|heatmap|now))?$',
+  r'^channels/([A-Za-z0-9_-]{1,40})(?:/(streams|now))?$',
 );
 final _streamPath = RegExp(r'^streams/(\d{1,12})(?:/(chatters))?$');
 const _periods = {'24h', '7d', '30d', '90d'};
@@ -33,9 +33,9 @@ String? trackerUpstream(String path, Map<String, String> query) {
     final period = query['period'];
     final limit = int.tryParse(query['limit'] ?? '');
     final params = {
-      if ((sub == 'streams' || sub == 'viewers') && _periods.contains(period))
+      if (sub == 'streams' && _periods.contains(period))
         'period': period!,
-      if (sub == 'streams' && limit != null && limit >= 1 && limit <= 100)
+      if (sub == 'streams' && limit != null && limit >= 1 && limit <= 500)
         'limit': '$limit',
     };
     final base =
