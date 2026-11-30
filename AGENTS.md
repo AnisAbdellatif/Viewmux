@@ -1008,18 +1008,22 @@ or `WebKickTrackerApi` (the relay's `/tracker/`).
 **The key is never in the repo, which is public.** It is KickPlus's key, public
 by design (public channels only; scopes `channels`, `live`, `viewers`, `chat`;
 rate-limited per address), but still not ours to publish. Desktop:
-`--dart-define=KICKTRACKER_KEY=...`. Web: `KICKTRACKER_KEY` in the relay's env
-(`app.env` on the server, by hand); KickTracker sends no CORS headers, so the
-browser cannot call it anyway. Without a key the section says "not
-configured". That key cannot read `followers` or `categories` (403
-`out_of_scope`), which is why there is no follower chart; the repository reads
-`scopes` from the channel answer and asks only for what the key may read.
+`--dart-define=KICKTRACKER_KEY=...`. Release builds take it from the GitHub
+Actions secret `KICKTRACKER_KEY` (`release.yml`, passed through `env`, not
+interpolated); an unset secret builds a release that says "not configured".
+Web: `KICKTRACKER_KEY` in the relay's env (`app.env` on the server, by hand);
+KickTracker sends no CORS headers, so the browser cannot call it anyway.
+Without a key the section says "not configured". That key cannot read
+`followers` or `categories` (403 `out_of_scope`), which is why there is no
+follower chart; the repository reads `scopes` from the channel answer and asks
+only for what the key may read.
 
 **The relay forwards an allow-list, never a path.** `trackerUpstream` accepts
-`channels/<slug>` and its `streams`, `viewers`, `heatmap`, and rebuilds the
-query from `period`/`limit` only, as KickPlus's background worker does. Never
-let it pass a request path or query through: with the key attached that is an
-open proxy into whatever else the key reaches.
+`channels/<slug>` and its `streams`, `viewers`, `heatmap`, `now`, plus
+`streams/<digits>` and `streams/<digits>/chatters`; it rebuilds the query from
+`period`/`limit` (channels) and `from`/`window` (streams) only, parsing each
+value. Never let it pass a request path or query through: with the key attached
+that is an open proxy into whatever else the key reaches.
 
 **Nothing is fetched until the section is opened**, as comments load: the bar
 is collapsed by default and `_Body` calls `load()` after its first frame (a
@@ -1029,6 +1033,26 @@ reopening is free; failures are not cached. "Show KickTracker stats" off means
 the section is not built at all. The setting is `Preferences.kickTrackerStats`
 on the desktop and localStorage (`viewmux.kickTrackerStats`, the gear menu in
 the header) on the web; each entry point overrides `kickTrackerEnabledProvider`.
+
+**The live chart is KickPlus's, read the same way.** While the channel is live
+the section's top chart draws viewers (left axis) and active chatters (right
+axis) over the last 5, 10 or 15 minutes (default 10); the range is both the span
+drawn and the chatter window. Each refresh is `channels/<slug>/now` for the
+stream id, then `streams/<id>?from=` and
+`streams/<id>/chatters?window=<5|10|15>&from=` in parallel, `from` being 15
+minutes back floored to the minute so the relay's per-path cache is shared by
+everyone asking in the same minute. A chatter count is aligned to the minute its
+viewer reading was taken in, or the minute before (KickPlus's
+`samplesFromApi`). Nothing is cached in the repository: it is live data.
+
+**The live refresh is scoped by `autoDispose`, like Kick follows' poll.**
+`kickTrackerLiveProvider` refreshes once a minute (KickTracker reads once a
+minute) and is watched only by the expanded section, so collapsing it, leaving
+the channel or switching tabs stops the timer. It stops itself when `/now` says
+the stream ended, and has `retry: (_, _) => null`: Riverpod 3 would otherwise
+retry a failing build on its own, hammering a rate-limited key. A failed refresh
+keeps the chart drawn; only the first answer failing shows the error. Never keep
+it alive or watch it from outside the section.
 
 **`null` is unknown, never zero** (KickTracker's own rule). The charts break
 the line at a null bucket and the summary tiles leave unknown streams out of

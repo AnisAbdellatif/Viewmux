@@ -42,11 +42,12 @@ fetch. Logs carry slug and status only, never the token.
 `GET /tracker/<path>` — KickTracker's read API for the stats section,
 with the key added here (KickTracker sends no CORS headers, and the key must
 not reach the page). Only `channels/<slug>` and its `/streams`, `/viewers`,
-`/heatmap` are forwarded, with the query rebuilt from `period`
-(`24h`/`7d`/`30d`/`90d`) and `limit` (1–100); anything else is 404. Same
-origin and rate rules as `/hls`. KickTracker's 200/403/404/429 pass through
-with its JSON; other answers are 502; no key is 503. Cached 60 s per path
-(429 is not cached).
+`/heatmap`, `/now`, plus `streams/<id>` and `streams/<id>/chatters` are
+forwarded, with the query rebuilt from `period` (`24h`/`7d`/`30d`/`90d`) and
+`limit` (1–100) (channels) and `from` (unix seconds) and `window` (1, 5, 10, 15
+or 30) (streams); anything else is 404. Same origin and rate rules as `/hls`.
+KickTracker's 200/403/404/429 pass through with its JSON; other answers are
+502; no key is 503. Cached 60 s per path (429 is not cached).
 
 ## Configuration (environment)
 

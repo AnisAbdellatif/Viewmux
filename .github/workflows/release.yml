@@ -83,10 +83,13 @@ jobs:
         run: scripts/brand-beta.sh
       - if: steps.has.outputs.yes == 'true'
         shell: bash
+        env:
+          KICKTRACKER_KEY: ${{ secrets.KICKTRACKER_KEY }}
         # The pre-release part cannot go in --build-name: Windows splits it into numeric RC fields.
+        # An absent secret expands to an empty define, which builds fine and shows "KickTracker is not configured".
         run: |
           flutter pub get
-          flutter build "$PLATFORM" --release --build-name="${VERSION%%-*}"
+          flutter build "$PLATFORM" --release --build-name="${VERSION%%-*}" --dart-define=KICKTRACKER_KEY="$KICKTRACKER_KEY"
           mkdir dist
           case "$PLATFORM" in
             linux)
