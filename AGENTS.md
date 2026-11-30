@@ -43,7 +43,8 @@ the state layer. Keep the layering intact.
 lib/
   playback/fvp_player.dart      libmdk wrapped as a ChangeNotifier
   domain/models/                ResolvedVideo, VideoTrack, AudioTrack,
-                                KickFollow and a followed channel's status
+                                KickFollow and a followed channel's status,
+                                KickVideo (a past broadcast)
   domain/media_link.dart        which site a pasted link belongs to
   data/services/                yt_dlp_service.dart, kick_api_client.dart,
                                 window_service.dart
@@ -60,6 +61,8 @@ lib/
   ui/search/                    search results
   ui/comments/                  comments under a video
   ui/chat/                      Kick live chat: reducer, controller, views
+  ui/kick/                      the Kick channel page both builds draw:
+                                header, About, past broadcasts, offline stage
   ui/follows/                   Kick follows: the Follow pill, Home's list,
                                 the polling controller
   ui/common/                    widgets both lists share
@@ -615,17 +618,48 @@ without the pause its audio would outlive the close.
 
 ## Sites
 
-**Everything playable is a `MediaRef`: a `MediaSite` and the site's own id.**
-A YouTube video id, a Kick channel slug. `WatchRoute`, the loader and
-`VideoRepository` all take one, and `ResolvedVideo.site` carries it into the
-player. Never route on the shape of an id — an eleven-character Kick slug is a
-valid YouTube id.
+**Everything playable is a `MediaRef`: a `MediaSite`, a `MediaKind` and the
+site's own id.** A YouTube video id, a Kick channel slug (`channel`), a Kick
+past broadcast's uuid (`video`, with its channel's slug alongside for the
+page URL — not part of equality). `WatchRoute`, the loader and
+`VideoRepository` all take one, and `ResolvedVideo.site` and `.kind` carry it
+into the player. Never route on the shape of an id — an eleven-character Kick
+slug is a valid YouTube id, and nothing stops a slug looking like a uuid.
 
 **`MediaLink.parse` is the one place a link is recognised.** YouTube first,
 so a bare eleven-character id keeps meaning YouTube. A bare word never means
 Kick: a slug is indistinguishable from a search term, so Kick needs the full
-`kick.com/<channel>` link. Kick VOD and clip links are deliberately *not*
-recognised rather than quietly opening the live channel.
+`kick.com/<channel>` link. A `kick.com/<channel>/videos/<uuid>` link is a
+past broadcast and is checked before the channel form. Clip links are
+deliberately *not* recognised rather than quietly opening the live channel.
+
+**An offline Kick channel is a page, not an error.** `KickApiClient` throws
+`KickChannelOffline` (web: `WebKickOffline`); `VideoLoader.load` catches it,
+leaves whatever the tab held loaded, and navigates to `KickChannelRoute` —
+the channel page with an offline stage in place of the player, chat, About
+and the past broadcasts. The stage watches the channel's status poll and
+offers "Watch live" once it goes live. The web build does the same at
+`/<slug>`.
+
+**A past broadcast is a video that happens to be on Kick.** `resolveVideo`
+reads `/api/v1/video/<uuid>`; its `source` is an *unsigned* HLS master on
+stream.kick.com (no token, `Access-Control-Allow-Origin: *`), whose variants
+are `EVENT` playlists closed by `#EXT-X-ENDLIST`. `isLive` is false, and every
+Kick-specific branch in `FvpPlayer` is gated on `_isLive`, so a VOD gets the
+video policy — cache window, seek, `http_multiple`, no live-lag jump, no
+low-latency proxy — without a branch of its own. Keep the Kick branches
+gated on liveness, not on the site alone. The page has no chat column: chat
+replay is not implemented, and opening live chat beside a recording would be
+wrong. The web build plays the master directly, not through server/.
+
+**Kick's video list has no per-video thumbnail.** `/api/v2/channels/<slug>/
+videos` puts the channel's *current* live preview in every item's
+`thumbnail`, identical across the list, and the single answer's is a signed S3
+URL that expires in 300 seconds. The cards draw a placeholder for that reason;
+do not "fix" it with either URL. `duration` is milliseconds; the list's
+`start_time` has no zone and is UTC (`parseKickTime`), the single answer's
+has one. The two answers nest the stream and the video the opposite way
+round; kicksdk's `ChannelVideo` flattens both (and `_flattenVideo` on web).
 
 **Kick resolves through its own API, not yt-dlp.** `KickApiClient` reads
 `/api/v2/channels/<slug>` for `playback_url`, then fetches that HLS master and
@@ -641,7 +675,9 @@ downloads the segments of *every* variant in a master playlist it is handed.
 
 **Kick resolutions are never cached.** The master playlist's token expires ten
 minutes after it is issued, and a channel can go offline at any time.
-`VideoRepository` caches YouTube only.
+`VideoRepository` caches YouTube only — past broadcasts included: their URL
+is unsigned and would keep, but one resolve per click costs nothing and a
+cache is one more thing to get wrong.
 
 **A Kick broadcast must not get YouTube's live buffer policy.** YouTube live
 runs `setBufferRange(min: 0, max: 0, drop: true)`, which libmdk documents as
@@ -980,9 +1016,8 @@ on the URL, so within a session the picture is the first one decoded, not a
 fresh frame per poll. Unverified whether Kick tolerates a cache-busting query
 string; do not add one without checking.
 
-**The Follow pill sits on the watch page, so only a playing channel can be
-followed there.** An offline channel never gets a watch page — its resolve
-fails with "offline". That is what the field on Home is for: it takes a name,
+**The Follow pill sits on the channel page** — live, offline or a past
+broadcast. The field on Home is for a channel nobody has opened: it takes a name,
 an `@name` or a `kick.com/<channel>` link through `KickLink.channelOrNameOf`,
 asks `KickFollowsRepository.lookup` before adding anything, and shows Kick's
 refusal under the field — so a typo never becomes a follow stuck on "Status
@@ -992,8 +1027,8 @@ word is a search. `lookup` throws where `statuses` never does, because its
 caller is deciding whether to follow at all, and it caches a success so the
 new row draws at once. Clicking a followed channel that is live navigates and then
 resolves, as a search result does; any other is resolved from Home, as a
-pasted link is, so an offline one leaves the tab on Home with Kick's answer in
-the banner rather than on an empty watch page.
+pasted link is, so an offline one lands on its offline channel page and an
+unknown one leaves the tab on Home with Kick's answer in the banner.
 
 ## Icons
 
