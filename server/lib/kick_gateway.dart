@@ -29,9 +29,12 @@ final class KickSdkGateway implements KickGateway {
       if (e.status == 401 || e.status == 403) {
         throw const AccountError(401, 'Kick rejected that sign-in.');
       }
-      final m = e.message.length > 200
-          ? e.message.substring(0, 200)
-          : e.message;
+      final reason = e.message
+          .replaceFirst(RegExp(r'^Kick answered \d+:?\s*'), '')
+          .trim();
+      final m = reason.isEmpty
+          ? 'Kick refused that (HTTP ${e.status}).'
+          : (reason.length > 200 ? reason.substring(0, 200) : reason);
       throw AccountError(e.status == null ? 502 : 422, m);
     } on TimeoutException {
       throw const AccountError(504, 'Kick did not answer in time.');
@@ -72,6 +75,27 @@ final class KickSdkGateway implements KickGateway {
   @override
   Future<void> sendWithSession(String session, int chatroomId, String text) =>
       _guard(() => sendChatMessage(session, chatroomId, text));
+
+  @override
+  Future<int> points(String session, String slug) =>
+      _guard(() => fetchPoints(session, slug));
+
+  @override
+  Future<void> redeem(
+    String session,
+    String slug,
+    String rewardId,
+    String transactionId,
+    String? message,
+  ) => _guard(
+    () => redeemReward(
+      session,
+      slug,
+      rewardId,
+      transactionId,
+      message: message,
+    ),
+  );
 
   @override
   ({String state, String verifier, String url}) startOAuth() {

@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 
+import '../ui/chat/controllers/channel_points_controller.dart';
 import '../ui/kick/kick_data.dart';
 import '../ui/kick/kick_tracker_controller.dart';
+import 'account/account_providers.dart';
 import 'app.dart';
 import 'data/web_kick_tracker_api.dart';
 import 'kick_tracker_setting.dart';
@@ -25,6 +27,19 @@ void main() {
         kickTrackerEnabledProvider.overrideWith(
           (ref) => ref.watch(webKickTrackerEnabledProvider),
         ),
+        // Points need the website session, which only a pasted session token
+        // gives (OAuth cannot read them): anyone else gets no source.
+        channelPointsSourceProvider.overrideWith((ref) {
+          final can = ref.watch(
+            accountProvider.select((a) => a.value?.canFollowed ?? false),
+          );
+          return can
+              ? WebChannelPoints(
+                  ref.watch(webKickApiProvider),
+                  ref.watch(webAccountApiProvider),
+                )
+              : null;
+        }),
       ],
       child: const WebApp(),
     ),

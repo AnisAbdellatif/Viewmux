@@ -1,4 +1,4 @@
-/// HTTP face of [AccountService]: `/auth/*`, `/followed`, `/recommended`, `/chat/<slug>`.
+/// HTTP face of [AccountService]: `/auth/*`, `/followed`, `/recommended`, `/chat/<slug>`, `/points/<slug>`.
 ///
 /// Auth is an HttpOnly cookie holding the sealed account, so every cross-origin call needs
 /// `credentials: include` on the client and an allow-listed Origin here (CORS
@@ -15,21 +15,27 @@ import 'relay_server.dart';
 
 const _cookieName = 'vmx_sid';
 final _chatPath = RegExp(r'^/chat/([^/]+)$');
+final _pointsPath = RegExp(r'^/points/([^/]+)$');
+final _redeemPath = RegExp(r'^/points/([^/]+)/redeem$');
 
 final class AccountRoutes {
   AccountRoutes(this.service, this.config, {void Function(String)? log})
     : _log = log ?? ((l) => stderr.writeln(l)),
       _tokenTries = RateLimiter(10),
-      _chats = RateLimiter(20);
+      _chats = RateLimiter(20),
+      _redeems = RateLimiter(10),
+      _pointsReads = RateLimiter(30);
 
   final AccountService service;
   final RelayConfig config;
   final void Function(String) _log;
 
   // Per address for sign-in attempts (a token is a secret to guess), per
-  // account for chat.
+  // account for chat, points reads and redeems (each redeem spends points).
   final RateLimiter _tokenTries;
   final RateLimiter _chats;
+  final RateLimiter _redeems;
+  final RateLimiter _pointsReads;
   final _renewals = Expando<String>('renewed cookie');
 
   /// Whether [req] was one of ours and has been answered.
@@ -39,7 +45,8 @@ final class AccountRoutes {
         path.startsWith('/auth/') ||
         path == '/followed' ||
         path == '/recommended' ||
-        path.startsWith('/chat/');
+        path.startsWith('/chat/') ||
+        path.startsWith('/points/');
     if (!mine) return false;
     try {
       await _route(req, path);
@@ -131,6 +138,27 @@ final class AccountRoutes {
           ],
         });
     }
+    final points = req.method == 'GET' ? _pointsPath.firstMatch(path) : null;
+    if (points != null) {
+      if (account == null) throw const AccountError(401, 'Sign in first.');
+      if (!_pointsReads.allow(_accountKey(account, sid!))) {
+        throw const AccountError(429, 'Slow down: too many balance checks.');
+      }
+      final slug = parseSlug(points.group(1)!);
+      if (slug == null) throw const AccountError(404, 'Unknown channel.');
+      return _json(req, 200, {'points': await service.points(account, slug)});
+    }
+    final redeem = req.method == 'POST' ? _redeemPath.firstMatch(path) : null;
+    if (redeem != null) {
+      if (account == null) throw const AccountError(401, 'Sign in first.');
+      if (!_redeems.allow(_accountKey(account, sid!))) {
+        throw const AccountError(429, 'Slow down: too many redeems.');
+      }
+      final slug = parseSlug(redeem.group(1)!);
+      if (slug == null) throw const AccountError(404, 'Unknown channel.');
+      await service.redeem(account, slug, await _body(req));
+      return _json(req, 200, {'ok': true});
+    }
     final chat = req.method == 'POST' ? _chatPath.firstMatch(path) : null;
     if (chat != null) {
       if (account == null) throw const AccountError(401, 'Sign in first.');
@@ -151,6 +179,12 @@ final class AccountRoutes {
     }
     return _json(req, 404, {'error': 'not found'});
   }
+
+  // Per Kick account, not per cookie: signing in twice must not double the allowance.
+  static String _accountKey(Account a, String sid) => switch (a.user['id']) {
+    final Object id => 'u$id',
+    null => 's$sid',
+  };
 
   static const _recommendedKeys = [..._followedKeys, 'thumbnail'];
 

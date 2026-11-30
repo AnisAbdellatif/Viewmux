@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:kicksdk/io.dart' as sdk;
 
+import '../../domain/models/channel_reward.dart';
 import '../../domain/models/kick_channel_about.dart';
 import '../../domain/models/kick_emote.dart';
 import '../../domain/models/kick_follow.dart';
@@ -262,6 +263,72 @@ final class KickApiClient implements KickChannelSource {
     }
   }
 
+  /// [slug]'s channel-points rewards, enabled or not. Unauthenticated.
+  Future<List<ChannelReward>> rewards(String slug) async {
+    final lower = slug.toLowerCase();
+    try {
+      final list = await sdk.fetchRewards(lower, http: _client);
+      return [for (final r in list) ?ChannelReward.fromJson(r)];
+    } on sdk.KickException catch (e) {
+      throw _failure(e);
+    } on SocketException catch (e) {
+      throw KickException('Could not reach Kick: ${e.message}');
+    } on HttpException catch (e) {
+      throw KickException('Could not reach Kick: ${e.message}');
+    } on TimeoutException {
+      throw const KickException('Kick did not answer in time.');
+    }
+  }
+
+  /// The balance of the account behind [sessionToken] on [slug].
+  Future<int> pointsBalance(String slug, {required String sessionToken}) async {
+    final lower = slug.toLowerCase();
+    try {
+      return await sdk.fetchPoints(
+        _decoded(sessionToken),
+        lower,
+        http: _client,
+      );
+    } on sdk.KickException catch (e) {
+      throw _acting(e);
+    } on SocketException catch (e) {
+      throw KickException('Could not reach Kick: ${e.message}');
+    } on HttpException catch (e) {
+      throw KickException('Could not reach Kick: ${e.message}');
+    } on TimeoutException {
+      throw const KickException('Kick did not answer in time.');
+    }
+  }
+
+  /// Spends points on [rewardId] as the account behind [sessionToken].
+  Future<void> redeemReward(
+    String slug,
+    String rewardId, {
+    required String sessionToken,
+    required String transactionId,
+    String? message,
+  }) async {
+    final lower = slug.toLowerCase();
+    try {
+      await sdk.redeemReward(
+        _decoded(sessionToken),
+        lower,
+        rewardId,
+        transactionId,
+        message: message,
+        http: _client,
+      );
+    } on sdk.KickException catch (e) {
+      throw _acting(e);
+    } on SocketException catch (e) {
+      throw KickException('Could not reach Kick: ${e.message}');
+    } on HttpException catch (e) {
+      throw KickException('Could not reach Kick: ${e.message}');
+    } on TimeoutException {
+      throw const KickException('Kick did not answer in time.');
+    }
+  }
+
   Future<int> _chatroomId(String slug) async {
     final channel = await _channel(slug);
     if (channel['chatroom_id'] case final int id) return id;
@@ -299,6 +366,22 @@ final class KickApiClient implements KickChannelSource {
         ? 'Kick returned HTTP ${e.status}.'
         : e.message.replaceFirst(RegExp(r'^Kick answered \d+:?\s*'), ''),
   );
+
+  static KickException _acting(sdk.KickException e) => switch (e.status) {
+    401 || 419 => const KickException(
+      'Kick did not accept your session. Sign in again in Settings.',
+    ),
+    400 => switch (
+      e.message.replaceFirst(RegExp(r'^Kick answered \d+:?\s*'), '').trim()
+    ) {
+      '' => const KickException(
+        'Kick would not redeem that: not enough points, or the reward is unavailable.',
+      ),
+      _ => _failure(e),
+    },
+    429 => const KickException('Slow down — Kick is rate limiting you.'),
+    _ => _failure(e),
+  };
 
   /// The cookie is URL-encoded as the browser stores it; the Authorization
   /// header wants it plain.

@@ -4,6 +4,7 @@ import 'dart:js_interop';
 
 import 'package:web/web.dart' as web;
 
+import '../../domain/models/channel_reward.dart';
 import '../../domain/models/kick_channel_about.dart';
 import '../../domain/models/kick_emote.dart';
 import '../../domain/models/kick_follow.dart';
@@ -233,6 +234,21 @@ final class WebKickApi implements KickChannelSource {
     return [
       if (json is List)
         for (final set in json) ?KickEmoteSet.tryParse(set),
+    ];
+  }
+
+  /// [slug]'s channel-points rewards, enabled or not. kick.com answers CORS
+  /// for this GET as for the channel (checked 2026-11-30).
+  Future<List<ChannelReward>> rewards(String slug) async {
+    final lower = slug.toLowerCase();
+    final json = await _getJson(
+      'https://kick.com/api/v2/channels/${Uri.encodeComponent(lower)}/rewards',
+    );
+    final data = json is Map ? json['data'] : null;
+    if (data is! List) return const [];
+    return [
+      for (final r in data)
+        if (r is Map) ?ChannelReward.fromJson(r.cast<String, Object?>()),
     ];
   }
 

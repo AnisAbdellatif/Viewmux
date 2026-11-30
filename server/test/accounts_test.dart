@@ -10,6 +10,22 @@ import 'package:viewmux_relay/session_seal.dart';
 final class FakeGateway implements KickGateway {
   final sent = <String>[];
   var badToken = false;
+  var balance = 100;
+
+  @override
+  Future<int> points(String s, String slug) async => balance;
+
+  @override
+  Future<void> redeem(
+    String s,
+    String slug,
+    String rewardId,
+    String transactionId,
+    String? message,
+  ) async {
+    sent.add('redeem:$slug:$rewardId:$transactionId:${message ?? ''}');
+    balance -= 10;
+  }
 
   @override
   Future<Json> sessionUser(String s) async {
@@ -134,6 +150,52 @@ void main() {
       await s.sendChat(o, 'xqc', 'yo');
       expect(g.sent, ['session:11:hi', 'oauth:at:22:yo']);
       expect(() => s.sendChat(o, 'xqc', ' '), throwsA(isA<AccountError>()));
+    });
+
+    test('channel points: token account reads balance and redeems; oauth is refused', () async {
+      final g = FakeGateway();
+      final s = AccountService(g, oauth);
+      final t = (await s.lookup(await s.signInWithToken('tok')))!;
+      expect(await s.points(t, 'xqc'), 100);
+      await s.redeem(t, 'xqc', {
+        'reward_id': '01AB',
+        'transaction_id': '01CD',
+        'message': ' hi ',
+      });
+      expect(g.sent, ['redeem:xqc:01AB:01CD:hi']);
+      expect(await s.points(t, 'xqc'), 90);
+
+      s.startOAuth('/');
+      final o = (await s.lookup((await s.finishOAuth('st', 'c')).sid))!;
+      expect(
+        () => s.points(o, 'xqc'),
+        throwsA(isA<AccountError>().having((e) => e.status, 'status', 403)),
+      );
+      expect(
+        () => s.redeem(o, 'xqc', {
+          'reward_id': '01AB',
+          'transaction_id': '01CD',
+        }),
+        throwsA(isA<AccountError>().having((e) => e.status, 'status', 403)),
+      );
+
+      expect(
+        () => s.redeem(t, 'xqc', {
+          'reward_id': '../x',
+          'transaction_id': '01CD',
+        }),
+        throwsA(isA<AccountError>().having((e) => e.status, 'status', 400)),
+      );
+
+      final longMsg = 'a' * 501;
+      expect(
+        () => s.redeem(t, 'xqc', {
+          'reward_id': '01AB',
+          'transaction_id': '01CD',
+          'message': longMsg,
+        }),
+        throwsA(isA<AccountError>().having((e) => e.status, 'status', 400)),
+      );
     });
 
     test('a sign-in ends after its lifetime unless it is renewed', () async {
@@ -312,6 +374,82 @@ void main() {
       expect(out.$3['set-cookie']!.single, contains('Max-Age=0'));
       expect((await call('GET', '/followed')).$1, 401);
       expect((await call('GET', '/recommended')).$1, 401);
+    });
+
+    test('points routes: get balance, redeem, unauthenticated and bad slug', () async {
+      final (s, _, h) = await call(
+        'POST',
+        '/auth/token',
+        body: {'token': 'tok'},
+      );
+      expect(s, 200);
+      final cookie = h['set-cookie']!.single.split(';').first;
+
+      final pts = await call('GET', '/points/xqc', cookie: cookie);
+      expect(pts.$1, 200);
+      expect(pts.$2, {'points': 100});
+
+      final red = await call(
+        'POST',
+        '/points/xqc/redeem',
+        body: {
+          'reward_id': '01AB',
+          'transaction_id': '01CD',
+          'message': 'hi',
+        },
+        cookie: cookie,
+      );
+      expect(red.$1, 200);
+      expect(red.$2, {'ok': true});
+
+      expect((await call('GET', '/points/xqc')).$1, 401);
+      expect(
+        (await call(
+          'POST',
+          '/points/xqc/redeem',
+          body: {
+            'reward_id': '01AB',
+            'transaction_id': '01CD',
+          },
+        )).$1,
+        401,
+      );
+
+      expect((await call('GET', '/points/a%20b', cookie: cookie)).$1, 404);
+    });
+
+    test('11 redeem POSTs with the same cookie yield 429 on the 11th', () async {
+      final (s, _, h) = await call(
+        'POST',
+        '/auth/token',
+        body: {'token': 'tok'},
+      );
+      expect(s, 200);
+      final cookie = h['set-cookie']!.single.split(';').first;
+
+      for (var i = 0; i < 10; i++) {
+        final r = await call(
+          'POST',
+          '/points/xqc/redeem',
+          body: {
+            'reward_id': '01AB',
+            'transaction_id': '01CD$i',
+          },
+          cookie: cookie,
+        );
+        expect(r.$1, 200);
+      }
+      final eleventh = await call(
+        'POST',
+        '/points/xqc/redeem',
+        body: {
+          'reward_id': '01AB',
+          'transaction_id': '01CD10',
+        },
+        cookie: cookie,
+      );
+      expect(eleventh.$1, 429);
+      expect(eleventh.$2['error'], 'Slow down: too many redeems.');
     });
 
     test('anonymous callers get 401, bad origins get 403', () async {

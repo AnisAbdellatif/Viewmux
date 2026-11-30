@@ -941,6 +941,57 @@ five engines is about where it was with five running. That is not a leak:
 where a leak would have reached ~200 MB. Measure leaks by churn, not by the
 number after one dispose.
 
+## Kick channel points
+
+**Points are a host feature beside the chat, not part of it.** BetterChat's
+core knows nothing about them; the pill sits in `ChatComposer`'s `accessory`
+slot and the rewards sheet is a Flutter bottom sheet
+(`lib/ui/chat/widgets/channel_points.dart`), shared by desktop and web. Data
+comes through `ChannelPointsSource`, overridden per entry point like
+`KickChannelSource`: the desktop's `ChannelPointsRepository` (kicksdk with the
+stored session token), the browser's `WebChannelPoints` (rewards straight from
+kick.com, which answers CORS for that GET; balance and redeem through the
+relay's `/points/<slug>`, which holds the session). The source is null while
+nobody is signed in with a *session token* — Kick OAuth has no points scope —
+and the views then draw nothing. Never an error for being signed out.
+
+**Keyed by channel and `autoDispose`, deliberately not per tab.** The tab rule
+above exists so a chat does not start over from empty; points hold nothing
+that costly. A balance is the account's on a channel, so two tabs on one
+channel share it, and a refetch when the column comes back is wanted anyway:
+points accrue while watching and Kick's live balance feed is not subscribed.
+
+**The endpoints come from Kick's web bundle, not from a recording with a
+session** (kicksdk's KICK.md §5.5): `GET /api/v2/channels/<slug>/rewards`
+(recorded, no session), `GET …/points` (`data.points`) and
+`POST …/rewards/<id>/redeem` with `{transaction_id, message?}`. If balance or
+redeem misbehave, suspect those shapes first.
+
+**A redeem's `transaction_id` is made once per attempt and kept on retry.**
+Kick's page makes a ULID when the reward is opened and only replaces it after a
+success, so retrying an attempt whose answer was lost cannot spend twice.
+`ChannelPointsController` does the same, per reward (`_attempts`), so the id
+also survives collapsing the tile or closing and reopening the sheet while the
+column is open; it refuses a second redeem while one is in flight.
+`newTransactionId` lives in `lib/domain/` because the web build cannot import
+kicksdk. Do not mint a new id per button press, and do not move the ids back
+into the sheet.
+
+**The relay rate-limits points per Kick account, not per cookie** (redeems 10
+a minute, balance reads 30), so signing in twice does not double the
+allowance, and every read it relays is one Kick sees from the relay's address.
+
+**No cooldown is shown because Kick does not send one.** The rewards answer
+has no cooldown or stock field; Kick's own page learns of one only from a 400
+on redeem. Paused and unaffordable rewards are greyed out; anything else is
+Kick's refusal, shown in its own words. Don't invent a countdown.
+
+**The live balance feed exists but is not wired.** Kick pushes `PointsUpdated`
+on the private `private-channelpoints-<user id>` feed; kicksdk parses the event
+and names the feed (`Realtime.pointsChannel`), but subscribing needs a
+signed-in realtime token kicksdk does not fetch. Until then the balance is
+fetched on opening the column, on opening the sheet, and after a redeem.
+
 ## Kick follows
 
 **Follows are local, and that was a decision, not a shortcut. Do not "upgrade"

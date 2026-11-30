@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../config/providers.dart';
 import '../controllers/kick_chat_controller.dart';
+import 'channel_points.dart';
 import 'chat_composer.dart';
 import 'chat_look.dart';
 import 'chat_message_list.dart';
@@ -178,6 +179,7 @@ class _KickChatPanelState extends ConsumerState<KickChatPanel> {
               signedIn: ref.watch(
                 kickAuthProvider.select((a) => a.value != null),
               ),
+              accessory: ChannelPointsPill(channel: widget.channel),
               emotes: kickEmotesProvider(widget.channel),
               onSend: ref.read(kickChatProvider(widget.tabId).notifier).send,
             ),

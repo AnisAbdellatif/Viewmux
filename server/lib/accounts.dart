@@ -49,6 +49,18 @@ abstract interface class KickGateway {
   Future<({int chatroomId, int userId})> channel(String slug);
   Future<void> sendWithSession(String session, int chatroomId, String text);
 
+  /// The session's channel-points balance on [slug].
+  Future<int> points(String session, String slug);
+
+  /// Redeems [rewardId] on [slug] as the session.
+  Future<void> redeem(
+    String session,
+    String slug,
+    String rewardId,
+    String transactionId,
+    String? message,
+  );
+
   ({String state, String verifier, String url}) startOAuth();
   Future<OAuthTokens> exchangeCode(String code, String verifier);
   Future<OAuthTokens> refresh(String refreshToken);
@@ -363,6 +375,55 @@ final class AccountService {
         await gateway.sendWithToken(a.secret, ch.userId, text);
         return refreshed ? _issue(a) : null;
     }
+  }
+
+  /// Channel points live behind the website session, like followed channels.
+  Future<int> points(Account a, String slug) async {
+    if (!a.canFollowed) {
+      throw const AccountError(
+        403,
+        'Channel points need a session token. Sign in with one to use them.',
+      );
+    }
+    return gateway.points(a.secret, slug);
+  }
+
+  Future<void> redeem(Account a, String slug, Json body) async {
+    if (!a.canFollowed) {
+      throw const AccountError(
+        403,
+        'Channel points need a session token. Sign in with one to use them.',
+      );
+    }
+    final rewardPattern = RegExp(r'^[0-9A-Za-z]{1,64}$');
+    final rawRewardId = body['reward_id'];
+    if (rawRewardId is! String || !rewardPattern.hasMatch(rawRewardId)) {
+      throw const AccountError(400, 'Unknown reward.');
+    }
+    final rawTxnId = body['transaction_id'];
+    if (rawTxnId is! String || !rewardPattern.hasMatch(rawTxnId)) {
+      throw const AccountError(400, 'Missing transaction id.');
+    }
+    final rawMessage = body['message'];
+    final String? message;
+    if (rawMessage == null) {
+      message = null;
+    } else if (rawMessage is String) {
+      final trimmed = rawMessage.trim();
+      if (trimmed.isEmpty) {
+        message = null;
+      } else if (trimmed.length > _maxMessage) {
+        throw const AccountError(
+          400,
+          'A message is 1 to $_maxMessage characters.',
+        );
+      } else {
+        message = trimmed;
+      }
+    } else {
+      throw const AccountError(400, 'Expected a text message.');
+    }
+    await gateway.redeem(a.secret, slug, rawRewardId, rawTxnId, message);
   }
 
   Future<bool> _refreshIfDue(Account a) async {

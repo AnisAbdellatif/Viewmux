@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:web/web.dart' as web;
 
+import '../../ui/chat/widgets/channel_points.dart';
 import '../../ui/chat/widgets/chat_composer.dart';
 import '../data/web_account_api.dart';
 import '../providers.dart';
@@ -198,6 +199,7 @@ class ChatInput extends ConsumerWidget {
     }
     return ChatComposer(
       signedIn: true,
+      accessory: ChannelPointsPill(channel: channel),
       emotes: kickEmotesProvider(channel),
       onSend: (text) async {
         try {

@@ -1,7 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/models/channel_reward.dart';
 import '../../domain/models/kick_follow.dart';
+import '../../ui/chat/controllers/channel_points_controller.dart';
 import '../data/web_account_api.dart';
+import '../data/web_kick_api.dart';
 import '../providers.dart';
 
 final webAccountApiProvider = Provider<WebAccountApi>((ref) => WebAccountApi());
@@ -61,3 +64,48 @@ final recommendedProvider = FutureProvider.autoDispose<List<KickChannelStatus>>(
     return ref.watch(webKickApiProvider).featured();
   },
 );
+
+/// The browser's [ChannelPointsSource]: rewards straight from kick.com,
+/// balance and redeeming through the relay, which holds the session.
+final class WebChannelPoints implements ChannelPointsSource {
+  const WebChannelPoints(this._kick, this._account);
+  final WebKickApi _kick;
+  final WebAccountApi _account;
+
+  @override
+  Future<List<ChannelReward>> rewards(String slug) async {
+    try {
+      return await _kick.rewards(slug);
+    } on WebKickException catch (e) {
+      throw ChannelPointsException(e.message);
+    }
+  }
+
+  @override
+  Future<int> balance(String slug) async {
+    try {
+      return await _account.points(slug);
+    } on WebKickException catch (e) {
+      throw ChannelPointsException(e.message);
+    }
+  }
+
+  @override
+  Future<void> redeem(
+    String slug,
+    String rewardId, {
+    required String transactionId,
+    String? message,
+  }) async {
+    try {
+      await _account.redeem(
+        slug,
+        rewardId,
+        transactionId: transactionId,
+        message: message,
+      );
+    } on WebKickException catch (e) {
+      throw ChannelPointsException(e.message);
+    }
+  }
+}

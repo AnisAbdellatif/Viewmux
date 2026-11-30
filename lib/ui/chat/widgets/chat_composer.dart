@@ -20,6 +20,7 @@ class ChatComposer extends ConsumerStatefulWidget {
     required this.emotes,
     required this.onSend,
     this.signedOutHint = 'Sign in to Kick in Settings to chat',
+    this.accessory,
     super.key,
   });
 
@@ -32,6 +33,9 @@ class ChatComposer extends ConsumerStatefulWidget {
   final Future<String?> Function(String text) onSend;
 
   final String signedOutHint;
+
+  /// Drawn right of the input, e.g. the channel-points pill.
+  final Widget? accessory;
 
   @override
   ConsumerState<ChatComposer> createState() => _ChatComposerState();
@@ -207,6 +211,57 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
   Widget build(BuildContext context) {
     final signedIn = widget.signedIn;
     final theme = Theme.of(context);
+    final field = Focus(
+      // Tab takes the first suggestion instead of moving focus.
+      onKeyEvent: (_, event) {
+        if (event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.tab &&
+            (_suggestions.isNotEmpty || _cycle.isNotEmpty)) {
+          _tab();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: TextField(
+        controller: _text,
+        focusNode: _focus,
+        enabled: signedIn,
+        maxLength: _maxLength,
+        maxLines: 1,
+        textInputAction: TextInputAction.send,
+        onSubmitted: (_) => _send(),
+        decoration: InputDecoration(
+          border: const OutlineInputBorder(),
+          counterText: '',
+          hintText: signedIn
+              ? 'Send a message'
+              : widget.signedOutHint,
+          prefixIcon: IconButton(
+            tooltip: 'Emotes and emoji',
+            icon: Icon(
+              _pickerOpen
+                  ? Icons.keyboard
+                  : Icons.sentiment_satisfied_alt,
+            ),
+            onPressed: signedIn
+                ? () => setState(() => _pickerOpen = !_pickerOpen)
+                : null,
+          ),
+          suffixIcon: IconButton(
+            tooltip: 'Send',
+            icon: _sending
+                ? const SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                    ),
+                  )
+                : const Icon(Icons.send),
+            onPressed: signedIn && !_sending ? _send : null,
+          ),
+        ),
+      ),
+    );
     // Scrolls rather than overflows when the window is too short for the
     // picker or the suggestions; reversed so the box itself stays in view.
     return ConstrainedBox(
@@ -240,57 +295,16 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
                       selected: _cycle.isEmpty ? -1 : _cycleIndex,
                       onPick: _accept,
                     ),
-                  Focus(
-                    // Tab takes the first suggestion instead of moving focus.
-                    onKeyEvent: (_, event) {
-                      if (event is KeyDownEvent &&
-                          event.logicalKey == LogicalKeyboardKey.tab &&
-                          (_suggestions.isNotEmpty || _cycle.isNotEmpty)) {
-                        _tab();
-                        return KeyEventResult.handled;
-                      }
-                      return KeyEventResult.ignored;
-                    },
-                    child: TextField(
-                      controller: _text,
-                      focusNode: _focus,
-                      enabled: signedIn,
-                      maxLength: _maxLength,
-                      maxLines: 1,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (_) => _send(),
-                      decoration: InputDecoration(
-                        border: const OutlineInputBorder(),
-                        counterText: '',
-                        hintText: signedIn
-                            ? 'Send a message'
-                            : widget.signedOutHint,
-                        prefixIcon: IconButton(
-                          tooltip: 'Emotes and emoji',
-                          icon: Icon(
-                            _pickerOpen
-                                ? Icons.keyboard
-                                : Icons.sentiment_satisfied_alt,
-                          ),
-                          onPressed: signedIn
-                              ? () => setState(() => _pickerOpen = !_pickerOpen)
-                              : null,
-                        ),
-                        suffixIcon: IconButton(
-                          tooltip: 'Send',
-                          icon: _sending
-                              ? const SizedBox.square(
-                                  dimension: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.send),
-                          onPressed: signedIn && !_sending ? _send : null,
-                        ),
-                      ),
+                  if (widget.accessory == null)
+                    field
+                  else
+                    Row(
+                      children: [
+                        Expanded(child: field),
+                        const SizedBox(width: 8),
+                        widget.accessory!,
+                      ],
                     ),
-                  ),
                   if (_error case final error?)
                     Padding(
                       padding: const EdgeInsets.only(top: 6),
