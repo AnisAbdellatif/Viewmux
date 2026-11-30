@@ -91,7 +91,7 @@ token** (chat plus the home page's *Following* section). The secret lives in
 the relay's memory behind an HttpOnly cookie; the browser calls it with
 `credentials: include` (`lib/web/data/web_account_api.dart`). The chat input
 under the BetterChat frame posts to `POST /chat/<slug>`; the frame itself is
-untouched and stays read-only. Unverified against real Kick accounts so far:
+untouched and stays read-only. Beside that input, a session-token sign-in gets the channel-points pill: rewards come straight from kick.com, the balance and redeeming go through `GET /points/<slug>` and `POST /points/<slug>/redeem` (an OAuth sign-in cannot reach points and sees no pill). Unverified against real Kick accounts so far:
 the token paste flow, followed paging and OAuth round trip were only exercised
 with fakes.
 
