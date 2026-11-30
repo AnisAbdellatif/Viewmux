@@ -62,16 +62,21 @@ class _ChannelPageState extends ConsumerState<ChannelPage> {
               name: stream.name,
               title: stream.title,
               avatarUrl: stream.avatarUrl,
-              actions: FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: kickGreen,
-                  foregroundColor: Colors.black,
-                  minimumSize: const Size(0, 48),
-                ),
-                onPressed: () =>
-                    openExternal(Uri.parse('https://kick.com/$slug')),
-                icon: const Icon(Icons.open_in_new),
-                label: const Text('Open on Kick'),
+              actions: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: kickGreen,
+                      foregroundColor: Colors.black,
+                      minimumSize: const Size(0, 48),
+                    ),
+                    onPressed: () =>
+                        openExternal(Uri.parse('https://kick.com/$slug')),
+                    icon: const Icon(Icons.open_in_new),
+                    label: const Text('Open on Kick'),
+                  ),
+                ],
               ),
             ),
       about: KickAboutSection(

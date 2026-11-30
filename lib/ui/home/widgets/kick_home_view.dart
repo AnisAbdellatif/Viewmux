@@ -16,6 +16,7 @@ import '../../../domain/models/media_ref.dart';
 import '../../auth/widgets/kick_session_warning_dialog.dart';
 import '../../kick/kick_live_card.dart';
 import '../../kick/kick_sidebar.dart';
+import '../../kick/kick_logo.dart';
 import '../../kick/kick_theme.dart';
 import '../../player/controllers/video_loader.dart';
 
@@ -168,16 +169,7 @@ class KickHomeView extends ConsumerWidget {
                 ),
                 child: Row(
                   children: [
-                    const Text(
-                      'KICK',
-                      semanticsLabel: 'Kick',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w900,
-                        fontSize: 28,
-                        letterSpacing: -2,
-                        color: kickGreen,
-                      ),
-                    ),
+                    const KickLogo(height: 24),
                     const SizedBox(width: 24),
                     Expanded(
                       child: Center(

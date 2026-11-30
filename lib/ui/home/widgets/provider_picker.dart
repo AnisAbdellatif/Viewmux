@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/models/media_ref.dart';
 import '../../../domain/models/tab_route.dart';
+import '../../kick/kick_logo.dart';
 import '../../shell/controllers/navigation_controller.dart';
 
 /// Provider selection landing view shown when opening a new tab.
@@ -87,15 +88,7 @@ class ProviderPickerView extends ConsumerWidget {
                         ),
                       ),
                       alignment: Alignment.center,
-                      child: const Text(
-                        'K',
-                        style: TextStyle(
-                          color: Color(0xFF53FC18),
-                          fontWeight: FontWeight.w900,
-                          fontSize: 22,
-                          letterSpacing: -1,
-                        ),
-                      ),
+                      child: const KickLogo(compact: true, height: 22),
                     ),
                     backgroundColor: const Color(0xFF181B1F),
                     borderColor: const Color(0xFF24272C),

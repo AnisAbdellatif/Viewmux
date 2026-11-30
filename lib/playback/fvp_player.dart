@@ -345,14 +345,15 @@ final class FvpPlayer extends ChangeNotifier {
 
   static void _configureGlobals() {
     if (_globalsConfigured) return;
-    mdk.setGlobalOption('logLevel', switch (_logLevelName) {
-      'off' => mdk.LogLevel.off,
-      'error' => mdk.LogLevel.error,
-      'info' => mdk.LogLevel.info,
-      'debug' => mdk.LogLevel.debug,
-      'all' => mdk.LogLevel.all,
-      _ => mdk.LogLevel.error,
-    });
+    // libmdk's option is `log`; `logLevel` is not one, and was silently
+    // ignored — fvp's own setup had left it at `all`.
+    mdk.setGlobalOption(
+      'log',
+      const {'off', 'error', 'info', 'debug', 'all'}.contains(_logLevelName)
+          ? _logLevelName
+          : 'error',
+    );
+
     // The level alone prints nothing. fvp's native plugin takes over libmdk's
     // log and forwards it to Dart, where it is dropped unless a handler is
     // installed — so without this `MDK_LOG=debug` was silent, and the one

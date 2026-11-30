@@ -19,6 +19,7 @@ import '../../kick/kick_channel_body.dart';
 import '../../kick/kick_channel_header.dart';
 import '../../kick/kick_find_channel.dart';
 import '../../kick/kick_sidebar.dart';
+import '../../kick/kick_logo.dart';
 import '../../kick/kick_theme.dart';
 
 class KickChannelView extends ConsumerStatefulWidget {
@@ -84,16 +85,7 @@ class _KickChannelViewState extends ConsumerState<KickChannelView> {
                         icon: const Icon(Icons.menu),
                         onPressed: () => setState(() => _expanded = !expanded),
                       ),
-                    Text(
-                      box.maxWidth < 768 ? 'K' : 'KICK',
-                      semanticsLabel: 'Kick',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w900,
-                        fontSize: 30,
-                        letterSpacing: -2,
-                        color: kickGreen,
-                      ),
-                    ),
+                    KickLogo(compact: box.maxWidth < 768),
                     Expanded(
                       child: Center(
                         child: ConstrainedBox(

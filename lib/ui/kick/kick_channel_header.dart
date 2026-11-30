@@ -84,10 +84,11 @@ class KickChannelHeader extends ConsumerWidget {
     );
 
     final left = Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
         avatar,
         const SizedBox(width: 16),
-        Expanded(
+        Flexible(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -197,20 +198,14 @@ class KickChannelHeader extends ConsumerWidget {
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
-      child: LayoutBuilder(
-        builder: (context, box) => box.maxWidth >= 900
-            ? Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: left),
-                  const SizedBox(width: 16),
-                  right,
-                ],
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [left, const SizedBox(height: 16), right],
-              ),
+      // Content-driven: the actions drop below the title only when both
+      // do not fit on one line, so no width breakpoint is needed.
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.start,
+        runSpacing: 16,
+        spacing: 16,
+        children: [left, right],
       ),
     );
   }
