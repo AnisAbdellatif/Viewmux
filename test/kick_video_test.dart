@@ -5,19 +5,16 @@ import 'package:viewmux/domain/models/media_ref.dart';
 void main() {
   group('KickVideo.fromJson', () {
     test('parses list-shaped map with channel fallback', () {
-      final video = KickVideo.fromJson(
-        const {
-          'uuid': 'u1',
-          'livestream_id': 1,
-          'title': '  Hello ',
-          'source': 'https://e.invalid/m.m3u8',
-          'started_at': '2026-11-28 21:54:07',
-          'duration_ms': 35443000,
-          'views': 36429,
-          'category': 'Factorio',
-        },
-        channel: 'XQC',
-      );
+      final video = KickVideo.fromJson(const {
+        'uuid': 'u1',
+        'livestream_id': 1,
+        'title': '  Hello ',
+        'source': 'https://e.invalid/m.m3u8',
+        'started_at': '2026-11-28 21:54:07',
+        'duration_ms': 35443000,
+        'views': 36429,
+        'category': 'Factorio',
+      }, channel: 'XQC');
 
       expect(video, isNotNull);
       expect(video!.title, 'Hello');

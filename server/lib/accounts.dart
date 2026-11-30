@@ -52,8 +52,11 @@ abstract interface class KickGateway {
   /// Claims one challenge: kicksdk's claim map.
   Future<Json> claimChallenge(String session, String challengeId);
 
-  /// `{level, progress_xp, xp_to_next_level}`.
-  Future<Json> userLevel(String session);
+  /// kicksdk's level map; needs the session token.
+  Future<Json> level(String session);
+
+  /// kicksdk's streak map; needs the session token.
+  Future<Json> streak(String session);
 
   Future<({int chatroomId, int userId})> channel(String slug);
   Future<void> sendWithSession(String session, int chatroomId, String text);
@@ -423,11 +426,24 @@ final class AccountService {
     return gateway.claimChallenge(a.secret, challengeId);
   }
 
-  Future<Json> userLevel(Account a) async {
+  /// The viewer's level and streak live behind the website session, like [followed].
+  Future<Json> level(Account a) {
+    _needToken(a);
+    return gateway.level(a.secret);
+  }
+
+  Future<Json> streak(Account a) {
+    _needToken(a);
+    return gateway.streak(a.secret);
+  }
+
+  static void _needToken(Account a) {
     if (!a.canFollowed) {
-      throw const AccountError(403, _rewardsTokenRequired);
+      throw const AccountError(
+        403,
+        'Levels and streaks need a session token. Sign in with one to see them.',
+      );
     }
-    return gateway.userLevel(a.secret);
   }
 
   /// Sends the message. Returns a new cookie value when sending refreshed the

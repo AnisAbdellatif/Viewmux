@@ -185,8 +185,9 @@ final class KickRewardClaim {
         ? _capitalize(card.rarity!)
         : null;
     if (!result.duplicate) {
-      final phrase =
-          rarity != null ? 'new $rarity collectible' : 'new collectible';
+      final phrase = rarity != null
+          ? 'new $rarity collectible'
+          : 'new collectible';
       return '$challengeTitle: $phrase';
     }
     final cardPhrase = rarity != null ? 'this $rarity card' : 'this card';
@@ -210,46 +211,4 @@ final class KickRewardClaim {
 
   @override
   int get hashCode => Object.hash(challengeTitle, claimedAt, result);
-}
-
-final class KickLevel {
-  const KickLevel({
-    required this.level,
-    required this.progressXp,
-    required this.xpToNextLevel,
-  });
-
-  final int level, progressXp, xpToNextLevel;
-
-  /// progress ÷ (progress + to next), 0 when both are 0. Kick shows only this bar.
-  double get fraction {
-    final total = progressXp + xpToNextLevel;
-    if (total == 0) return 0.0;
-    return progressXp / total;
-  }
-
-  factory KickLevel.fromJson(Map<String, Object?> j) {
-    return KickLevel(
-      level: (j['level'] as num?)?.toInt() ?? 0,
-      progressXp:
-          (j['progress_xp'] as num?)?.toInt() ??
-          (j['progressXp'] as num?)?.toInt() ??
-          0,
-      xpToNextLevel:
-          (j['xp_to_next_level'] as num?)?.toInt() ??
-          (j['xpToNextLevel'] as num?)?.toInt() ??
-          0,
-    );
-  }
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is KickLevel &&
-          level == other.level &&
-          progressXp == other.progressXp &&
-          xpToNextLevel == other.xpToNextLevel;
-
-  @override
-  int get hashCode => Object.hash(level, progressXp, xpToNextLevel);
 }

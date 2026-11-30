@@ -5,6 +5,7 @@ import 'dart:js_interop';
 import 'package:web/web.dart' as web;
 
 import '../../domain/models/kick_follow.dart';
+import '../../domain/models/kick_gamification.dart';
 import '../../domain/models/kick_rewards.dart';
 import '../../ui/kick/rewards/kick_rewards_data.dart';
 import '../config.dart';
@@ -17,10 +18,12 @@ final class WebAccount {
     required this.username,
     required this.kind,
     this.avatarUrl,
+    this.slug,
   });
   final String username;
   final AccountKind kind;
   final String? avatarUrl;
+  final String? slug;
 }
 
 /// What `/auth/me` says: who is signed in, and whether the server offers the
@@ -64,6 +67,16 @@ final class WebAccountApi {
 
   /// kick.com's personal recommendations (session-token sign-in only).
   Future<List<KickChannelStatus>> recommended() => _channels('/recommended');
+
+  Future<KickLevel?> level() async => KickLevel.fromJson(
+    ((await _call('GET', '/gamification/level'))['level'] as Map)
+        .cast<String, Object?>(),
+  );
+
+  Future<KickStreak> streak() async => KickStreak.fromJson(
+    ((await _call('GET', '/gamification/streak'))['streak'] as Map)
+        .cast<String, Object?>(),
+  );
 
   Future<List<KickChannelStatus>> _channels(String path) async {
     final j = await _call('GET', path);
@@ -114,16 +127,13 @@ final class WebAccountApi {
               const {})
           .cast<String, Object?>();
 
-  Future<Map<String, Object?>> rewardLevel() async =>
-      (((await _call('GET', '/rewards/level'))['level'] as Map?) ?? const {})
-          .cast<String, Object?>();
-
   static WebAccount? _account(Object? user, Object? kind) {
     if (user is! Map || kind is! String) return null;
     return WebAccount(
       username: '${user['username'] ?? 'Kick user'}',
       avatarUrl: user['avatar'] as String?,
       kind: kind == 'token' ? AccountKind.token : AccountKind.oauth,
+      slug: user['slug'] as String?,
     );
   }
 
@@ -185,8 +195,7 @@ final class WebKickRewards implements KickRewardsSource {
   );
 
   @override
-  Future<KickLevel> level() =>
-      _guard(() async => KickLevel.fromJson(await _api.rewardLevel()));
+  Future<KickLevel?> level() => _guard(_api.level);
 
   Future<T> _guard<T>(Future<T> Function() f) async {
     try {

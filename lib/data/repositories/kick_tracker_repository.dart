@@ -84,8 +84,7 @@ final class KickTrackerRepository {
     // Floored to the minute so the relay's one-minute cache (keyed on the path)
     // is hit by every viewer asking in the same minute.
     final currentSec = (now ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000;
-    final from =
-        (currentSec - KickTrackerLive.historyMinutes * 60) ~/ 60 * 60;
+    final from = (currentSec - KickTrackerLive.historyMinutes * 60) ~/ 60 * 60;
 
     final [stream, ...windows] = await Future.wait([
       _get('streams/$id?from=$from'),
@@ -107,8 +106,9 @@ final class KickTrackerRepository {
           ? const {}
           : KickTrackerLive.alignChatters(viewers.t, {
               for (var i = 0; i < windows.length; i++)
-                KickTrackerLive.windows[i]:
-                    windows[i].status == 200 ? windows[i].body : null,
+                KickTrackerLive.windows[i]: windows[i].status == 200
+                    ? windows[i].body
+                    : null,
             }),
     );
   }

@@ -133,9 +133,11 @@ final class WebKickApi implements KickChannelSource {
     }
     final ls = json['livestream'];
     final user =
-        ls is Map && ls['channel'] is Map && (ls['channel'] as Map)['user'] is Map
-            ? (ls['channel'] as Map)['user'] as Map
-            : const {};
+        ls is Map &&
+            ls['channel'] is Map &&
+            (ls['channel'] as Map)['user'] is Map
+        ? (ls['channel'] as Map)['user'] as Map
+        : const {};
     return WebKickStream(
       slug: video.channel!,
       name: video.channelName ?? video.channel!,

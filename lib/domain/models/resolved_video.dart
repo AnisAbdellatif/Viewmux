@@ -73,7 +73,9 @@ final class ResolvedVideo {
     site,
     id,
     kind,
-    channel: site == MediaSite.kick && kind == MediaKind.video ? channelId : null,
+    channel: site == MediaSite.kick && kind == MediaKind.video
+        ? channelId
+        : null,
   );
 
   /// This video with [tracks] in place of its own — the same streams reached

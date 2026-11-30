@@ -74,9 +74,7 @@ final class KickChannelRoute extends TabRoute {
   final String slug;
   @override
   bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is KickChannelRoute && slug == other.slug;
+      identical(this, other) || other is KickChannelRoute && slug == other.slug;
   @override
   int get hashCode => Object.hash(KickChannelRoute, slug);
 }
-

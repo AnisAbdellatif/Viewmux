@@ -40,7 +40,9 @@ String? trackerUpstream(String path, Map<String, String> query) {
     };
     final base =
         'channels/${m.group(1)!.toLowerCase()}${sub == null ? '' : '/$sub'}';
-    return params.isEmpty ? base : '$base?${Uri(queryParameters: params).query}';
+    return params.isEmpty
+        ? base
+        : '$base?${Uri(queryParameters: params).query}';
   }
   if (_streamPath.firstMatch(path) case final m?) {
     final id = m.group(1)!;
@@ -48,12 +50,16 @@ String? trackerUpstream(String path, Map<String, String> query) {
     final window = int.tryParse(query['window'] ?? '');
     final from = int.tryParse(query['from'] ?? '');
     final params = {
-      if (sub == 'chatters' && window != null && _chatterWindows.contains(window))
+      if (sub == 'chatters' &&
+          window != null &&
+          _chatterWindows.contains(window))
         'window': '$window',
       if (from != null && from >= 0) 'from': '$from',
     };
     final base = 'streams/$id${sub == null ? '' : '/$sub'}';
-    return params.isEmpty ? base : '$base?${Uri(queryParameters: params).query}';
+    return params.isEmpty
+        ? base
+        : '$base?${Uri(queryParameters: params).query}';
   }
   return null;
 }

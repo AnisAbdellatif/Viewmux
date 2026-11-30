@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:kicksdk/io.dart' as sdk;
 
+import '../../domain/models/kick_gamification.dart';
 import '../../domain/models/kick_rewards.dart';
 import '../../ui/kick/rewards/kick_rewards_data.dart';
 
@@ -30,7 +31,7 @@ final class KickRewardsClient implements KickRewardsSource {
   );
 
   @override
-  Future<KickLevel> level() => _call(
+  Future<KickLevel?> level() => _call(
     (http) async => KickLevel.fromJson(
       (await sdk.fetchLevel(_session, http: http)).cast<String, Object?>(),
     ),

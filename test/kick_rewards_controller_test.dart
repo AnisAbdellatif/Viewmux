@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:viewmux/domain/models/kick_gamification.dart';
 import 'package:viewmux/domain/models/kick_rewards.dart';
 import 'package:viewmux/ui/kick/rewards/kick_rewards_controller.dart';
 import 'package:viewmux/ui/kick/rewards/kick_rewards_data.dart';
@@ -43,7 +44,7 @@ class FakeRewardsSource implements KickRewardsSource {
   }
 
   @override
-  Future<KickLevel> level() async {
+  Future<KickLevel?> level() async {
     levelCalls++;
     return levelResult;
   }

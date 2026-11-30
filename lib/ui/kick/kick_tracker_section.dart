@@ -150,13 +150,10 @@ class _Failure extends StatelessWidget {
       const Icon(Icons.info_outline, color: kickMuted, size: 18),
       const SizedBox(width: 8),
       Expanded(
-        child: Text(
-          switch (error) {
-            KickTrackerException(:final failure) => failure.message,
-            _ => KickTrackerFailure.unreachable.message,
-          },
-          style: const TextStyle(color: kickMuted),
-        ),
+        child: Text(switch (error) {
+          KickTrackerException(:final failure) => failure.message,
+          _ => KickTrackerFailure.unreachable.message,
+        }, style: const TextStyle(color: kickMuted)),
       ),
       if (onRetry != null)
         TextButton(onPressed: onRetry, child: const Text('Retry')),
@@ -323,7 +320,10 @@ class _LiveSectionState extends ConsumerState<_LiveSection> {
     final chatters = live.chatters[_window];
     final to = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final from = to - _window * 60;
-    final idx = [for (var i = 0; i < v.t.length; i++) if (v.t[i] >= from) i];
+    final idx = [
+      for (var i = 0; i < v.t.length; i++)
+        if (v.t[i] >= from) i,
+    ];
 
     final slicedT = [for (final i in idx) v.t[i]];
     final slicedViewers = [for (final i in idx) v.avg[i]];
@@ -333,16 +333,19 @@ class _LiveSectionState extends ConsumerState<_LiveSection> {
 
     final avgNonNull = v.avg.nonNulls;
     final viewersCount =
-        live.viewersNow ?? (avgNonNull.isNotEmpty ? avgNonNull.last.round() : null);
+        live.viewersNow ??
+        (avgNonNull.isNotEmpty ? avgNonNull.last.round() : null);
     final chattersNonNull = chatters?.nonNulls;
     final chattersCount =
         (chattersNonNull != null && chattersNonNull.isNotEmpty)
-            ? chattersNonNull.last
-            : null;
-    final viewersLabel =
-        viewersCount != null ? groupedCount(viewersCount) : null;
-    final chattersLabel =
-        chattersCount != null ? groupedCount(chattersCount) : null;
+        ? chattersNonNull.last
+        : null;
+    final viewersLabel = viewersCount != null
+        ? groupedCount(viewersCount)
+        : null;
+    final chattersLabel = chattersCount != null
+        ? groupedCount(chattersCount)
+        : null;
 
     final chartData = _ChartData(
       t: slicedT,
@@ -350,14 +353,7 @@ class _LiveSectionState extends ConsumerState<_LiveSection> {
       to: to,
       gaps: v.gaps,
       axis: _TimeAxis.minutes,
-      left: [
-        (
-          values: slicedViewers,
-          color: kickGreen,
-          width: 2,
-          fill: true,
-        ),
-      ],
+      left: [(values: slicedViewers, color: kickGreen, width: 2, fill: true)],
       right: slicedChatters == null
           ? null
           : (
@@ -403,10 +399,7 @@ class _LiveSectionState extends ConsumerState<_LiveSection> {
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            _Legend(
-              color: kickGreen,
-              text: '${viewersLabel ?? '—'} viewers',
-            ),
+            _Legend(color: kickGreen, text: '${viewersLabel ?? '—'} viewers'),
             _Legend(
               color: _chattersColor,
               text: '${chattersLabel ?? '—'} chatters',
@@ -559,6 +552,7 @@ final class _ChartData {
   final _Line? right;
   final List<(int, int)> gaps;
   final _TimeAxis axis;
+
   /// The tooltip's lines for reading [i].
   final List<String> Function(int i) tooltip;
   final String semantics;
@@ -672,9 +666,8 @@ class _ChartPainter extends CustomPainter {
       size.height - _bottom,
     );
     final span = math.max(1, d.to - d.from);
-    final top = [
-      for (final line in d.left) ...line.values,
-    ].nonNulls.fold(0.0, math.max);
+    final top = [for (final line in d.left) ...line.values].nonNulls
+        .fold(0.0, math.max);
     final step = _niceStep(math.max(top, 4) / 4);
     final yMax = step * 4;
     double x(int t) => plot.left + (t - d.from) / span * plot.width;
@@ -771,14 +764,14 @@ class _ChartPainter extends CustomPainter {
         ..style = PaintingStyle.stroke;
       final fillPaint = fill
           ? (Paint()
-            ..shader = LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                color.withValues(alpha: .28),
-                color.withValues(alpha: 0),
-              ],
-            ).createShader(plot))
+              ..shader = LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  color.withValues(alpha: .28),
+                  color.withValues(alpha: 0),
+                ],
+              ).createShader(plot))
           : null;
 
       var run = <Offset>[];
@@ -844,7 +837,11 @@ class _ChartPainter extends CustomPainter {
     for (final line in d.left) {
       if (line.width >= 2 && i < line.values.length) {
         if (line.values[i] case final v?) {
-          canvas.drawCircle(Offset(hx, yLeft(v)), 4, Paint()..color = line.color);
+          canvas.drawCircle(
+            Offset(hx, yLeft(v)),
+            4,
+            Paint()..color = line.color,
+          );
         }
       }
     }

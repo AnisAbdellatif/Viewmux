@@ -233,15 +233,11 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
         decoration: InputDecoration(
           border: const OutlineInputBorder(),
           counterText: '',
-          hintText: signedIn
-              ? 'Send a message'
-              : widget.signedOutHint,
+          hintText: signedIn ? 'Send a message' : widget.signedOutHint,
           prefixIcon: IconButton(
             tooltip: 'Emotes and emoji',
             icon: Icon(
-              _pickerOpen
-                  ? Icons.keyboard
-                  : Icons.sentiment_satisfied_alt,
+              _pickerOpen ? Icons.keyboard : Icons.sentiment_satisfied_alt,
             ),
             onPressed: signedIn
                 ? () => setState(() => _pickerOpen = !_pickerOpen)
@@ -252,9 +248,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
             icon: _sending
                 ? const SizedBox.square(
                     dimension: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                    ),
+                    child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.send),
             onPressed: signedIn && !_sending ? _send : null,

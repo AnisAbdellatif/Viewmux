@@ -15,7 +15,11 @@ abstract final class MediaLink {
   /// needs the link. A Kick VOD link opens the video; clip links are still not
   /// recognised.
   static MediaRef? parse(String input) {
-    return switch ((YoutubeLink.videoIdOf(input), KickLink.videoOf(input), KickLink.channelOf(input))) {
+    return switch ((
+      YoutubeLink.videoIdOf(input),
+      KickLink.videoOf(input),
+      KickLink.channelOf(input),
+    )) {
       (final id?, _, _) => MediaRef.youtube(id),
       (_, final video?, _) => video,
       (_, _, final slug?) => MediaRef.kick(slug),
@@ -38,7 +42,8 @@ abstract final class KickLink {
   /// the older `kick.com/video/<uuid>`), or null. Clips are not videos.
   static MediaRef? videoOf(String input) {
     final uri = Uri.tryParse(input.trim());
-    if (uri == null || !uri.hasScheme || !_hosts.contains(uri.host)) return null;
+    if (uri == null || !uri.hasScheme || !_hosts.contains(uri.host))
+      return null;
     final s = uri.pathSegments.where((s) => s.isNotEmpty).toList();
     return switch (s) {
       [final channel, 'videos', final id]
@@ -46,8 +51,9 @@ abstract final class KickLink {
               _slug.hasMatch(channel) &&
               !_reserved.contains(channel.toLowerCase()) =>
         MediaRef.kickVideo(id.toLowerCase(), channel: channel.toLowerCase()),
-      ['video', final id] when _uuid.hasMatch(id) =>
-        MediaRef.kickVideo(id.toLowerCase()),
+      ['video', final id] when _uuid.hasMatch(id) => MediaRef.kickVideo(
+        id.toLowerCase(),
+      ),
       _ => null,
     };
   }

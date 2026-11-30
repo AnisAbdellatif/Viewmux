@@ -71,7 +71,9 @@ final class _FakeTransport implements KickTrackerTransport {
 }
 
 void main() {
-  testWidgets('live: shows live chart, legend, and updates on range tap', (tester) async {
+  testWidgets('live: shows live chart, legend, and updates on range tap', (
+    tester,
+  ) async {
     final fake = _FakeTransport()..isLive = true;
     await tester.pumpWidget(
       ProviderScope(
@@ -81,9 +83,7 @@ void main() {
         ],
         child: const MaterialApp(
           home: Scaffold(
-            body: SingleChildScrollView(
-              child: KickTrackerSection(slug: 'xqc'),
-            ),
+            body: SingleChildScrollView(child: KickTrackerSection(slug: 'xqc')),
           ),
         ),
       ),
@@ -116,9 +116,7 @@ void main() {
         ],
         child: const MaterialApp(
           home: Scaffold(
-            body: SingleChildScrollView(
-              child: KickTrackerSection(slug: 'xqc'),
-            ),
+            body: SingleChildScrollView(child: KickTrackerSection(slug: 'xqc')),
           ),
         ),
       ),

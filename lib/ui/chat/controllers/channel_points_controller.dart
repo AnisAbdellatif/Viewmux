@@ -50,14 +50,15 @@ final channelRewardsProvider = FutureProvider.autoDispose
     .family<List<ChannelReward>, String>((ref, slug) async {
       final source = ref.watch(channelPointsSourceProvider);
       if (source == null) return const [];
-      return [for (final r in await source.rewards(slug)) if (r.isEnabled) r];
+      return [
+        for (final r in await source.rewards(slug))
+          if (r.isEnabled) r,
+      ];
     });
 
 /// The viewer's balance on one channel; null when signed out.
 final channelPointsProvider = AsyncNotifierProvider.autoDispose
-    .family<ChannelPointsController, int?, String>(
-      ChannelPointsController.new,
-    );
+    .family<ChannelPointsController, int?, String>(ChannelPointsController.new);
 
 class ChannelPointsController extends AsyncNotifier<int?> {
   ChannelPointsController(this.slug);
@@ -84,10 +85,7 @@ class ChannelPointsController extends AsyncNotifier<int?> {
   }
 
   /// Redeems [reward]. Null on success, otherwise the sentence to show.
-  Future<String?> redeem(
-    ChannelReward reward, {
-    String? message,
-  }) async {
+  Future<String?> redeem(ChannelReward reward, {String? message}) async {
     final source = ref.read(channelPointsSourceProvider);
     if (source == null) return 'Sign in to Kick to use channel points.';
     if (_redeeming) return 'A redeem is already in progress.';

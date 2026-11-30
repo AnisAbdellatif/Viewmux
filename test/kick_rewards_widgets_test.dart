@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:viewmux/domain/models/kick_gamification.dart';
 import 'package:viewmux/domain/models/kick_rewards.dart';
 import 'package:viewmux/ui/kick/rewards/kick_rewards_controller.dart';
 import 'package:viewmux/ui/kick/rewards/kick_rewards_widgets.dart';
@@ -22,9 +23,7 @@ void main() {
             () => _FixedRewards(const KickRewardsState(active: false)),
           ),
         ],
-        child: const MaterialApp(
-          home: Scaffold(body: KickRewardsPanel()),
-        ),
+        child: const MaterialApp(home: Scaffold(body: KickRewardsPanel())),
       ),
     );
 
@@ -49,11 +48,7 @@ void main() {
             threshold: 60,
           ),
         ],
-        level: const KickLevel(
-          level: 42,
-          progressXp: 100,
-          xpToNextLevel: 200,
-        ),
+        level: const KickLevel(level: 42, progressXp: 100, xpToNextLevel: 200),
         checkedAt: DateTime.utc(2026, 11, 30, 12),
       );
 
@@ -62,9 +57,7 @@ void main() {
           overrides: [
             kickRewardsProvider.overrideWith(() => _FixedRewards(state)),
           ],
-          child: const MaterialApp(
-            home: Scaffold(body: KickRewardsPanel()),
-          ),
+          child: const MaterialApp(home: Scaffold(body: KickRewardsPanel())),
         ),
       );
 
@@ -85,9 +78,7 @@ void main() {
         overrides: [
           kickRewardsProvider.overrideWith(() => _FixedRewards(state)),
         ],
-        child: const MaterialApp(
-          home: Scaffold(body: KickRewardsPanel()),
-        ),
+        child: const MaterialApp(home: Scaffold(body: KickRewardsPanel())),
       ),
     );
 
@@ -104,9 +95,7 @@ void main() {
         overrides: [
           kickRewardsProvider.overrideWith(() => _FixedRewards(state)),
         ],
-        child: const MaterialApp(
-          home: Scaffold(body: KickRewardsPanel()),
-        ),
+        child: const MaterialApp(home: Scaffold(body: KickRewardsPanel())),
       ),
     );
 
@@ -126,11 +115,10 @@ void main() {
         child: MaterialApp(
           home: Scaffold(
             body: Builder(
-              builder:
-                  (context) => ElevatedButton(
-                    onPressed: () => showKickRewardsDialog(context),
-                    child: const Text('Open'),
-                  ),
+              builder: (context) => ElevatedButton(
+                onPressed: () => showKickRewardsDialog(context),
+                child: const Text('Open'),
+              ),
             ),
           ),
         ),

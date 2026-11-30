@@ -147,9 +147,7 @@ final class KickChannelStatus {
 DateTime? parseKickTime(String? s) {
   if (s == null) return null;
   final zoned = RegExp(r'(Z|[+-]\d\d:?\d\d)$').hasMatch(s);
-  return DateTime.tryParse(
-    zoned ? s : '${s.replaceFirst(' ', 'T')}Z',
-  );
+  return DateTime.tryParse(zoned ? s : '${s.replaceFirst(' ', 'T')}Z');
 }
 
 /// Information about an active Kick livestream session.

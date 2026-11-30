@@ -1,4 +1,4 @@
-/// HTTP face of [AccountService]: `/auth/*`, `/followed`, `/recommended`, `/chat/<slug>`, `/points/<slug>`, `/rewards/*`.
+/// HTTP face of [AccountService]: `/auth/*`, `/followed`, `/recommended`, `/gamification/*`, `/chat/<slug>`, `/points/<slug>`, `/rewards/*`.
 ///
 /// Auth is an HttpOnly cookie holding the sealed account, so every cross-origin call needs
 /// `credentials: include` on the client and an allow-listed Origin here (CORS
@@ -46,6 +46,8 @@ final class AccountRoutes {
         path.startsWith('/auth/') ||
         path == '/followed' ||
         path == '/recommended' ||
+        path == '/gamification/level' ||
+        path == '/gamification/streak' ||
         path.startsWith('/chat/') ||
         path.startsWith('/points/') ||
         path.startsWith('/rewards/');
@@ -144,9 +146,12 @@ final class AccountRoutes {
         return _json(req, 200, {
           'challenges': await service.challenges(sid!, account),
         });
-      case ('GET', '/rewards/level'):
+      case ('GET', '/gamification/level'):
         if (account == null) throw const AccountError(401, 'Sign in first.');
-        return _json(req, 200, {'level': await service.userLevel(account)});
+        return _json(req, 200, {'level': await service.level(account)});
+      case ('GET', '/gamification/streak'):
+        if (account == null) throw const AccountError(401, 'Sign in first.');
+        return _json(req, 200, {'streak': await service.streak(account)});
     }
     final claim = req.method == 'POST' ? _claimPath.firstMatch(path) : null;
     if (claim != null) {

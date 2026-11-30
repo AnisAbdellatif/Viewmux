@@ -17,14 +17,17 @@ class WebApp extends StatelessWidget {
   );
 
   static Route<void> _route(RouteSettings settings) {
-    final segments = (Uri.tryParse(settings.name ?? '/')?.pathSegments ?? const [])
-        .where((s) => s.isNotEmpty)
-        .toList();
+    final segments =
+        (Uri.tryParse(settings.name ?? '/')?.pathSegments ?? const [])
+            .where((s) => s.isNotEmpty)
+            .toList();
     return MaterialPageRoute<void>(
       settings: settings,
       builder: (_) => switch (segments) {
-        [final slug] when _slug.hasMatch(slug) =>
-          ChannelPage(slug: slug, key: ValueKey(slug)),
+        [final slug] when _slug.hasMatch(slug) => ChannelPage(
+          slug: slug,
+          key: ValueKey(slug),
+        ),
         [final slug, 'videos', final uuid]
             when _slug.hasMatch(slug) && _uuid.hasMatch(uuid) =>
           VodPage(

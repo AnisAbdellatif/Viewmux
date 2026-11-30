@@ -22,18 +22,18 @@ final class MediaRef {
   const MediaRef(this.site, this.id, this.kind, {this.channel});
 
   const MediaRef.youtube(this.id)
-      : site = MediaSite.youtube,
-        kind = MediaKind.video,
-        channel = null;
+    : site = MediaSite.youtube,
+      kind = MediaKind.video,
+      channel = null;
 
   const MediaRef.kick(this.id)
-      : site = MediaSite.kick,
-        kind = MediaKind.channel,
-        channel = null;
+    : site = MediaSite.kick,
+      kind = MediaKind.channel,
+      channel = null;
 
   const MediaRef.kickVideo(this.id, {this.channel})
-      : site = MediaSite.kick,
-        kind = MediaKind.video;
+    : site = MediaSite.kick,
+      kind = MediaKind.video;
 
   final MediaSite site;
   final String id;

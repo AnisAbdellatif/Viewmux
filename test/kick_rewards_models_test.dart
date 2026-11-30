@@ -105,10 +105,7 @@ void main() {
           'rarity': 'Common',
           'card_url': 'https://kick.com/common.png',
         },
-        'consolation': {
-          'watch_time_minutes': 12,
-          'next_level_badge': '43',
-        },
+        'consolation': {'watch_time_minutes': 12, 'next_level_badge': '43'},
       };
       final result = KickClaimResult.fromJson(json);
 
@@ -161,26 +158,6 @@ void main() {
         result: const KickClaimResult(),
       );
       expect(claim.summary, 'Daily Reward claimed');
-    });
-  });
-
-  group('KickLevel', () {
-    test('fraction calculates progress / total', () {
-      final level = KickLevel.fromJson({
-        'level': 5,
-        'progress_xp': 120,
-        'xp_to_next_level': 80,
-      });
-      expect(level.fraction, 0.6);
-    });
-
-    test('fraction returns 0 when progress and xpToNextLevel are both 0', () {
-      final level = KickLevel.fromJson({
-        'level': 1,
-        'progress_xp': 0,
-        'xp_to_next_level': 0,
-      });
-      expect(level.fraction, 0.0);
     });
   });
 }

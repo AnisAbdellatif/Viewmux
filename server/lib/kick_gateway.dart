@@ -72,8 +72,10 @@ final class KickSdkGateway implements KickGateway {
       _guard(() => sdk.claimChallenge(session, challengeId));
 
   @override
-  Future<acc.Json> userLevel(String session) =>
-      _guard(() => fetchLevel(session));
+  Future<acc.Json> level(String session) => _guard(() => fetchLevel(session));
+
+  @override
+  Future<acc.Json> streak(String session) => _guard(() => fetchStreak(session));
 
   @override
   Future<({int chatroomId, int userId})> channel(String slug) =>
@@ -101,13 +103,8 @@ final class KickSdkGateway implements KickGateway {
     String transactionId,
     String? message,
   ) => _guard(
-    () => redeemReward(
-      session,
-      slug,
-      rewardId,
-      transactionId,
-      message: message,
-    ),
+    () =>
+        redeemReward(session, slug, rewardId, transactionId, message: message),
   );
 
   @override

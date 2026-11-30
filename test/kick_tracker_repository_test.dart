@@ -229,25 +229,28 @@ void main() {
       );
     });
 
-    test('no stream_id throws KickTrackerException with failure liveOnly', () async {
-      final fake = _Fake({
-        'channels/xqc/now': (
-          status: 200,
-          body: {'slug': 'xqc', 'live': true},
-        ),
-      });
-      final repo = KickTrackerRepository(fake);
-      expect(
-        repo.live('xqc', now: now),
-        throwsA(
-          isA<KickTrackerException>().having(
-            (e) => e.failure,
-            'failure',
-            KickTrackerFailure.liveOnly,
+    test(
+      'no stream_id throws KickTrackerException with failure liveOnly',
+      () async {
+        final fake = _Fake({
+          'channels/xqc/now': (
+            status: 200,
+            body: {'slug': 'xqc', 'live': true},
           ),
-        ),
-      );
-    });
+        });
+        final repo = KickTrackerRepository(fake);
+        expect(
+          repo.live('xqc', now: now),
+          throwsA(
+            isA<KickTrackerException>().having(
+              (e) => e.failure,
+              'failure',
+              KickTrackerFailure.liveOnly,
+            ),
+          ),
+        );
+      },
+    );
 
     test('/now 404 -> untracked; stream 429 -> busy', () async {
       final untracked = KickTrackerRepository(_Fake({}));

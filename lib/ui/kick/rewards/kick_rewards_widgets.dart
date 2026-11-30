@@ -49,12 +49,11 @@ class _CardImage extends StatelessWidget {
       url,
       height: height,
       cacheHeight: (height * MediaQuery.devicePixelRatioOf(context)).round(),
-      errorBuilder:
-          (_, _, _) => SizedBox(
-            width: height * 0.7,
-            height: height,
-            child: const Icon(Icons.card_giftcard),
-          ),
+      errorBuilder: (_, _, _) => SizedBox(
+        width: height * 0.7,
+        height: height,
+        child: const Icon(Icons.card_giftcard),
+      ),
     );
   }
 }
@@ -74,8 +73,8 @@ class _ChallengeTile extends StatelessWidget {
     final winner = challenge.winner;
     final leading =
         (status == KickChallengeStatus.claimed && winner?.imageUrl != null)
-            ? _CardImage(winner!.imageUrl!, height: 48)
-            : null;
+        ? _CardImage(winner!.imageUrl!, height: 48)
+        : null;
 
     final Widget subtitle = switch (status) {
       KickChallengeStatus.inProgress => Column(
@@ -86,10 +85,9 @@ class _ChallengeTile extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           LinearProgressIndicator(
-            value:
-                (challenge.threshold == null || challenge.threshold == 0)
-                    ? null
-                    : (challenge.progress ?? 0) / challenge.threshold!,
+            value: (challenge.threshold == null || challenge.threshold == 0)
+                ? null
+                : (challenge.progress ?? 0) / challenge.threshold!,
           ),
         ],
       ),
@@ -160,7 +158,7 @@ class KickRewardsPanel extends ConsumerWidget {
         if (state.level case final level?) ...[
           Text('Level ${level.level}'),
           const SizedBox(height: 4),
-          LinearProgressIndicator(value: level.fraction),
+          LinearProgressIndicator(value: level.progress),
           const SizedBox(height: 2),
           Text(
             '${level.progressXp} / ${level.progressXp + level.xpToNextLevel} XP',
@@ -185,9 +183,8 @@ class KickRewardsPanel extends ConsumerWidget {
                   Expanded(child: Text(claim.summary)),
                   const SizedBox(width: 8),
                   Text(
-                    TimeOfDay.fromDateTime(
-                      claim.claimedAt.toLocal(),
-                    ).format(context),
+                    TimeOfDay.fromDateTime(claim.claimedAt.toLocal())
+                        .format(context),
                   ),
                 ],
               ),
@@ -206,17 +203,16 @@ class KickRewardsPanel extends ConsumerWidget {
 
 Future<void> showKickRewardsDialog(BuildContext context) => showDialog<void>(
   context: context,
-  builder:
-      (context) => AlertDialog(
-        content: const SizedBox(
-          width: 380,
-          child: SingleChildScrollView(child: KickRewardsPanel()),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-        ],
+  builder: (context) => AlertDialog(
+    content: const SizedBox(
+      width: 380,
+      child: SingleChildScrollView(child: KickRewardsPanel()),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Close'),
       ),
+    ],
+  ),
 );

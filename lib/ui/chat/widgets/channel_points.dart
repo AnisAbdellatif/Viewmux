@@ -174,10 +174,7 @@ class _ChannelRewardsSheetState extends ConsumerState<ChannelRewardsSheet> {
     });
     final error = await ref
         .read(channelPointsProvider(widget.channel).notifier)
-        .redeem(
-          reward,
-          message: _message.text,
-        );
+        .redeem(reward, message: _message.text);
     if (!mounted) return;
     if (error != null) {
       setState(() {
@@ -322,7 +319,8 @@ class _ChannelRewardsSheetState extends ConsumerState<ChannelRewardsSheet> {
                       itemBuilder: (context, index) {
                         final reward = rewards[index];
                         final isSelected = _selectedReward?.id == reward.id;
-                        final disabled = reward.isPaused ||
+                        final disabled =
+                            reward.isPaused ||
                             (balance != null && reward.cost > balance);
                         return Column(
                           mainAxisSize: MainAxisSize.min,
@@ -347,8 +345,7 @@ class _ChannelRewardsSheetState extends ConsumerState<ChannelRewardsSheet> {
                                       });
                                     },
                             ),
-                            if (isSelected)
-                              _buildRedeemPanel(context, reward),
+                            if (isSelected) _buildRedeemPanel(context, reward),
                           ],
                         );
                       },

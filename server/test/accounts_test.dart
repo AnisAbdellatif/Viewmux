@@ -79,10 +79,20 @@ final class FakeGateway implements KickGateway {
   }
 
   @override
-  Future<Json> userLevel(String s) async => {
-    'level': 3,
-    'progress_xp': 10,
-    'xp_to_next_level': 90,
+  Future<Json> level(String s) async => {
+    'level': 49,
+    'progress_xp': 830,
+    'xp_to_next_level': 170,
+  };
+
+  @override
+  Future<Json> streak(String s) async => {
+    'current_streak': 3,
+    'cells': [
+      {'streak_number': 1, 'status': 'claimed'},
+    ],
+    'recharges': 1,
+    'can_recharge': true,
   };
 
   @override
@@ -160,6 +170,15 @@ void main() {
       expect(r.returnPath, '/xqc');
       expect(
         () async => s.followed(r.sid, (await s.lookup(r.sid))!),
+        throwsA(isA<AccountError>().having((e) => e.status, 'status', 403)),
+      );
+      final oauthAccount = (await s.lookup(r.sid))!;
+      expect(
+        () => s.level(oauthAccount),
+        throwsA(isA<AccountError>().having((e) => e.status, 'status', 403)),
+      );
+      expect(
+        () => s.streak(oauthAccount),
         throwsA(isA<AccountError>().having((e) => e.status, 'status', 403)),
       );
       // State is single-use.
@@ -364,7 +383,6 @@ void main() {
       for (final fn in [
         () => s.challenges(r.sid, a),
         () => s.claimChallenge(r.sid, a, 'c1'),
-        () => s.userLevel(a),
       ]) {
         expect(
           fn,
@@ -492,6 +510,25 @@ void main() {
         'thumbnail': 't',
       });
 
+      final lvl = await call('GET', '/gamification/level', cookie: cookie);
+      expect(lvl.$1, 200);
+      expect(lvl.$2['level'], {
+        'level': 49,
+        'progress_xp': 830,
+        'xp_to_next_level': 170,
+      });
+
+      final stk = await call('GET', '/gamification/streak', cookie: cookie);
+      expect(stk.$1, 200);
+      expect(stk.$2['streak'], {
+        'current_streak': 3,
+        'cells': [
+          {'streak_number': 1, 'status': 'claimed'},
+        ],
+        'recharges': 1,
+        'can_recharge': true,
+      });
+
       expect(
         (await call(
           'POST',
@@ -586,6 +623,8 @@ void main() {
 
     test('anonymous callers get 401, bad origins get 403', () async {
       expect((await call('GET', '/followed')).$1, 401);
+      expect((await call('GET', '/gamification/level')).$1, 401);
+      expect((await call('GET', '/gamification/streak')).$1, 401);
       expect((await call('POST', '/chat/xqc', body: {'content': 'x'})).$1, 401);
       expect((await call('GET', '/auth/me', from: 'http://evil.com')).$1, 403);
       expect((await call('GET', '/auth/me')).$2['user'], isNull);
@@ -612,10 +651,6 @@ void main() {
       final ch = await call('GET', '/rewards/challenges', cookie: cookie);
       expect(ch.$1, 200);
       expect((ch.$2['challenges'] as List).single['id'], 'c1');
-
-      final lvl = await call('GET', '/rewards/level', cookie: cookie);
-      expect(lvl.$1, 200);
-      expect(lvl.$2['level']['level'], 3);
 
       final cl = await call(
         'POST',

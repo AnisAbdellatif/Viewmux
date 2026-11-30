@@ -1204,6 +1204,28 @@ scheduler.
 Scaffold); `showKickRewardsDialog` and the "Daily Rewards" entries in the
 account buttons are the stopgap until that menu lands.
 
+## Kick account menu
+
+**Gamification endpoints are undocumented.** The viewer's level and streak come
+from web.kick.com's `gamification/user/level` and `gamification/streak?window_size=7`,
+authenticated by the website bearer session token and reverse-engineered from
+kick.com's bundle. With no recorded responses yet, field names are unverified
+against a live answer — if the menu shows no level for a signed-in user, the
+payload parser is the first suspect. An OAuth sign-in on web cannot reach them,
+so both sections hide automatically, and each section also hides on its own
+error without breaking the rest of the menu.
+
+**Providers are autoDispose and scoped to the open menu.** `kickLevelProvider`,
+`kickStreakProvider`, and their web counterparts are watched only while
+`KickAccountMenu` is mounted. Never watch them from the header or buttons: that
+would poll Kick on startup and keep polling for a panel nobody opened.
+
+**Drops and rewards hook to a single merge point.** Clicking "Drops & rewards"
+routes through `openKickDrops` (desktop) or `openWebKickDrops` (web). When the
+native rewards screen lands (`feat/kick-rewards-autoclaim`), wire it there; until
+then, it opens kick.com's rewards page. Links without native desktop/web screens
+open kick.com externally; the web build omits Settings because it has no settings view.
+
 ## Icons
 
 The two platforms work nothing alike, and the Linux half is easy to get wrong.

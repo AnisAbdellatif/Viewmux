@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:kicksdk/io.dart' as sdk;
 
 import '../../domain/models/kick_follow.dart';
+import '../../domain/models/kick_gamification.dart';
 import 'managed_browser_service.dart';
 import 'secure_storage_service.dart';
 
@@ -153,9 +154,8 @@ class KickSessionService {
   /// The account's own username and picture, null where Kick will not say.
   ///
   /// Never fatal: a missing name or picture only costs the greeting.
-  Future<({String? username, String? avatarUrl})> fetchProfile(
-    String sessionToken,
-  ) async {
+  Future<({String? username, String? avatarUrl, String? channelSlug})>
+  fetchProfile(String sessionToken) async {
     final own = _client == null;
     final http = _client ?? (HttpClient()..userAgent = 'Viewmux/1.0');
     try {
@@ -163,9 +163,34 @@ class KickSessionService {
       return (
         username: user['username'] as String?,
         avatarUrl: user['profile_picture'] as String?,
+        channelSlug: user['channel_slug'] as String?,
       );
     } on Object {
-      return (username: null, avatarUrl: null);
+      return (username: null, avatarUrl: null, channelSlug: null);
+    } finally {
+      if (own) http.close(force: true);
+    }
+  }
+
+  /// Undocumented web.kick.com endpoints, read from kick.com's bundle.
+  Future<KickLevel?> fetchLevel(String sessionToken) async {
+    final own = _client == null;
+    final http = _client ?? (HttpClient()..userAgent = 'Viewmux/1.0');
+    try {
+      final raw = await sdk.fetchLevel(sessionToken, http: http);
+      return KickLevel.fromJson(raw);
+    } finally {
+      if (own) http.close(force: true);
+    }
+  }
+
+  /// Undocumented web.kick.com endpoints, read from kick.com's bundle.
+  Future<KickStreak> fetchStreak(String sessionToken) async {
+    final own = _client == null;
+    final http = _client ?? (HttpClient()..userAgent = 'Viewmux/1.0');
+    try {
+      final raw = await sdk.fetchStreak(sessionToken, http: http);
+      return KickStreak.fromJson(raw);
     } finally {
       if (own) http.close(force: true);
     }

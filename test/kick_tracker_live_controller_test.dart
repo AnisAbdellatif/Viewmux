@@ -20,10 +20,18 @@ final class _FakeLiveTransport implements KickTrackerTransport {
       );
     }
     if (path.contains('/chatters')) {
-      return (status: 200, body: {'window': 10, 't': <int>[], 'chatters': <int>[]});
+      return (
+        status: 200,
+        body: {'window': 10, 't': <int>[], 'chatters': <int>[]},
+      );
     }
     if (path.startsWith('streams/')) {
-      return (status: 200, body: {'viewers': {'t': <int>[], 'avg': <double>[], 'max': <double>[]}});
+      return (
+        status: 200,
+        body: {
+          'viewers': {'t': <int>[], 'avg': <double>[], 'max': <double>[]},
+        },
+      );
     }
     return (status: 404, body: null);
   }
@@ -32,9 +40,7 @@ final class _FakeLiveTransport implements KickTrackerTransport {
 void main() {
   testWidgets('polls while live, stops timer on dispose', (tester) async {
     final fake = _FakeLiveTransport();
-    final overrides = [
-      kickTrackerTransportProvider.overrideWithValue(fake),
-    ];
+    final overrides = [kickTrackerTransportProvider.overrideWithValue(fake)];
 
     await tester.pumpWidget(
       ProviderScope(
@@ -57,21 +63,18 @@ void main() {
     expect(fake.nowCount, 2);
 
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: overrides,
-        child: const SizedBox(),
-      ),
+      ProviderScope(overrides: overrides, child: const SizedBox()),
     );
     await tester.pump();
     await tester.pump(const Duration(minutes: 3));
     expect(fake.nowCount, 2);
   });
 
-  testWidgets('/now answers offline -> after 3 minutes still 1 request', (tester) async {
+  testWidgets('/now answers offline -> after 3 minutes still 1 request', (
+    tester,
+  ) async {
     final fake = _FakeLiveTransport()..isLive = false;
-    final overrides = [
-      kickTrackerTransportProvider.overrideWithValue(fake),
-    ];
+    final overrides = [kickTrackerTransportProvider.overrideWithValue(fake)];
 
     await tester.pumpWidget(
       ProviderScope(

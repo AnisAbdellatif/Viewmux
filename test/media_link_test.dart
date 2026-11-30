@@ -82,7 +82,10 @@ void main() {
     for (final ref in const [
       MediaRef.youtube('dQw4w9WgXcQ'),
       MediaRef.kick('xqc'),
-      MediaRef.kickVideo('ab50658c-3257-4bbc-a1a0-fa82a30c3f70', channel: 'xqc'),
+      MediaRef.kickVideo(
+        'ab50658c-3257-4bbc-a1a0-fa82a30c3f70',
+        channel: 'xqc',
+      ),
     ]) {
       expect(MediaLink.parse(ref.pageUrl), ref);
     }

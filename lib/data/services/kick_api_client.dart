@@ -152,7 +152,9 @@ final class KickApiClient implements KickChannelSource {
       await _getText(source),
     );
     if (variants.isEmpty) {
-      throw const KickException('Kick returned no playable variants for that video.');
+      throw const KickException(
+        'Kick returned no playable variants for that video.',
+      );
     }
     return ResolvedVideo(
       id: video.uuid,
@@ -371,9 +373,9 @@ final class KickApiClient implements KickChannelSource {
     401 || 419 => const KickException(
       'Kick did not accept your session. Sign in again in Settings.',
     ),
-    400 => switch (
-      e.message.replaceFirst(RegExp(r'^Kick answered \d+:?\s*'), '').trim()
-    ) {
+    400 => switch (e.message
+        .replaceFirst(RegExp(r'^Kick answered \d+:?\s*'), '')
+        .trim()) {
       '' => const KickException(
         'Kick would not redeem that: not enough points, or the reward is unavailable.',
       ),

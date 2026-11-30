@@ -85,8 +85,9 @@ class TabView extends ConsumerWidget {
                       initialText: switch (navigation.current) {
                         WatchRoute(:final watchUrl) => watchUrl,
                         SearchRoute(:final query) => query,
-                        KickChannelRoute(:final slug) =>
-                          MediaRef.kick(slug).pageUrl,
+                        KickChannelRoute(:final slug) => MediaRef.kick(
+                          slug,
+                        ).pageUrl,
                         _ => '',
                       },
                       onSubmit: (input) => _submit(ref, input),

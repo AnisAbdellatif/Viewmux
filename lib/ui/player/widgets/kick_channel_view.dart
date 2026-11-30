@@ -129,7 +129,7 @@ class _KickChannelViewState extends ConsumerState<KickChannelView> {
                     // The button carries the account's own avatar; the bare icon
                     // only stands in for it when there is no room for the button.
                     if (box.maxWidth >= 600)
-                      const KickAccountButton()
+                      KickAccountButton(tabId: widget.tabId)
                     else
                       Tooltip(
                         message: kickAuth.value != null

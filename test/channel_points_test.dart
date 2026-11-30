@@ -21,7 +21,8 @@ class _FakeChannelPointsSource implements ChannelPointsSource {
     String rewardId,
     String transactionId,
     String? message,
-  )? onRedeem;
+  )?
+  onRedeem;
 
   final redeems =
       <(String slug, String rewardId, String transactionId, String? message)>[];
@@ -78,15 +79,9 @@ void main() {
         isNull,
       );
       // missing id -> null result
-      expect(
-        ChannelReward.fromJson({'title': 'No id', 'cost': 50}),
-        isNull,
-      );
+      expect(ChannelReward.fromJson({'title': 'No id', 'cost': 50}), isNull);
       // missing title -> null result
-      expect(
-        ChannelReward.fromJson({'id': 'rew-3', 'cost': 50}),
-        isNull,
-      );
+      expect(ChannelReward.fromJson({'id': 'rew-3', 'cost': 50}), isNull);
     });
   });
 
@@ -131,9 +126,7 @@ void main() {
   group('ChannelPointsController and channelRewardsProvider', () {
     test('signed out: balance future is null and rewards are empty', () async {
       final container = ProviderContainer(
-        overrides: [
-          channelPointsSourceProvider.overrideWithValue(null),
-        ],
+        overrides: [channelPointsSourceProvider.overrideWithValue(null)],
       );
       addTearDown(container.dispose);
 
@@ -156,9 +149,7 @@ void main() {
         ],
       );
       final container = ProviderContainer(
-        overrides: [
-          channelPointsSourceProvider.overrideWithValue(fake),
-        ],
+        overrides: [channelPointsSourceProvider.overrideWithValue(fake)],
       );
       addTearDown(container.dispose);
 
@@ -167,38 +158,33 @@ void main() {
       expect(rewards.map((r) => r.id).toList(), ['r1', 'r3']);
     });
 
-    test('redeem with inputRequired and blank message returns prompt error', () async {
-      final fake = _FakeChannelPointsSource();
-      final container = ProviderContainer(
-        overrides: [
-          channelPointsSourceProvider.overrideWithValue(fake),
-        ],
-      );
-      addTearDown(container.dispose);
+    test(
+      'redeem with inputRequired and blank message returns prompt error',
+      () async {
+        final fake = _FakeChannelPointsSource();
+        final container = ProviderContainer(
+          overrides: [channelPointsSourceProvider.overrideWithValue(fake)],
+        );
+        addTearDown(container.dispose);
 
-      container.listen(channelPointsProvider('a'), (_, _) {});
-      await container.read(channelPointsProvider('a').future);
+        container.listen(channelPointsProvider('a'), (_, _) {});
+        await container.read(channelPointsProvider('a').future);
 
-      const reward = ChannelReward(
-        id: 'r1',
-        title: 'Ask',
-        cost: 50,
-        inputRequired: true,
-      );
-      final controller = container.read(channelPointsProvider('a').notifier);
-      final res1 = await controller.redeem(
-        reward,
-        message: '',
-      );
-      expect(res1, 'This reward needs a message.');
+        const reward = ChannelReward(
+          id: 'r1',
+          title: 'Ask',
+          cost: 50,
+          inputRequired: true,
+        );
+        final controller = container.read(channelPointsProvider('a').notifier);
+        final res1 = await controller.redeem(reward, message: '');
+        expect(res1, 'This reward needs a message.');
 
-      final res2 = await controller.redeem(
-        reward,
-        message: '   ',
-      );
-      expect(res2, 'This reward needs a message.');
-      expect(fake.redeems, isEmpty);
-    });
+        final res2 = await controller.redeem(reward, message: '   ');
+        expect(res2, 'This reward needs a message.');
+        expect(fake.redeems, isEmpty);
+      },
+    );
 
     test('redeem success updates balance and passes parameters', () async {
       final fake = _FakeChannelPointsSource(balanceValue: 100);
@@ -206,9 +192,7 @@ void main() {
         fake.balanceValue = 70;
       };
       final container = ProviderContainer(
-        overrides: [
-          channelPointsSourceProvider.overrideWithValue(fake),
-        ],
+        overrides: [channelPointsSourceProvider.overrideWithValue(fake)],
       );
       addTearDown(container.dispose);
 
@@ -216,11 +200,7 @@ void main() {
       final initial = await container.read(channelPointsProvider('a').future);
       expect(initial, 100);
 
-      const reward = ChannelReward(
-        id: 'r1',
-        title: 'Hydrate',
-        cost: 30,
-      );
+      const reward = ChannelReward(id: 'r1', title: 'Hydrate', cost: 30);
       final controller = container.read(channelPointsProvider('a').notifier);
       final error = await controller.redeem(
         reward,
@@ -244,64 +224,53 @@ void main() {
         throw const ChannelPointsException('Not enough points');
       };
       final container = ProviderContainer(
-        overrides: [
-          channelPointsSourceProvider.overrideWithValue(fake),
-        ],
+        overrides: [channelPointsSourceProvider.overrideWithValue(fake)],
       );
       addTearDown(container.dispose);
 
       container.listen(channelPointsProvider('a'), (_, _) {});
       await container.read(channelPointsProvider('a').future);
 
-      const reward = ChannelReward(
-        id: 'r1',
-        title: 'Costly',
-        cost: 100,
-      );
+      const reward = ChannelReward(id: 'r1', title: 'Costly', cost: 100);
       final controller = container.read(channelPointsProvider('a').notifier);
-      final error = await controller.redeem(
-        reward,
-      );
+      final error = await controller.redeem(reward);
       expect(error, 'Not enough points');
       expect(fake.redeems.single.$3.length, 26);
     });
 
-    test('a failed redeem keeps its transaction id; a success replaces it', () async {
-      var callCount = 0;
-      final fake = _FakeChannelPointsSource();
-      fake.onRedeem = (_, _, _, _) async {
-        callCount++;
-        if (callCount == 1) {
-          throw const ChannelPointsException('lost');
-        }
-      };
-      final container = ProviderContainer(
-        overrides: [
-          channelPointsSourceProvider.overrideWithValue(fake),
-        ],
-      );
-      addTearDown(container.dispose);
+    test(
+      'a failed redeem keeps its transaction id; a success replaces it',
+      () async {
+        var callCount = 0;
+        final fake = _FakeChannelPointsSource();
+        fake.onRedeem = (_, _, _, _) async {
+          callCount++;
+          if (callCount == 1) {
+            throw const ChannelPointsException('lost');
+          }
+        };
+        final container = ProviderContainer(
+          overrides: [channelPointsSourceProvider.overrideWithValue(fake)],
+        );
+        addTearDown(container.dispose);
 
-      container.listen(channelPointsProvider('a'), (_, _) {});
-      await container.read(channelPointsProvider('a').future);
+        container.listen(channelPointsProvider('a'), (_, _) {});
+        await container.read(channelPointsProvider('a').future);
 
-      const reward = ChannelReward(
-        id: 'r1',
-        title: 'Hydrate',
-        cost: 10,
-      );
-      final controller = container.read(channelPointsProvider('a').notifier);
-      final first = await controller.redeem(reward);
-      expect(first, 'lost');
+        const reward = ChannelReward(id: 'r1', title: 'Hydrate', cost: 10);
+        final controller = container.read(channelPointsProvider('a').notifier);
+        final first = await controller.redeem(reward);
+        expect(first, 'lost');
 
-      final second = await controller.redeem(reward);
-      expect(second, isNull);
-      expect(fake.redeems[0].$3, fake.redeems[1].$3);
+        final second = await controller.redeem(reward);
+        expect(second, isNull);
+        expect(fake.redeems[0].$3, fake.redeems[1].$3);
 
-      final third = await controller.redeem(reward);
-      expect(third, isNull);
-      expect(fake.redeems[2].$3, isNot(equals(fake.redeems[1].$3)));
-    });
+        final third = await controller.redeem(reward);
+        expect(third, isNull);
+        expect(fake.redeems[2].$3, isNot(equals(fake.redeems[1].$3)));
+      },
+    );
 
     test('a second redeem while one is in flight is refused', () async {
       final completer = Completer<void>();
@@ -309,20 +278,14 @@ void main() {
       fake.onRedeem = (_, _, _, _) => completer.future;
 
       final container = ProviderContainer(
-        overrides: [
-          channelPointsSourceProvider.overrideWithValue(fake),
-        ],
+        overrides: [channelPointsSourceProvider.overrideWithValue(fake)],
       );
       addTearDown(container.dispose);
 
       container.listen(channelPointsProvider('a'), (_, _) {});
       await container.read(channelPointsProvider('a').future);
 
-      const reward = ChannelReward(
-        id: 'r1',
-        title: 'Hydrate',
-        cost: 10,
-      );
+      const reward = ChannelReward(id: 'r1', title: 'Hydrate', cost: 10);
       final controller = container.read(channelPointsProvider('a').notifier);
       final first = controller.redeem(reward);
       expect(

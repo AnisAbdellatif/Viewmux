@@ -6,6 +6,7 @@ import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../domain/models/kick_gamification.dart';
 import '../../../domain/models/kick_rewards.dart';
 import 'kick_rewards_data.dart';
 

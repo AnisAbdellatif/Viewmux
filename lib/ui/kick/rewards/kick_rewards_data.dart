@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../domain/models/kick_gamification.dart';
 import '../../../domain/models/kick_rewards.dart';
 
 /// Kick's Daily Rewards, behind one seam like [KickChannelSource]: the desktop calls
@@ -12,7 +13,7 @@ import '../../../domain/models/kick_rewards.dart';
 abstract interface class KickRewardsSource {
   Future<List<KickChallenge>> challenges();
   Future<KickClaimResult> claim(String challengeId);
-  Future<KickLevel> level();
+  Future<KickLevel?> level();
 }
 
 /// Kick refused the session: claiming stops until the viewer signs in again.

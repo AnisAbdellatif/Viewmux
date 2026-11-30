@@ -56,11 +56,7 @@ class KickPlayer extends ConsumerWidget {
 int _instances = 0;
 
 class _Player extends ConsumerStatefulWidget {
-  const _Player({
-    required this.provider,
-    required this.resolve,
-    super.key,
-  });
+  const _Player({required this.provider, required this.resolve, super.key});
 
   final FutureProvider<WebKickStream> provider;
   final Future<WebKickStream> Function() resolve;
@@ -80,10 +76,8 @@ class _PlayerState extends ConsumerState<_Player> {
     final initial = ref.read(widget.provider).requireValue;
     // Resolve through the API directly: invalidating the provider would flip
     // the parent to loading on error and dispose this player mid-backoff.
-    _c = KickPlayerController(
-      initial: initial,
-      resolve: widget.resolve,
-    )..addListener(_onChange);
+    _c = KickPlayerController(initial: initial, resolve: widget.resolve)
+      ..addListener(_onChange);
     ui_web.platformViewRegistry.registerViewFactory(_viewType, (_) => _c.video);
     _c.start();
   }
