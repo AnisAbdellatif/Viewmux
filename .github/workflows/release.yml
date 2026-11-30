@@ -98,13 +98,14 @@ jobs:
       - name: Windows installer
         if: steps.has.outputs.yes == 'true' && matrix.platform == 'windows'
         shell: pwsh
+        # ISCC resolves relative paths against the .iss file, so these must be absolute.
         # File version is X.Y.Z.slot (each field <= 65535): slot is the beta number, 99 for a stable.
         run: |
           $core, $pre = $env:VERSION -split '-', 2
           $slot = if ($pre -match '(\d+)$') { $Matches[1] } else { '99' }
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q `
             "/DAppVersion=$env:VERSION" "/DAppNumVersion=$core.$slot" `
-            /DSourceDir=build\windows\x64\runner\Release /DOutputDir=dist `
+            "/DSourceDir=$PWD\build\windows\x64\runner\Release" "/DOutputDir=$PWD\dist" `
             "/DOutputName=viewmux-$env:VERSION-windows-x64-setup" packaging\windows\installer.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - if: steps.has.outputs.yes == 'true'

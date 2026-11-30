@@ -4,7 +4,7 @@
 ; CI (GitHub's windows-2022/2025 images ship Inno Setup 6):
 ;   & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" `
 ;     /DAppVersion=1.2.0-beta.1 /DAppNumVersion=1.2.0.1 `
-;     /DSourceDir=build\windows\x64\runner\Release /DOutputDir=dist `
+;     "/DSourceDir=$PWD\build\windows\x64\runner\Release" "/DOutputDir=$PWD\dist" `
 ;     /DOutputName=MyApp-1.2.0-beta.1-windows-x64-setup packaging\windows\installer.iss
 ;
 ; AppVersion: shown to users (full semver). AppNumVersion: numeric a.b.c.d for the
