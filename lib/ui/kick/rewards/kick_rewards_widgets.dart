@@ -6,6 +6,7 @@ import 'kick_rewards_controller.dart';
 
 /// Keeps the app-wide auto-claimer alive (listening builds [kickRewardsProvider]);
 /// it sits in each app's [MaterialApp.builder], so the [ScaffoldMessenger] is above it.
+/// The Navigator is *below* it, so nothing here may open a dialog or route.
 class KickRewardsListener extends ConsumerWidget {
   const KickRewardsListener({required this.child, super.key});
 
@@ -28,10 +29,6 @@ class KickRewardsListener extends ConsumerWidget {
               ],
               Expanded(child: Text(next.summary)),
             ],
-          ),
-          action: SnackBarAction(
-            label: 'Rewards',
-            onPressed: () => showKickRewardsDialog(context),
           ),
         ),
       );
