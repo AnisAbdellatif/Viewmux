@@ -131,7 +131,9 @@ jobs:
           merge-multiple: true
       - name: Checksums
         run: cd dist && sha256sum -- * > SHA256SUMS
-      - uses: actions/attest@v4
+      # Attestations are refused on a user-owned private repo ("Feature not available").
+      - if: ${{ !github.event.repository.private }}
+        uses: actions/attest@v4
         with:
           subject-path: dist/*
       - env:

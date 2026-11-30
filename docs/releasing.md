@@ -23,6 +23,8 @@ fails the run (`scripts/upload-release-assets.sh`).
 | Linux | `-linux-x64.tar.gz`, `-linux-x86_64.AppImage` (+ `.zsync`), `-linux-amd64.deb` | `scripts/package-linux.sh` |
 | macOS | `-macos-universal.dmg`, `-macos.zip` | `scripts/package-macos.sh` |
 
+Build attestations are skipped while the repository is private (GitHub refuses them).
+
 Nothing is code-signed or notarized yet. Windows shows SmartScreen; macOS
 Gatekeeper blocks the app until Privacy & Security > Open Anyway; Linux has no
 OS-level signing (use `SHA256SUMS`). `AppId` in `installer.iss` is a GUID that must

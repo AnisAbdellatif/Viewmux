@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.anisabdellatif.Viewmux</id>
+  <name>Viewmux</name>
+  <summary>Desktop player for YouTube and Kick</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>Paste a YouTube or Kick link and it plays. Several streams can run in tabs, with live chat for Kick channels. YouTube playback needs yt-dlp installed.</p>
+  </description>
+  <launchable type="desktop-id">io.github.anisabdellatif.Viewmux.desktop</launchable>
+  <url type="homepage">https://github.com/AnisAbdellatif/Viewmux</url>
+  <provides><binary>viewmux</binary></provides>
+  <content_rating type="oars-1.1"/>
+</component>

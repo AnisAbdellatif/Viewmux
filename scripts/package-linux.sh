@@ -18,11 +18,12 @@ icons() { # icons <dest usr/share root>
 
 # .deb: "~" sorts a pre-release before the stable (1.2.0~beta.1 < 1.2.0); "-" would sort after.
 deb=$work/deb
-mkdir -p "$deb/DEBIAN" "$deb/opt/$name" "$deb/usr/bin" "$deb/usr/share/applications"
+mkdir -p "$deb/DEBIAN" "$deb/opt/$name" "$deb/usr/bin" "$deb/usr/share/applications" "$deb/usr/share/metainfo"
 cp -R "$bundle/." "$deb/opt/$name/"
 ln -s "/opt/$name/$binary" "$deb/usr/bin/$name"
 sed "s|^Exec=.*|Exec=/opt/$name/$binary %U|" "$pk/$app_id.desktop" > "$deb/usr/share/applications/$app_id.desktop"
 icons "$deb/usr/share"
+cp "$pk/$app_id.metainfo.xml" "$deb/usr/share/metainfo/"
 cat > "$deb/DEBIAN/control" <<CTL
 Package: $name
 Version: ${version/-/\~}
@@ -44,6 +45,9 @@ cp -R "$bundle/." "$dir/usr/bin/"
 sed "s|^Exec=.*|Exec=$binary %U|" "$pk/$app_id.desktop" > "$dir/$app_id.desktop"
 cp "$pk/icons/hicolor/256x256/apps/$app_id.png" "$dir/$app_id.png"
 cp "$dir/$app_id.png" "$dir/.DirIcon"
+# appimagetool looks for the .appdata.xml name and warns about missing upstream metadata otherwise.
+mkdir -p "$dir/usr/share/metainfo"
+cp "$pk/$app_id.metainfo.xml" "$dir/usr/share/metainfo/$app_id.appdata.xml"
 # shellcheck disable=SC2016 # $0 and $@ must expand when AppRun runs, not now
 printf '#!/bin/sh\nexec "$(dirname "$(readlink -f "$0")")/usr/bin/%s" "$@"\n' "$binary" > "$dir/AppRun"
 chmod +x "$dir/AppRun"
