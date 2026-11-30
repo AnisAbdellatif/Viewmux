@@ -56,6 +56,14 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
   /// Bumped per lookup so a slow answer never overwrites a newer one.
   var _lookup = 0;
 
+  /// Tab cycling: the suggestions Tab walks through, which one is in the
+  /// text, and where it sits. Any edit or cursor move ends it.
+  var _cycle = const <_Suggestion>[];
+  var _cycleIndex = 0;
+  var _cycleColon = 0;
+  var _cycleEnd = 0;
+  var _cycleText = '';
+
   @override
   void initState() {
     super.initState();
@@ -69,9 +77,19 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
     super.dispose();
   }
 
+  /// True while Tab itself edits the text, so the listener leaves state alone.
+  var _replacing = false;
+
   Future<void> _suggest() async {
+    if (_replacing) return;
     final request = ++_lookup;
     final sel = _text.selection;
+    if (_cycle.isNotEmpty &&
+        (_text.text != _cycleText ||
+            !sel.isCollapsed ||
+            sel.start != _cycleEnd)) {
+      _cycle = const [];
+    }
     final before = sel.isValid && sel.isCollapsed
         ? _text.text.substring(0, sel.start)
         : '';
@@ -112,13 +130,45 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
     final at = _text.selection.start;
     final start = _trigger.firstMatch(_text.text.substring(0, at))?.start;
     if (start == null) return;
+    _replace(suggestion, _text.text.indexOf(':', start), at);
+  }
+
+  /// Tab: the first suggestion, then each further Tab the next, wrapping.
+  void _tab() {
+    final cycling =
+        _cycle.isNotEmpty &&
+        _text.text == _cycleText &&
+        _text.selection.isCollapsed &&
+        _text.selection.start == _cycleEnd;
+    if (cycling) {
+      setState(() => _cycleIndex = (_cycleIndex + 1) % _cycle.length);
+      _replace(_cycle[_cycleIndex], _cycleColon, _cycleEnd);
+      return;
+    }
+    final items = _suggestions;
+    final at = _text.selection.start;
+    final start = _trigger.firstMatch(_text.text.substring(0, at))?.start;
+    if (start == null) return;
     final colon = _text.text.indexOf(':', start);
+    _replace(items.first, colon, at);
+    setState(() {
+      _cycle = items;
+      _cycleIndex = 0;
+    });
+  }
+
+  void _replace(_Suggestion suggestion, int colon, int at) {
     final emote = suggestion.emote;
     final value = '${emote == null ? suggestion.insert : _text.encode(emote)} ';
+    _replacing = true;
     _text.value = TextEditingValue(
       text: _text.text.replaceRange(colon, at, value),
       selection: TextSelection.collapsed(offset: colon + value.length),
     );
+    _replacing = false;
+    _cycleColon = colon;
+    _cycleEnd = colon + value.length;
+    _cycleText = _text.text;
     _focus.requestFocus();
   }
 
@@ -185,14 +235,18 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (_suggestions.isNotEmpty)
-                    _SuggestionList(items: _suggestions, onPick: _accept),
+                    _SuggestionList(
+                      items: _suggestions,
+                      selected: _cycle.isEmpty ? -1 : _cycleIndex,
+                      onPick: _accept,
+                    ),
                   Focus(
                     // Tab takes the first suggestion instead of moving focus.
                     onKeyEvent: (_, event) {
                       if (event is KeyDownEvent &&
                           event.logicalKey == LogicalKeyboardKey.tab &&
-                          _suggestions.isNotEmpty) {
-                        _accept(_suggestions.first);
+                          (_suggestions.isNotEmpty || _cycle.isNotEmpty)) {
+                        _tab();
                         return KeyEventResult.handled;
                       }
                       return KeyEventResult.ignored;
@@ -283,7 +337,13 @@ final class _Suggestion {
 }
 
 class _SuggestionList extends StatelessWidget {
-  const _SuggestionList({required this.items, required this.onPick});
+  const _SuggestionList({
+    required this.items,
+    required this.selected,
+    required this.onPick,
+  });
+
+  final int selected;
 
   final List<_Suggestion> items;
   final ValueChanged<_Suggestion> onPick;
@@ -299,39 +359,42 @@ class _SuggestionList extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          for (final item in items)
+          for (final (i, item) in items.indexed)
             InkWell(
               onTap: () => onPick(item),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 28,
-                      child: item.url != null
-                          ? ChatImage(
-                              url: item.url!,
-                              height: 24,
-                              width: 24,
-                              fallback: item.label,
-                            )
-                          : Text(
-                              item.insert,
-                              style: const TextStyle(fontSize: 20),
-                            ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        item.label,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 13),
+              child: Container(
+                color: i == selected ? const Color(0xFF2A3140) : null,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 28,
+                        child: item.url != null
+                            ? ChatImage(
+                                url: item.url!,
+                                height: 24,
+                                width: 24,
+                                fallback: item.label,
+                              )
+                            : Text(
+                                item.insert,
+                                style: const TextStyle(fontSize: 20),
+                              ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          item.label,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
