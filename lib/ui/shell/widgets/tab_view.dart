@@ -160,22 +160,6 @@ class TabView extends ConsumerWidget {
         .go(WatchRoute(media: video.ref, title: video.title));
     ref.read(videoLoaderProvider(tabId).notifier).load(video.ref);
   }
-
-  /// A live channel is opened the way a search result is — navigate, then
-  /// resolve — so the click lands at once. Any other is resolved from where
-  /// the tab is, the way a pasted link is: if it turns out to be offline the
-  /// tab stays on Home with Kick's answer in the banner, rather than on a
-  /// watch page with nothing to watch.
-  void _openFollowed(WidgetRef ref, FollowedChannel channel) {
-    if (channel.live case final live?) {
-      ref
-          .read(navigationProvider(tabId).notifier)
-          .go(
-            WatchRoute(media: channel.ref, title: live.title ?? channel.name),
-          );
-    }
-    ref.read(videoLoaderProvider(tabId).notifier).load(channel.ref);
-  }
 }
 
 class _Banner extends StatelessWidget {

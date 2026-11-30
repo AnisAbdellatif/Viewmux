@@ -45,10 +45,10 @@ packages:
     dependency: transitive
     description:
       name: cli_util
-      sha256: da2a2b22f919995eb427edab07725e2be0b1281ef26770f6ce3a213355565262
+      sha256: d074d976edc0137e8730a064b22c8e5ea25c7ef7dde32bd94ab736934fb815f5
       url: "https://pub.dev"
     source: hosted
-    version: "0.6.1"
+    version: "0.6.2"
   clock:
     dependency: transitive
     description:
@@ -257,7 +257,7 @@ packages:
     source: sdk
     version: "0.0.0"
   flutter_web_plugins:
-    dependency: transitive
+    dependency: "direct main"
     description: flutter
     source: sdk
     version: "0.0.0"
@@ -353,10 +353,10 @@ packages:
     dependency: "direct main"
     description:
       name: kicksdk
-      sha256: e39ea94a77fad160b57c0572a89ad3e1fcc8c4ff98cea35ba6210a83abf9f703
+      sha256: d9941c46ecc24e95bf3abe1702dd44da634186c450f00377f0b8b7638586a69c
       url: "https://pub.dev"
     source: hosted
-    version: "0.4.0-beta.4"
+    version: "0.4.0-beta.5"
   leak_tracker:
     dependency: transitive
     description:
@@ -819,7 +819,7 @@ packages:
     source: hosted
     version: "15.4.0"
   web:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: web
       sha256: e119e82ac4795c7925103b7cf3768191f33941b99e7ccffbd6c645201d9f606b

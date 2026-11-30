@@ -1,0 +1,16 @@
+name: viewmux_relay
+description: CORS shim for Kick HLS master playlists, plus optional static hosting.
+publish_to: none
+
+environment:
+  sdk: ^3.13.2
+
+# Kick calls for accounts (followed channels, OAuth, chat send). Its build hook
+# downloads a checksummed native library on first build.
+dependencies:
+  cryptography: ^2.9.0
+  kicksdk: 0.4.0-beta.5
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.0

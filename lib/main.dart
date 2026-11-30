@@ -8,6 +8,7 @@ import 'data/services/legacy_data_migration.dart';
 import 'data/services/managed_browser_service.dart';
 import 'data/services/window_service.dart';
 import 'domain/models/preferences.dart';
+import 'ui/kick/kick_data.dart';
 import 'ui/shell/widgets/app_shell.dart';
 
 Future<void> main() async {
@@ -45,6 +46,9 @@ Future<void> main() async {
       overrides: [
         windowServiceProvider.overrideWithValue(windowService),
         sharedPreferencesProvider.overrideWithValue(preferences),
+        kickChannelSourceProvider.overrideWith(
+          (ref) => ref.watch(kickApiProvider),
+        ),
       ],
       child: const ViewmuxApp(),
     ),

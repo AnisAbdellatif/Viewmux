@@ -1,28 +1,27 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../config/providers.dart';
-import '../../../data/services/external_url.dart';
-import '../../../domain/models/kick_channel_about.dart';
-
-const _surface = Color(0xff181b1f);
-const _green = Color(0xff53fc18);
-const _muted = Color(0xffa9adb5);
+import '../../domain/models/kick_channel_about.dart';
+import 'kick_data.dart';
+import 'kick_theme.dart';
 
 /// What kick.com shows under the stream: name and follower total, the
 /// streamer's socials, the bio, then their cards (Donate, Rules...).
 ///
 /// [fallbackBio] is the one the player already resolved, shown while the rest
-/// loads and kept if the About request fails.
+/// loads and kept if the About request fails. [onOpenLink] is the platform's
+/// way of opening a URL outside the app.
 class KickAboutSection extends ConsumerWidget {
   const KickAboutSection({
     required this.channel,
     required this.fallbackBio,
+    required this.onOpenLink,
     super.key,
   });
 
   final String channel;
   final String? fallbackBio;
+  final void Function(Uri url) onOpenLink;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -31,7 +30,7 @@ class KickAboutSection extends ConsumerWidget {
     final followers = about?.followers;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: _surface,
+        color: kickSurface,
         borderRadius: BorderRadius.circular(8),
       ),
       child: Padding(
@@ -55,15 +54,15 @@ class KickAboutSection extends ConsumerWidget {
                     TextSpan(
                       children: [
                         TextSpan(
-                          text: _compact(followers),
+                          text: compactCount(followers),
                           style: const TextStyle(
-                            color: _green,
+                            color: kickGreen,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
                         const TextSpan(
                           text: ' Followers',
-                          style: TextStyle(color: _muted),
+                          style: TextStyle(color: kickMuted),
                         ),
                       ],
                     ),
@@ -78,7 +77,7 @@ class KickAboutSection extends ConsumerWidget {
                 children: [
                   for (final s in about.socials)
                     TextButton.icon(
-                      onPressed: () => openExternalUrl(s.url),
+                      onPressed: () => onOpenLink(s.url),
                       icon: Icon(_icon(s.network), size: 18),
                       label: Text(s.handle),
                     ),
@@ -97,7 +96,10 @@ class KickAboutSection extends ConsumerWidget {
                 child: Wrap(
                   spacing: 24,
                   runSpacing: 24,
-                  children: [for (final card in about.cards) _Card(card: card)],
+                  children: [
+                    for (final card in about.cards)
+                      _Card(card: card, onOpenLink: onOpenLink),
+                  ],
                 ),
               ),
             ],
@@ -106,12 +108,6 @@ class KickAboutSection extends ConsumerWidget {
       ),
     );
   }
-
-  static String _compact(int n) => switch (n) {
-    >= 1000000 => '${(n / 1000000).toStringAsFixed(1)}M',
-    >= 1000 => '${(n / 1000).toStringAsFixed(1)}K',
-    _ => '$n',
-  }.replaceFirst('.0', '');
 
   static IconData _icon(KickSocialNetwork n) => switch (n) {
     KickSocialNetwork.instagram => Icons.camera_alt_outlined,
@@ -124,9 +120,10 @@ class KickAboutSection extends ConsumerWidget {
 }
 
 class _Card extends StatelessWidget {
-  const _Card({required this.card});
+  const _Card({required this.card, required this.onOpenLink});
 
   final KickChannelCard card;
+  final void Function(Uri url) onOpenLink;
 
   @override
   Widget build(BuildContext context) {
@@ -134,7 +131,7 @@ class _Card extends StatelessWidget {
     return SizedBox(
       width: 320,
       child: InkWell(
-        onTap: link == null ? null : () => openExternalUrl(link),
+        onTap: link == null ? null : () => onOpenLink(link),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -142,6 +139,8 @@ class _Card extends StatelessWidget {
               Image.network(
                 '$image',
                 width: 320,
+                cacheWidth: (320 * MediaQuery.devicePixelRatioOf(context))
+                    .ceil(),
                 fit: BoxFit.fitWidth,
                 errorBuilder: (_, _, _) => const SizedBox.shrink(),
               ),

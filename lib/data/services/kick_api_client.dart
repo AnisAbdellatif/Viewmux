@@ -10,6 +10,7 @@ import '../../domain/models/kick_follow.dart';
 import '../../domain/models/media_ref.dart';
 import '../../domain/models/media_track.dart';
 import '../../domain/models/resolved_video.dart';
+import '../../ui/kick/kick_data.dart';
 
 /// Raised when a Kick channel cannot be played. The message is for the
 /// viewer: "offline" is an answer, not a malfunction.
@@ -28,7 +29,7 @@ final class KickException implements Exception {
 /// Kick serves live video from AWS IVS as a plain HLS master playlist whose
 /// variants each carry their own audio, so a resolved channel is a list of
 /// muxed tracks and nothing to attach.
-final class KickApiClient {
+final class KickApiClient implements KickChannelSource {
   KickApiClient({HttpClient? client}) : _client = client ?? HttpClient() {
     // kicksdk's requests carry no User-Agent of their own.
     _client.userAgent = _userAgent;
@@ -44,6 +45,7 @@ final class KickApiClient {
 
   static const _timeout = Duration(seconds: 15);
 
+  @override
   Future<KickChannelStatus> channelStatus(String slug) async {
     final channel = await _channel(slug.toLowerCase());
     return KickChannelStatus.fromChannel(
@@ -143,6 +145,7 @@ final class KickApiClient {
   /// The channel page's About section: bio, followers, socials and cards.
   /// The cards are their own request and optional: failing to read them costs
   /// the cards, not the rest.
+  @override
   Future<KickChannelAbout> channelAbout(String slug) async {
     final lower = slug.toLowerCase();
     final links = sdk
