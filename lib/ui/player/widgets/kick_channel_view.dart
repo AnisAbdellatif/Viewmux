@@ -21,6 +21,7 @@ import '../../kick/kick_find_channel.dart';
 import '../../kick/kick_sidebar.dart';
 import '../../kick/kick_logo.dart';
 import '../../kick/kick_theme.dart';
+import '../../kick/kick_tracker_section.dart';
 
 class KickChannelView extends ConsumerStatefulWidget {
   const KickChannelView({
@@ -125,6 +126,10 @@ class _KickChannelViewState extends ConsumerState<KickChannelView> {
                   header: _ChannelHeader(
                     tabId: widget.tabId,
                     channel: widget.channel,
+                  ),
+                  stats: KickTrackerSection(
+                    key: ValueKey(widget.channel),
+                    slug: widget.channel,
                   ),
                   about: KickAboutSection(
                     channel: widget.channel,

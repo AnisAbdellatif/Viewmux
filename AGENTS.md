@@ -995,6 +995,45 @@ resolves, as a search result does; any other is resolved from Home, as a
 pasted link is, so an offline one leaves the tab on Home with Kick's answer in
 the banner rather than on an empty watch page.
 
+## KickTracker stats
+
+**KickTracker is not Kick, so none of it goes in kicksdk.** It is a separate
+site (kicktracker.anisabdellatif.me, read API `/api/v1`, contract in its repo's
+`API.md`) that polls the channels it tracks once a minute. `KickTrackerSection`
+(`ui/kick/`, both builds) sits under the channel header; the repository
+(`data/repositories/kick_tracker_repository.dart`) is web-safe and the
+transport is the only platform part: `KickTrackerClient` (dart:io, desktop)
+or `WebKickTrackerApi` (the relay's `/tracker/`).
+
+**The key is never in the repo, which is public.** It is KickPlus's key, public
+by design (public channels only; scopes `channels`, `live`, `viewers`, `chat`;
+rate-limited per address), but still not ours to publish. Desktop:
+`--dart-define=KICKTRACKER_KEY=...`. Web: `KICKTRACKER_KEY` in the relay's env
+(`app.env` on the server, by hand); KickTracker sends no CORS headers, so the
+browser cannot call it anyway. Without a key the section says "not
+configured". That key cannot read `followers` or `categories` (403
+`out_of_scope`), which is why there is no follower chart; the repository reads
+`scopes` from the channel answer and asks only for what the key may read.
+
+**The relay forwards an allow-list, never a path.** `trackerUpstream` accepts
+`channels/<slug>` and its `streams`, `viewers`, `heatmap`, and rebuilds the
+query from `period`/`limit` only, as KickPlus's background worker does. Never
+let it pass a request path or query through: with the key attached that is an
+open proxy into whatever else the key reaches.
+
+**Nothing is fetched until the section is opened**, as comments load: the bar
+is collapsed by default and `_Body` calls `load()` after its first frame (a
+load on an autoDispose provider nobody watches yet could be thrown away).
+Successes are cached per channel for the session in the repository, so
+reopening is free; failures are not cached. "Show KickTracker stats" off means
+the section is not built at all. The setting is `Preferences.kickTrackerStats`
+on the desktop and localStorage (`viewmux.kickTrackerStats`, the gear menu in
+the header) on the web; each entry point overrides `kickTrackerEnabledProvider`.
+
+**`null` is unknown, never zero** (KickTracker's own rule). The charts break
+the line at a null bucket and the summary tiles leave unknown streams out of
+their sums rather than counting them as 0.
+
 ## Icons
 
 The two platforms work nothing alike, and the Linux half is easy to get wrong.

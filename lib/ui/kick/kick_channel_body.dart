@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// The channel page under the top bar: the stage, [header], [about] and the
-/// chat — beside the stage from 1024 px wide, below it otherwise. Both builds
-/// draw it, so a layout change cannot reach only one of them.
+/// The channel page under the top bar: the stage, [header], [stats], [about]
+/// and the chat — beside the stage from 1024 px wide, below it otherwise.
+/// Both builds draw it, so a layout change cannot reach only one of them.
 ///
 /// [nav] is an optional column on the left (the desktop's sidebar); a
 /// [chatOpen] that is false leaves a Chat button over the stage.
@@ -11,6 +11,7 @@ class KickChannelBody extends StatefulWidget {
   const KickChannelBody({
     required this.stage,
     required this.header,
+    required this.stats,
     required this.about,
     required this.chat,
     required this.chatOpen,
@@ -21,6 +22,7 @@ class KickChannelBody extends StatefulWidget {
 
   final Widget stage;
   final Widget header;
+  final Widget stats;
   final Widget about;
   final Widget chat;
   final bool chatOpen;
@@ -80,6 +82,7 @@ class _KickChannelBodyState extends State<KickChannelBody> {
                   ],
                 ),
                 widget.header,
+                widget.stats,
                 if (!wide && chatOpen)
                   SizedBox(height: box.maxHeight * .65, child: chat),
                 Padding(
@@ -95,9 +98,8 @@ class _KickChannelBodyState extends State<KickChannelBody> {
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 // Dragging left widens the chat.
-                onHorizontalDragUpdate: (d) => setState(
-                  () => _chatWidth -= d.delta.dx,
-                ),
+                onHorizontalDragUpdate: (d) =>
+                    setState(() => _chatWidth -= d.delta.dx),
                 onHorizontalDragEnd: (_) => _store.setDouble(_key, _chatWidth),
                 child: SizedBox(
                   width: 10,

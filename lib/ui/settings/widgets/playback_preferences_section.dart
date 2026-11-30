@@ -167,6 +167,18 @@ class PlaybackPreferencesSection extends ConsumerWidget {
           child: const _KickBandwidthField(),
         ),
         SettingsField(
+          label: 'Show KickTracker stats',
+          hint:
+              'Viewer history, recent streams and an hour-by-hour heatmap '
+              'under a Kick channel, from KickTracker (a separate site that '
+              'records the channels it tracks). Nothing is asked of it until '
+              'you open the section; off, it is never asked.',
+          child: Switch(
+            value: prefs.kickTrackerStats,
+            onChanged: controller.setKickTrackerStats,
+          ),
+        ),
+        SettingsField(
           label: 'Default volume',
           hint:
               'Where a newly opened tab starts. Tabs already open keep '

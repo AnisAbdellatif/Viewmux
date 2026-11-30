@@ -27,6 +27,7 @@ void main() {
     hardwareDecoding: false,
     kickMaxMbps: 12,
     kickFollows: [KickFollow(slug: 'initial')],
+    kickTrackerStats: false,
   );
 
   test('an empty copy changes nothing', () {
@@ -96,6 +97,7 @@ void main() {
       full.copyWith(kickLowLatency: true),
       full.copyWith(hardwareDecoding: true),
       full.copyWith(kickFollows: const []),
+      full.copyWith(kickTrackerStats: true),
     ];
     for (final variant in variants) {
       expect(variant, isNot(full));

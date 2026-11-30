@@ -9,6 +9,7 @@ import '../../ui/kick/kick_about_section.dart';
 import '../../ui/kick/kick_channel_body.dart';
 import '../../ui/kick/kick_channel_header.dart';
 import '../../ui/kick/kick_theme.dart';
+import '../../ui/kick/kick_tracker_section.dart';
 import 'web_sidebar.dart';
 import '../open_external.dart';
 import 'kick_header.dart';
@@ -79,6 +80,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage> {
                 ],
               ),
             ),
+      stats: KickTrackerSection(slug: slug),
       about: KickAboutSection(
         channel: slug,
         fallbackBio: stream?.bio,

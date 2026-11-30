@@ -1,0 +1,132 @@
+/// KickTracker's figures for a channel, cached for the session. Web-safe: the
+/// transport is the only platform part (dart:io on the desktop, the relay in
+/// the browser, since KickTracker sends no CORS headers and the key must not
+/// reach a page).
+library;
+
+import '../../domain/models/kick_tracker.dart';
+
+/// One answer from KickTracker's read API: the HTTP status and the decoded
+/// JSON body (null unless 200).
+typedef KickTrackerReply = ({int status, Object? body});
+
+abstract interface class KickTrackerTransport {
+  /// GET `/api/v1/<path>` (path and query, no leading slash). Throws
+  /// [KickTrackerException] with [KickTrackerFailure.notConfigured] when there
+  /// is no key, and anything else on a network failure.
+  Future<KickTrackerReply> get(String path);
+}
+
+enum KickTrackerFailure {
+  /// No key was built in (desktop) or set on the relay (web).
+  notConfigured('KickTracker is not configured in this build.'),
+
+  /// 404: KickTracker does not track the channel, or the key does not reach
+  /// it — its API makes the two look the same on purpose.
+  untracked('KickTracker does not track this channel.'),
+
+  /// KickTracker shows this channel only while it is live: no history.
+  liveOnly('KickTracker keeps no history for this channel.'),
+  busy('KickTracker is busy. Try again in a minute.'),
+  unreachable('KickTracker could not be reached.');
+
+  const KickTrackerFailure(this.message);
+  final String message;
+
+  /// Worth a retry button: the other answers come back the same every time.
+  bool get transient => this == busy || this == unreachable;
+}
+
+final class KickTrackerException implements Exception {
+  const KickTrackerException(this.failure);
+  final KickTrackerFailure failure;
+  @override
+  String toString() => failure.message;
+}
+
+final class KickTrackerRepository {
+  KickTrackerRepository(this._transport);
+
+  final KickTrackerTransport _transport;
+
+  // Successes only: a failure is asked again the next time someone looks.
+  final _cache = <String, KickTrackerStats>{};
+  final _inflight = <String, Future<KickTrackerStats>>{};
+
+  /// Four requests on a miss (channel, streams, viewers, heatmap), none after.
+  Future<KickTrackerStats> stats(String slug) {
+    final key = slug.toLowerCase();
+    if (_cache[key] case final hit?) return Future.value(hit);
+    // Block body: an arrow would return remove()'s future from whenComplete,
+    // which then waits on itself (see AGENTS.md, Kick follows).
+    return _inflight[key] ??= _load(key).whenComplete(() {
+      _inflight.remove(key);
+    });
+  }
+
+  Future<KickTrackerStats> _load(String slug) async {
+    final path = 'channels/${Uri.encodeComponent(slug)}';
+    final channel = await _get(path);
+    if (channel.status != 200 || channel.body is! Map) {
+      throw KickTrackerException(_failureOf(channel.status));
+    }
+    final c = channel.body! as Map;
+    if (c['access'] == 'live') {
+      throw const KickTrackerException(KickTrackerFailure.liveOnly);
+    }
+    final scopes = {...?(c['scopes'] as List?)?.whereType<String>()};
+
+    // A part the key cannot read is left out rather than failing the rest.
+    Future<Object?> part(String scope, String sub) async {
+      if (!scopes.contains(scope)) return null;
+      final r = await _get('$path/$sub');
+      if (r.status == 429) {
+        throw const KickTrackerException(KickTrackerFailure.busy);
+      }
+      return r.status == 200 ? r.body : null;
+    }
+
+    // Future.wait rethrows the first failure itself (a busy answer).
+    final [streams, viewers, heatmap] = await Future.wait([
+      part(
+        'channels',
+        'streams?period=${KickTrackerStats.streamsPeriod}&limit=20',
+      ),
+      part('viewers', 'viewers?period=${KickTrackerStats.viewersPeriod}'),
+      part('viewers', 'heatmap'),
+    ]);
+
+    final stats = KickTrackerStats(
+      slug: slug,
+      live: c['live'] == true,
+      trackedSince: DateTime.tryParse('${c['tracked_since']}'),
+      timezone: c['timezone'] as String?,
+      streams: switch (streams) {
+        {'streams': final List list} => [
+          for (final s in list) ?KickTrackerStream.fromJson(s),
+        ],
+        _ => null,
+      },
+      viewers: KickTrackerSeries.fromJson(viewers),
+      heatmap: KickTrackerStats.heatmapFromJson(heatmap),
+    );
+    _cache[slug] = stats;
+    return stats;
+  }
+
+  Future<KickTrackerReply> _get(String path) async {
+    try {
+      return await _transport.get(path);
+    } on KickTrackerException {
+      rethrow;
+    } on Object {
+      throw const KickTrackerException(KickTrackerFailure.unreachable);
+    }
+  }
+
+  static KickTrackerFailure _failureOf(int status) => switch (status) {
+    404 => KickTrackerFailure.untracked,
+    429 => KickTrackerFailure.busy,
+    _ => KickTrackerFailure.unreachable,
+  };
+}

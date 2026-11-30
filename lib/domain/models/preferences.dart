@@ -21,6 +21,7 @@ final class Preferences {
     this.hardwareDecoding = true,
     this.kickMaxMbps,
     this.kickFollows = const [],
+    this.kickTrackerStats = true,
   });
 
   /// Tallest stream to auto-select when a video opens, or null for the best
@@ -109,6 +110,10 @@ final class Preferences {
   /// Followed Kick channels.
   final List<KickFollow> kickFollows;
 
+  /// Draw KickTracker's stats under a Kick channel. Off, the section is not
+  /// built and KickTracker is never asked.
+  final bool kickTrackerStats;
+
   /// Enough to be a real head start without the wait being noticeable.
   /// libmdk's own default is one second.
   static const defaultStartBuffer = Duration(seconds: 2);
@@ -196,6 +201,7 @@ final class Preferences {
     bool? hardwareDecoding,
     Object? kickMaxMbps = _keep,
     List<KickFollow>? kickFollows,
+    bool? kickTrackerStats,
   }) => Preferences(
     maxHeight: identical(maxHeight, _keep) ? this.maxHeight : maxHeight as int?,
     defaultVolume: defaultVolume ?? this.defaultVolume,
@@ -218,6 +224,7 @@ final class Preferences {
         ? this.kickMaxMbps
         : kickMaxMbps as int?,
     kickFollows: kickFollows ?? this.kickFollows,
+    kickTrackerStats: kickTrackerStats ?? this.kickTrackerStats,
   );
 
   String get audioLanguageLabel => switch (audioLanguage) {
@@ -245,7 +252,8 @@ final class Preferences {
           kickLowLatency == other.kickLowLatency &&
           hardwareDecoding == other.hardwareDecoding &&
           kickMaxMbps == other.kickMaxMbps &&
-          _listEquals(kickFollows, other.kickFollows);
+          _listEquals(kickFollows, other.kickFollows) &&
+          kickTrackerStats == other.kickTrackerStats;
 
   @override
   int get hashCode => Object.hash(
@@ -260,6 +268,7 @@ final class Preferences {
     hardwareDecoding,
     kickMaxMbps,
     Object.hashAll(kickFollows),
+    kickTrackerStats,
   );
 }
 

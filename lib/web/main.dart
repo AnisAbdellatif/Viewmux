@@ -3,7 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 
 import '../ui/kick/kick_data.dart';
+import '../ui/kick/kick_tracker_controller.dart';
 import 'app.dart';
+import 'data/web_kick_tracker_api.dart';
+import 'kick_tracker_setting.dart';
 import 'providers.dart';
 
 void main() {
@@ -17,6 +20,10 @@ void main() {
       overrides: [
         kickChannelSourceProvider.overrideWith(
           (ref) => ref.watch(webKickApiProvider),
+        ),
+        kickTrackerTransportProvider.overrideWithValue(WebKickTrackerApi()),
+        kickTrackerEnabledProvider.overrideWith(
+          (ref) => ref.watch(webKickTrackerEnabledProvider),
         ),
       ],
       child: const WebApp(),
