@@ -76,7 +76,11 @@ final class WebKickApi {
       title: title == null || title.isEmpty ? '$name on Kick' : title,
       // Kick's master playlist refuses CORS from our origin, so it goes through
       // server/ (variants and segments still come straight from Kick).
-      playbackUrl: Uri.parse('$hlsBase/hls/${slug.toLowerCase()}.m3u8'),
+      // Resolved against the page: with an empty HLS_BASE (same origin) this is
+      // a relative path, which the IVS player would resolve against its own
+      // worker directory instead of the site.
+      playbackUrl: Uri.parse(web.window.location.href)
+          .resolve('$hlsBase/hls/${slug.toLowerCase()}.m3u8'),
       bio: c['bio'] as String?,
       avatarUrl: c['profile_pic'] as String?,
     );
@@ -162,7 +166,8 @@ final class WebKickApi {
     final user = v['user'] is Map ? v['user'] as Map : const {};
     final ls = v['livestream'];
     final live = ls is Map ? ls : null;
-    final cat = live?['categories'] is List && (live!['categories'] as List).isNotEmpty
+    final cat =
+        live?['categories'] is List && (live!['categories'] as List).isNotEmpty
         ? (live['categories'] as List).first
         : null;
     final pb = v['playback_url'];
@@ -222,7 +227,8 @@ final class WebKickApi {
     });
   }
 
-  static Object? _first(Object? l) => l is List && l.isNotEmpty ? l.first : null;
+  static Object? _first(Object? l) =>
+      l is List && l.isNotEmpty ? l.first : null;
 
   static String? _nonEmpty(Object? v) => v is String && v.isNotEmpty ? v : null;
 
