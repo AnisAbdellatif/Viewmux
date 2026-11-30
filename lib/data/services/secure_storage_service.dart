@@ -9,7 +9,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 /// Platform backing: Windows uses the Credential Manager (wincred); Linux uses
 /// libsecret, which means a Linux build needs `libsecret-1-dev` and
 /// `libjsoncpp-dev` present and a Secret Service provider (gnome-keyring or
-/// KWallet) running at runtime.
+/// KWallet) running at runtime. macOS uses the login keychain.
 final class SecureStorageService {
   SecureStorageService({FlutterSecureStorage? storage})
     // macOS: the data-protection keychain (the plugin's default) needs a
