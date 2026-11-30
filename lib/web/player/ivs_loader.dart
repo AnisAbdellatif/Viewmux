@@ -21,7 +21,9 @@ Future<IvsApi> _load() async {
     ..src = '$ivsBase/amazon-ivs-player.min.js'
     ..async = true;
   final loaded = Completer<void>();
-  script.onload = (web.Event _) { loaded.complete(); }.toJS;
+  script.onload = (web.Event _) {
+    loaded.complete();
+  }.toJS;
   script.onerror = (web.Event _) {
     loaded.completeError(
       StateError(
@@ -33,6 +35,7 @@ Future<IvsApi> _load() async {
   web.document.head!.append(script);
   await loaded.future;
   final api = IvsApi.instance;
-  if (api == null) throw StateError('The IVS player script did not define IVSPlayer.');
+  if (api == null)
+    throw StateError('The IVS player script did not define IVSPlayer.');
   return api;
 }

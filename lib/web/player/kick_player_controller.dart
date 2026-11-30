@@ -56,16 +56,18 @@ final class KickPlayerController extends ChangeNotifier {
   bool _activity = true;
   bool statsOpen = false;
 
-  // Catch-up: the latency a fresh load settles at is the "initial state"; if
-  // playback drifts past it (stalls that rebuffer without jumping, a throttled
-  // tab, a long pause) we speed up slightly until we are back there. Not a
-  // chase to zero: below Kick's own floor that only buys stalls.
-  static const _warmup = 10, _sampleWindow = 10; // ticks (1 s each)
-  static const _engageAbove = 1.5, _releaseBelow = 0.5; // s over baseline
+  // Catch-up: a fresh load settles 5-8 s behind live, mostly buffer. We speed
+  // up gently until latency reaches _target, then drop back to 1x. If that
+  // runs the buffer dry (a stall), the target is raised above where it
+  // stalled, so it learns this connection's floor instead of looping.
+  static const _initialTarget = 2.0;
+  static const _warmup = 8; // ticks (1 s each) of start-up wobble to skip
+  static const _engageAbove = 1.0; // s over target, sustained
+  static const _minBuffer = 1.0; // s; below this, hold 1x
   static const _reloadAbove = 20.0; // too far to catch up gently
-  final _samples = <double>[];
+  double _target = _initialTarget;
+  double _lastLatency = 0;
   int _ticksSincePlay = 0, _driftTicks = 0;
-  double? baseline;
   bool catchingUp = false;
 
   /// The viewer's choice. Catch-up only runs at 1x; any other speed is theirs.
@@ -88,7 +90,8 @@ final class KickPlayerController extends ChangeNotifier {
     try {
       final api = _api = await loadIvs();
       if (_disposed) return;
-      if (!api.isSupported) throw StateError('This browser cannot play IVS streams.');
+      if (!api.isSupported)
+        throw StateError('This browser cannot play IVS streams.');
       final p = _player = api.create(
         wasmWorker: '$ivsBase/amazon-ivs-wasmworker.min.js',
         wasmBinary: '$ivsBase/amazon-ivs-wasmworker.min.wasm',
@@ -121,6 +124,7 @@ final class KickPlayerController extends ChangeNotifier {
     _stream = s;
     final p = _player!;
     _started = true;
+    _target = _initialTarget;
     _resetCatchUp();
     p.load(s.playbackUrl.toString());
     p.setMuted(needsUnmute ? true : muted);
@@ -143,6 +147,12 @@ final class KickPlayerController extends ChangeNotifier {
     final was = state;
     state = p.getState();
     final api = _api!;
+    if (catchingUp &&
+        was == api.state('PLAYING') &&
+        state == api.state('BUFFERING')) {
+      _target = math.max(_target, _lastLatency + 1.5);
+      _resetCatchUp();
+    }
     // Sped up until it ran out of buffer: the edge is reached, so go back to 1x.
     if (speed > 1 &&
         was == api.state('PLAYING') &&
@@ -224,42 +234,43 @@ final class KickPlayerController extends ChangeNotifier {
   }
 
   void _resetCatchUp() {
-    baseline = null;
-    _samples.clear();
     _ticksSincePlay = _driftTicks = 0;
     catchingUp = false;
     _player?.setPlaybackRate(speed);
   }
 
   void _catchUp(IvsPlayer p, double l) {
+    _lastLatency = l;
     if (l <= 0 || speed != 1 || state != _api?.state('PLAYING')) return;
-    final base = baseline;
-    if (base == null) {
-      // Skip the start-up wobble, then take the median of a window.
-      if (++_ticksSincePlay <= _warmup) return;
-      _samples.add(l);
-      if (_samples.length >= _sampleWindow) {
-        baseline = (_samples..sort())[_samples.length ~/ 2];
-        _samples.clear();
-      }
-      return;
-    }
-    final drift = l - base;
-    if (drift > _reloadAbove) {
+    if (++_ticksSincePlay <= _warmup) return;
+    final excess = l - _target;
+    if (l > _reloadAbove) {
       // Minutes behind (e.g. a long pause): a reload lands at the live edge.
       goLive();
-    } else if (!catchingUp) {
+      return;
+    }
+    if (!catchingUp) {
       // Sustained, so one slow segment does not trigger it.
-      _driftTicks = drift > _engageAbove ? _driftTicks + 1 : 0;
+      _driftTicks = excess > _engageAbove ? _driftTicks + 1 : 0;
       if (_driftTicks >= 3) {
         catchingUp = true;
         _driftTicks = 0;
       }
-    } else if (drift < _releaseBelow) {
+    } else if (excess <= 0) {
       catchingUp = false;
-      p.setPlaybackRate(speed);
+      p.setPlaybackRate(1);
     }
-    if (catchingUp) p.setPlaybackRate(drift > 4 ? 1.1 : 1.05);
+    if (!catchingUp) return;
+    final thin = p.getBufferDuration() < _minBuffer;
+    p.setPlaybackRate(
+      thin
+          ? 1
+          : (excess > 5
+                ? 1.5
+                : excess > 2
+                ? 1.25
+                : 1.1),
+    );
   }
 
   void _syncQuality() {
@@ -354,20 +365,25 @@ final class KickPlayerController extends ChangeNotifier {
       ('Player', 'Amazon IVS ${p.getVersion()}'),
       ('Session', p.getSessionId()),
       ('Quality', '${q.name} · ${q.codecs}'),
-      ('Video size', '${p.getVideoWidth()}x${p.getVideoHeight()} @ ${q.framerate} fps'),
+      (
+        'Video size',
+        '${p.getVideoWidth()}x${p.getVideoHeight()} @ ${q.framerate} fps',
+      ),
       ('Display size', '${p.getDisplayWidth()}x${p.getDisplayHeight()}'),
       ('Rendition bitrate', mbps(q.bitrate)),
       ('Average bitrate', mbps(p.getAverageBitrate())),
       ('Bandwidth estimate', mbps(p.getBandwidthEstimate())),
       ('Live latency', '${p.getLiveLatency().toStringAsFixed(1)} s behind'),
-      ('Buffer health', '${p.getBufferDuration().toStringAsFixed(1)} s forward'),
+      (
+        'Buffer health',
+        '${p.getBufferDuration().toStringAsFixed(1)} s forward',
+      ),
       ('Dropped frames', '$dropped / $decoded'),
       ('State', p.getState()),
-      if (baseline case final b?)
-        (
-          'Latency baseline',
-          '${b.toStringAsFixed(1)} s${catchingUp ? ' · catching up' : ''}',
-        ),
+      (
+        'Latency target',
+        '${_target.toStringAsFixed(1)} s${catchingUp ? ' · catching up' : ''}',
+      ),
       if (p.getPlaybackRate() != 1) ('Speed', '${p.getPlaybackRate()}x'),
     ];
   }
