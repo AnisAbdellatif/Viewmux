@@ -7,6 +7,9 @@
 #        `flutter run` compiles one target, so WASM=1 (default) is wasm-only
 #        (Chromium); WASM=0 is dart2js (Safari).
 # WEB_PORT=9000 changes the web port.
+# KICKTRACKER_KEY: taken from the env, else .dev-state/kicktracker.key
+#        (git-ignored; put KickPlus's key there once). Unset: the stats
+#        section says KickTracker is not configured.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -19,6 +22,14 @@ mkdir -p "$state" && chmod 700 "$state"
 [ -s "$state/session.key" ] || openssl rand -base64 32 > "$state/session.key"
 SESSION_KEY="$(cat "$state/session.key")"
 export SESSION_KEY
+if [ -z "${KICKTRACKER_KEY:-}" ] && [ -s "$state/kicktracker.key" ]; then
+  KICKTRACKER_KEY="$(tr -d '[:space:]' < "$state/kicktracker.key")"
+fi
+if [ -n "${KICKTRACKER_KEY:-}" ]; then
+  export KICKTRACKER_KEY
+else
+  echo "dev_web: no KICKTRACKER_KEY (env or .dev-state/kicktracker.key); stats will say not configured" >&2
+fi
 
 [ -d "$root/web/ivs" ] || "$root/tool/fetch_ivs.sh"
 (cd "$root/server" && dart pub get >/dev/null)
