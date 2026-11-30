@@ -13,12 +13,23 @@ The URL is the navigation: `/` is the home (featured live channels),
 
 ```
 tool/fetch_ivs.sh
-flutter build web -t lib/web/main.dart --release
+flutter build web -t lib/web/main.dart --release --wasm
 flutter run -d chrome -t lib/web/main.dart
 ```
 
 Define (`--dart-define=NAME=value`): `IVS_BASE` (where the Amazon IVS Player
 files are served from, default `/ivs/1.56.2`).
+
+`--wasm` builds with skwasm (renders on worker threads) and falls back to
+dart2js/CanvasKit on browsers without WasmGC. The threads need cross-origin
+isolation: `server/` sends `COOP: same-origin` and `COEP: credentialless` with
+the static files; if you host elsewhere, send the same two headers. Every
+framed page must answer `Cross-Origin-Resource-Policy: cross-origin` and send
+its own `Cross-Origin-Embedder-Policy: credentialless`, or Chromium blocks the
+frame (BetterChat does both whenever `FRAME_ANCESTORS` is set).
+`server/` serves everything except the IVS SDK with `no-cache` and an ETag, so a
+rebuild is picked up by a plain reload (`main.dart.wasm` keeps its name). Without the headers it
+still runs, single-threaded.
 
 ## Hosting: SPA fallback
 
@@ -64,6 +75,18 @@ the chat header (`lib/web/chat/chat_server.dart`): **Dev**
 (`config/deploy*.yml` in the BetterChat repo), otherwise the browser refuses to
 show the frame; only dev lists `http://localhost:*` today. The page runs its own feed relay, so
 nothing in this repo serves chat.
+
+## Accounts
+Optional: playback and read-only chat never need one. The header's **Sign in**
+offers two routes (details and env in `server/README.md`): **Kick OAuth**
+(chat only; Kick's public API cannot list follows) or a pasted **session
+token** (chat plus the home page's *Following* section). The secret lives in
+the relay's memory behind an HttpOnly cookie; the browser calls it with
+`credentials: include` (`lib/web/data/web_account_api.dart`). The chat input
+under the BetterChat frame posts to `POST /chat/<slug>`; the frame itself is
+untouched and stays read-only. Unverified against real Kick accounts so far:
+the token paste flow, followed paging and OAuth round trip were only exercised
+with fakes.
 
 ## Master-playlist server
 

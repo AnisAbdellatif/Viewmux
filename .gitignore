@@ -77,3 +77,6 @@ pubspec_overrides.yaml
 
 # Amazon IVS Player SDK: AWS Content, fetched by tool/fetch_ivs.sh, never committed.
 /web/ivs/
+
+# Dev relay sessions + their key (tool/dev_web.sh)
+/.dev-state/

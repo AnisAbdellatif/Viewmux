@@ -133,6 +133,8 @@ class _Card extends StatelessWidget {
               Image.network(
                 '$image',
                 width: 320,
+                cacheWidth: (320 * MediaQuery.devicePixelRatioOf(context))
+                    .ceil(),
                 fit: BoxFit.fitWidth,
                 errorBuilder: (_, _, _) => const SizedBox.shrink(),
               ),

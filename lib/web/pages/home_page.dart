@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:web/web.dart' as web;
 
 import '../../domain/models/kick_follow.dart';
+import '../account/account_providers.dart';
 import '../providers.dart';
 import 'kick_header.dart';
 
@@ -21,38 +22,136 @@ class HomePage extends ConsumerWidget {
         children: [
           const KickHeader(),
           Expanded(
-            child: featured.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) =>
-                  _Message(icon: Icons.cloud_off_outlined, text: '$e', onRetry: retry),
-              data: (list) {
-                final live = [
-                  for (final c in list)
-                    if (c.isLive) c,
-                ];
-                if (live.isEmpty) {
-                  return _Message(
-                    icon: Icons.nights_stay_outlined,
-                    text: 'No featured channels are live right now.',
-                    onRetry: retry,
-                  );
-                }
-                return GridView.builder(
-                  padding: const EdgeInsets.all(24),
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 360,
-                    mainAxisExtent: 290,
-                    crossAxisSpacing: 20,
-                    mainAxisSpacing: 20,
-                  ),
-                  itemCount: live.length,
-                  itemBuilder: (_, i) => _Card(channel: live[i]),
-                );
-              },
+            child: CustomScrollView(
+              slivers: [
+                ..._following(ref.watch(followedProvider).value ?? const []),
+                ...featured.when(
+                  loading: () => const [
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Center(child: CircularProgressIndicator()),
+                    ),
+                  ],
+                  error: (e, _) => [
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: _Message(
+                        icon: Icons.cloud_off_outlined,
+                        text: '$e',
+                        onRetry: retry,
+                      ),
+                    ),
+                  ],
+                  data: (list) {
+                    final live = [
+                      for (final c in list)
+                        if (c.isLive) c,
+                    ];
+                    if (live.isEmpty) {
+                      return [
+                        SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: _Message(
+                            icon: Icons.nights_stay_outlined,
+                            text: 'No featured channels are live right now.',
+                            onRetry: retry,
+                          ),
+                        ),
+                      ];
+                    }
+                    return [
+                      if (ref.watch(accountProvider).value?.canFollowed ??
+                          false)
+                        const _Title('Featured'),
+                      _grid(live),
+                    ];
+                  },
+                ),
+              ],
             ),
           ),
         ],
       ),
+    );
+  }
+
+  /// The viewer's followed channels (session-token sign-in only): live ones as
+  /// cards, the rest as chips so the list is all of them.
+  static List<Widget> _following(List<KickChannelStatus> followed) {
+    if (followed.isEmpty) return const [];
+    final live = [
+      for (final c in followed)
+        if (c.isLive) c,
+    ];
+    final offline = [
+      for (final c in followed)
+        if (!c.isLive) c,
+    ];
+    return [
+      const _Title('Following'),
+      if (live.isNotEmpty) _grid(live),
+      if (offline.isNotEmpty)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [for (final c in offline) _OfflineChip(channel: c)],
+            ),
+          ),
+        ),
+    ];
+  }
+
+  static Widget _grid(List<KickChannelStatus> live) => SliverPadding(
+    padding: const EdgeInsets.all(24),
+    sliver: SliverGrid.builder(
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 360,
+        mainAxisExtent: 290,
+        crossAxisSpacing: 20,
+        mainAxisSpacing: 20,
+      ),
+      itemCount: live.length,
+      itemBuilder: (_, i) => _Card(channel: live[i]),
+    ),
+  );
+}
+
+class _Title extends StatelessWidget {
+  const _Title(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => SliverToBoxAdapter(
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+      child: Text(
+        text,
+        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+      ),
+    ),
+  );
+}
+
+class _OfflineChip extends StatelessWidget {
+  const _OfflineChip({required this.channel});
+  final KickChannelStatus channel;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = channel.name ?? channel.slug;
+    return ActionChip(
+      avatar: CircleAvatar(
+        backgroundColor: kickSurface,
+        foregroundImage: channel.avatarUrl == null
+            ? null
+            : NetworkImage(channel.avatarUrl!),
+        child: Text(name.characters.first.toUpperCase()),
+      ),
+      label: Text(name),
+      onPressed: () => Navigator.pushNamed(context, '/${channel.slug}'),
     );
   }
 }

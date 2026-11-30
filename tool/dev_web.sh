@@ -12,6 +12,13 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 port="${WEB_PORT:-8080}"
 
+# Sessions survive relay restarts: the cookie holds the sealed account, and this
+# key (git-ignored, made once) is what seals it.
+state="$root/.dev-state"
+mkdir -p "$state" && chmod 700 "$state"
+[ -s "$state/session.key" ] || openssl rand -base64 32 > "$state/session.key"
+export SESSION_KEY="$(cat "$state/session.key")"
+
 [ -d "$root/web/ivs" ] || "$root/tool/fetch_ivs.sh"
 (cd "$root/server" && dart pub get >/dev/null)
 

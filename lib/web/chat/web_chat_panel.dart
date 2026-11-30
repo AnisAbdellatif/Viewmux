@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:web/web.dart' as web;
 
+import '../account/account_widgets.dart';
 import 'chat_server.dart';
 
 const _line = Color(0xff24272c);
@@ -88,6 +89,7 @@ class WebKickChatPanel extends ConsumerWidget {
               viewType: _viewType(server, channel),
             ),
           ),
+          ChatInput(channel: channel),
         ],
       ),
     );

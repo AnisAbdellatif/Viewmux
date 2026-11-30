@@ -43,10 +43,18 @@
 
   <title>Viewmux</title>
   <meta name="theme-color" content="#090b0f">
-  <style>html,body{background:#090b0f;margin:0}</style>
+  <style>
+    html,body{background:#090b0f;margin:0}
+    #splash{position:fixed;inset:0;display:grid;place-items:center;color:#8a93a3;font:600 20px system-ui,sans-serif}
+  </style>
   <link rel="manifest" href="manifest.json">
+  <!-- Start the IVS SDK download now instead of after Flutter boots. Keep the
+       version in step with IVS_BASE / tool/fetch_ivs.sh. -->
+  <link rel="preload" href="ivs/1.56.2/amazon-ivs-player.min.js" as="script">
+  <link rel="prefetch" href="ivs/1.56.2/amazon-ivs-wasmworker.min.js" as="script">
 </head>
 <body>
+  <div id="splash">Viewmux</div>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader
@@ -55,6 +63,7 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <script>window.addEventListener('flutter-first-frame',function(){document.getElementById('splash').remove()})</script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

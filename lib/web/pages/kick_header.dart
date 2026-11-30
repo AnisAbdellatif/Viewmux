@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../account/account_widgets.dart';
+
 const kickPage = Color(0xff090b0f);
 const kickSurface = Color(0xff181b1f);
 const kickLine = Color(0xff24272c);
@@ -80,6 +82,7 @@ class KickHeader extends StatelessWidget {
             ),
           ),
         ),
+        const AccountButton(),
       ],
     ),
   );
