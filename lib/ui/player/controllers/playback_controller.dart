@@ -27,6 +27,7 @@ final class PlaybackState {
     this.playbackRate = 1,
     this.aspectRatio = 16 / 9,
     this.isLive = false,
+    this.catchingUp = false,
     this.volume = 1,
     this.decoder,
     this.errorMessage,
@@ -47,6 +48,7 @@ final class PlaybackState {
     playbackRate: player.playbackRate,
     aspectRatio: player.aspectRatio,
     isLive: player.isLive,
+    catchingUp: player.catchingUp,
     volume: player.volume,
     decoder: player.decoder,
     errorMessage: player.errorMessage,
@@ -82,6 +84,9 @@ final class PlaybackState {
 
   /// A broadcast in progress: no scrubber, no elapsed time, no end.
   final bool isLive;
+
+  /// A Kick broadcast is being sped up to reach the latency target.
+  final bool catchingUp;
   final double volume;
 
   /// The decoder libmdk actually opened, e.g. `MFT`, `VAAPI`, `FFmpeg`.
@@ -130,6 +135,7 @@ final class PlaybackState {
           playbackRate == other.playbackRate &&
           aspectRatio == other.aspectRatio &&
           isLive == other.isLive &&
+          catchingUp == other.catchingUp &&
           volume == other.volume &&
           decoder == other.decoder &&
           errorMessage == other.errorMessage &&
@@ -150,6 +156,7 @@ final class PlaybackState {
     playbackRate,
     aspectRatio,
     isLive,
+    catchingUp,
     volume,
     decoder,
     errorMessage,
@@ -176,6 +183,11 @@ final class PlaybackController extends Notifier<PlaybackState> {
     );
     player.startBuffer = ref.watch(
       preferencesProvider.select((preferences) => preferences.startBuffer),
+    );
+    player.latencyTarget = ref.watch(
+      preferencesProvider.select(
+        (preferences) => preferences.kickLatencyTarget,
+      ),
     );
     player.hardwareDecoding = ref.watch(
       preferencesProvider.select((preferences) => preferences.hardwareDecoding),

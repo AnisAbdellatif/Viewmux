@@ -8,7 +8,11 @@ import '../../../playback/playback_stats.dart';
 import '../controllers/controls_controller.dart';
 import '../controllers/fullscreen_controller.dart';
 import '../controllers/playback_controller.dart';
+import '../../../config/preferences.dart';
+import '../../../domain/models/media_ref.dart';
+import '../../../domain/models/preferences.dart';
 import 'audio_menu.dart';
+import 'latency_menu.dart';
 import 'quality_menu.dart';
 import 'speed_menu.dart';
 
@@ -187,6 +191,22 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
                 rates: FvpPlayer.playbackRates,
                 current: playback.playbackRate,
                 onSelected: controller.setPlaybackRate,
+                onOpenChanged: (open) => ref
+                    .read(controlsPinnedProvider(widget.tabId).notifier)
+                    .pin(open),
+              ),
+            if (!compact &&
+                playback.isLive &&
+                playback.video?.site == MediaSite.kick)
+              LatencyMenu(
+                targets: Preferences.offeredKickLatencyTargets,
+                current: ref.watch(
+                  preferencesProvider.select((p) => p.kickLatencyTarget),
+                ),
+                catchingUp: playback.catchingUp,
+                onSelected: ref
+                    .read(preferencesProvider.notifier)
+                    .setKickLatencyTarget,
                 onOpenChanged: (open) => ref
                     .read(controlsPinnedProvider(widget.tabId).notifier)
                     .pin(open),

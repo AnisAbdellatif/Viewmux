@@ -15,6 +15,7 @@ abstract final class PreferenceKeys {
   static const cookieFile = 'playback.cookieFile';
   static const cacheSeconds = 'playback.cacheSeconds';
   static const startBufferMs = 'playback.startBufferMs';
+  static const kickLatencyTargetMs = 'playback.kickLatencyTargetMs';
   static const kickLowLatency = 'playback.kickLowLatency';
   static const hardwareDecoding = 'playback.hardwareDecoding';
   static const kickMaxMbps = 'playback.kickMaxMbps';
@@ -29,6 +30,7 @@ abstract final class PreferenceKeys {
     cookieFile,
     cacheSeconds,
     startBufferMs,
+    kickLatencyTargetMs,
     kickLowLatency,
     hardwareDecoding,
     kickMaxMbps,
@@ -72,6 +74,12 @@ final class PreferencesController extends Notifier<Preferences> {
       startBuffer: switch (store.getInt(PreferenceKeys.startBufferMs)) {
         final ms? => Duration(milliseconds: ms),
         _ => Preferences.defaultStartBuffer,
+      },
+      kickLatencyTarget: switch (store.getInt(
+        PreferenceKeys.kickLatencyTargetMs,
+      )) {
+        final ms? => Duration(milliseconds: ms),
+        _ => Preferences.defaultKickLatencyTarget,
       },
       kickLowLatency: store.getBool(PreferenceKeys.kickLowLatency) ?? true,
       hardwareDecoding: store.getBool(PreferenceKeys.hardwareDecoding) ?? true,
@@ -146,6 +154,14 @@ final class PreferencesController extends Notifier<Preferences> {
     ref
         .read(sharedPreferencesProvider)
         .setInt(PreferenceKeys.startBufferMs, value.inMilliseconds);
+  }
+
+  /// Reaches tabs already playing a Kick broadcast, like the start buffer.
+  void setKickLatencyTarget(Duration value) {
+    state = state.copyWith(kickLatencyTarget: value);
+    ref
+        .read(sharedPreferencesProvider)
+        .setInt(PreferenceKeys.kickLatencyTargetMs, value.inMilliseconds);
   }
 
   /// Applies to the next Kick channel opened, like the other preferences

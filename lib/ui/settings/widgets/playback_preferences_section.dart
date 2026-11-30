@@ -132,6 +132,29 @@ class PlaybackPreferencesSection extends ConsumerWidget {
           ),
         ),
         SettingsField(
+          label: 'Latency target (Kick)',
+          hint:
+              'How close to the live edge a Kick broadcast is kept. Playback '
+              'speeds up a little (up to 1.5x) while it is further behind '
+              'than this, then returns to normal. If catching up ever makes '
+              'it stall, the target is raised for that stream so it settles '
+              'at what the connection can hold.',
+          child: DropdownMenu<Duration>(
+            initialSelection: prefs.kickLatencyTarget,
+            onSelected: (value) {
+              if (value != null) controller.setKickLatencyTarget(value);
+            },
+            textStyle: theme.textTheme.bodySmall,
+            dropdownMenuEntries: [
+              for (final target in Preferences.offeredKickLatencyTargets)
+                DropdownMenuEntry(
+                  value: target,
+                  label: '${target.inSeconds} s',
+                ),
+            ],
+          ),
+        ),
+        SettingsField(
           label: 'Low latency (Kick)',
           hint:
               'Plays Kick broadcasts a few seconds behind the streamer, as '
