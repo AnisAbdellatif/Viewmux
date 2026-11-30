@@ -1010,7 +1010,9 @@ into kicksdk's fixtures before changing anything here. They live in kicksdk
 
 **Only a session token can claim.** Kick's OAuth API has no rewards scope, so
 the web build offers it only to a session-token sign-in (`canFollowed`), and
-the relay answers 403 for an OAuth one.
+the relay answers 403 for an OAuth one. On the web the source is rebuilt from
+the account status object, not a bool, so a new token restarts a claimer an
+expired one stopped.
 
 **The auto-claimer is app-wide on purpose, the opposite of the follows poll.**
 A reward has to be claimed while nobody has a rewards view open, so
@@ -1019,7 +1021,12 @@ app's `MaterialApp.builder`) keeps it alive. What keeps that honest is that
 it never polls blindly: `nextRewardsCheck` sleeps until the watch time Kick
 says is missing could have been watched (progress grows a minute a minute),
 or until the day's window ends (00:00 UTC), capped at three hours because
-timers drift across sleep. Errors back off 1 minute doubling to 30; a 401/403
+timers drift across sleep. When the watch time has not moved since the last
+answer — nobody is watching — the wait doubles from the last one instead, and a
+window Kick still lists after it ended is asked about every 15 minutes, never
+every minute. A 401/403 on the claim alone is treated as a failed claim; only the
+challenge list being refused stops the claimer, because the claim endpoint is
+unrecorded and may use 403 for "not eligible". Errors back off 1 minute doubling to 30; a 401/403
 stops it outright until the account changes. Signing out turns
 `kickRewardsSourceProvider` null, which rebuilds the controller with nothing
 scheduled. Don't add a fixed-interval timer to it.

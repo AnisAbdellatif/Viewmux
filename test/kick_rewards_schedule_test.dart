@@ -75,23 +75,134 @@ void main() {
       expect(delay, const Duration(hours: 1));
     });
 
-    test(
-      'min over several challenges (claimed ending in 12 h + in_progress 50/60) → 10 min',
-      () {
-        final claimed = KickChallenge(
+    test('min over several challenges (claimed ending in 12 h + in_progress 50/60) → 10 min', () {
+      final claimed = KickChallenge(
+        id: '1',
+        status: KickChallengeStatus.claimed,
+        endsAt: now.add(const Duration(hours: 12)),
+      );
+      const inProgress = KickChallenge(
+        id: '2',
+        status: KickChallengeStatus.inProgress,
+        progress: 50,
+        threshold: 60,
+      );
+      final delay = nextRewardsCheck([claimed, inProgress], now);
+      expect(delay, const Duration(minutes: 10));
+    });
+
+    test('claimed, ended 5 min ago → 15 min', () {
+      final challenge = KickChallenge(
+        id: '1',
+        status: KickChallengeStatus.claimed,
+        endsAt: now.subtract(const Duration(minutes: 5)),
+      );
+      final delay = nextRewardsCheck([challenge], now);
+      expect(delay, const Duration(minutes: 15));
+    });
+
+    test('claimable, window ended → 15 min', () {
+      final challenge = KickChallenge(
+        id: '1',
+        status: KickChallengeStatus.claimable,
+        endsAt: now.subtract(const Duration(minutes: 1)),
+      );
+      final delay = nextRewardsCheck([challenge], now);
+      expect(delay, const Duration(minutes: 15));
+    });
+
+    test('in_progress stalled doubles', () {
+      const challenge = KickChallenge(
+        id: '1',
+        status: KickChallengeStatus.inProgress,
+        progress: 59,
+        threshold: 60,
+      );
+      const previous = [
+        KickChallenge(
           id: '1',
-          status: KickChallengeStatus.claimed,
-          endsAt: now.add(const Duration(hours: 12)),
-        );
-        const inProgress = KickChallenge(
-          id: '2',
           status: KickChallengeStatus.inProgress,
-          progress: 50,
+          progress: 59,
           threshold: 60,
-        );
-        final delay = nextRewardsCheck([claimed, inProgress], now);
-        expect(delay, const Duration(minutes: 10));
-      },
-    );
+        ),
+      ];
+
+      expect(
+        nextRewardsCheck(
+          [challenge],
+          now,
+          previous: previous,
+          lastDelay: const Duration(minutes: 1),
+        ),
+        const Duration(minutes: 2),
+      );
+      expect(
+        nextRewardsCheck(
+          [challenge],
+          now,
+          previous: previous,
+          lastDelay: const Duration(minutes: 8),
+        ),
+        const Duration(minutes: 16),
+      );
+      expect(
+        nextRewardsCheck(
+          [challenge],
+          now,
+          previous: previous,
+          lastDelay: const Duration(hours: 2),
+        ),
+        const Duration(hours: 3),
+      );
+    });
+
+    test('in_progress moved → remaining', () {
+      const current = KickChallenge(
+        id: '1',
+        status: KickChallengeStatus.inProgress,
+        progress: 50,
+        threshold: 60,
+      );
+      const previous = [
+        KickChallenge(
+          id: '1',
+          status: KickChallengeStatus.inProgress,
+          progress: 40,
+          threshold: 60,
+        ),
+      ];
+      final delay = nextRewardsCheck(
+        [current],
+        now,
+        previous: previous,
+        lastDelay: const Duration(minutes: 30),
+      );
+      expect(delay, const Duration(minutes: 10));
+    });
+
+    test('stall still capped by reset', () {
+      final current = KickChallenge(
+        id: '1',
+        status: KickChallengeStatus.inProgress,
+        progress: 59,
+        threshold: 60,
+        endsAt: now.add(const Duration(minutes: 5)),
+      );
+      const previous = [
+        KickChallenge(
+          id: '1',
+          status: KickChallengeStatus.inProgress,
+          progress: 59,
+          threshold: 60,
+        ),
+      ];
+      final delay = nextRewardsCheck(
+        [current],
+        now,
+        previous: previous,
+        lastDelay: const Duration(hours: 1),
+      );
+      expect(delay, const Duration(minutes: 6));
+    });
   });
 }

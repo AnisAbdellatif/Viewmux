@@ -16,21 +16,52 @@ const rewardsMaxDelay = Duration(hours: 3);
 const rewardsResetGrace = Duration(minutes: 1);
 const rewardsIdleDelay = Duration(hours: 1);
 
+/// A window Kick still lists after it ended: ask again, but not every minute.
+const rewardsExpiredDelay = Duration(minutes: 15);
+
 /// When to ask Kick again, from what Kick said — never a blind poll.
-Duration nextRewardsCheck(List<KickChallenge> challenges, DateTime now) {
+/// Backs off when progress stalls or when a challenge's window has expired.
+Duration nextRewardsCheck(
+  List<KickChallenge> challenges,
+  DateTime now, {
+  List<KickChallenge> previous = const [],
+  Duration? lastDelay,
+}) {
   Duration? best;
   for (final c in challenges) {
     final untilReset = c.endsAt?.add(rewardsResetGrace).difference(now);
-    Duration d = switch (c.status) {
-      KickChallengeStatus.claimable => rewardsMinDelay,
-      KickChallengeStatus.inProgress =>
-        (c.threshold != null && c.progress != null)
-            ? Duration(minutes: max(1, c.threshold! - c.progress!))
-            : const Duration(minutes: 15),
-      KickChallengeStatus.claimed => untilReset ?? rewardsIdleDelay,
-      KickChallengeStatus.unknown => rewardsIdleDelay,
-    };
-    if (untilReset != null && untilReset < d) d = untilReset;
+    Duration d;
+    if (untilReset != null && untilReset <= Duration.zero) {
+      d = rewardsExpiredDelay;
+    } else {
+      if (c.status == KickChallengeStatus.inProgress &&
+          c.threshold != null &&
+          c.progress != null) {
+        final remaining = Duration(minutes: max(1, c.threshold! - c.progress!));
+        final stalled =
+            lastDelay != null &&
+            previous.any(
+              (prev) =>
+                  prev.id == c.id &&
+                  prev.status == KickChallengeStatus.inProgress &&
+                  prev.progress == c.progress,
+            );
+        if (stalled) {
+          final doubled = lastDelay * 2;
+          d = remaining > doubled ? remaining : doubled;
+        } else {
+          d = remaining;
+        }
+      } else {
+        d = switch (c.status) {
+          KickChallengeStatus.claimable => rewardsMinDelay,
+          KickChallengeStatus.inProgress => const Duration(minutes: 15),
+          KickChallengeStatus.claimed => untilReset ?? rewardsIdleDelay,
+          KickChallengeStatus.unknown => rewardsIdleDelay,
+        };
+      }
+      if (untilReset != null && untilReset < d) d = untilReset;
+    }
     best = best == null || d < best ? d : best;
   }
   final r = best ?? rewardsIdleDelay;
@@ -57,8 +88,10 @@ final class KickRewardsState {
   final bool active; // a source exists (signed in with a session token)
   final List<KickChallenge> challenges;
   final KickLevel? level;
-  final List<KickRewardClaim> history; // newest first, at most 50, this session only
-  final KickRewardClaim? lastClaim; // the newest claim; the listener notifies on a change
+  final List<KickRewardClaim>
+  history; // newest first, at most 50, this session only
+  final KickRewardClaim?
+  lastClaim; // the newest claim; the listener notifies on a change
   final String? error;
   final DateTime? checkedAt; // null until the first answer
   final DateTime? nextCheck;
@@ -141,13 +174,17 @@ class KickRewardsController extends Notifier<KickRewardsState> {
   bool _busy = false;
   Duration _backoff = rewardsMinDelay;
   bool _levelLoaded = false;
+  int _generation = 0;
+  Duration? _lastDelay;
 
   @override
   KickRewardsState build() {
     final source = ref.watch(kickRewardsSourceProvider);
     ref.onDispose(() => _timer?.cancel());
     _timer?.cancel();
+    _generation++;
     _busy = false;
+    _lastDelay = null;
     _backoff = rewardsMinDelay;
     _levelLoaded = false;
     if (source == null) return const KickRewardsState();
@@ -172,6 +209,7 @@ class KickRewardsController extends Notifier<KickRewardsState> {
   Future<void> _run(KickRewardsSource source) async {
     if (_busy) return;
     _busy = true;
+    final gen = _generation;
     try {
       var list = await source.challenges();
       if (!ref.mounted || ref.read(kickRewardsSourceProvider) != source) return;
@@ -204,8 +242,7 @@ class KickRewardsController extends Notifier<KickRewardsState> {
             newestClaim = claim;
             claimed = true;
             state = state.copyWith(history: history, lastClaim: newestClaim);
-          } on KickRewardsAuthException {
-            rethrow;
+            // Including a 401/403: the re-read below decides whether the session is dead.
           } catch (_) {
             if (!ref.mounted || ref.read(kickRewardsSourceProvider) != source) {
               return;
@@ -249,7 +286,13 @@ class KickRewardsController extends Notifier<KickRewardsState> {
       }
 
       _backoff = rewardsMinDelay;
-      final delay = nextRewardsCheck(list, _clock());
+      final delay = nextRewardsCheck(
+        list,
+        _clock(),
+        previous: state.challenges,
+        lastDelay: _lastDelay,
+      );
+      _lastDelay = delay;
       state = state.copyWith(
         challenges: list,
         level: level ?? state.level,
@@ -281,7 +324,8 @@ class KickRewardsController extends Notifier<KickRewardsState> {
           ? nextBackoff
           : const Duration(minutes: 30);
     } finally {
-      _busy = false;
+      // A run from before a rebuild must not clear the new run's guard.
+      if (gen == _generation) _busy = false;
     }
   }
 }

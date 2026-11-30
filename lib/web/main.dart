@@ -23,12 +23,16 @@ void main() {
         ),
         // Only a session-token sign-in can claim (Kick's OAuth API has no rewards); null stops the auto-claimer.
         kickRewardsSourceProvider.overrideWith((ref) {
-          final canClaim = ref.watch(
-            accountProvider.select((s) => s.value?.canFollowed ?? false),
+          // The status object, not a bool: each sign-in builds a new one, so a
+          // fresh token restarts a claimer an expired one stopped.
+          final status = ref.watch(
+            accountProvider.select(
+              (s) => (s.value?.canFollowed ?? false) ? s.value : null,
+            ),
           );
-          return canClaim
-              ? WebKickRewards(ref.watch(webAccountApiProvider))
-              : null;
+          return status == null
+              ? null
+              : WebKickRewards(ref.watch(webAccountApiProvider));
         }),
       ],
       child: const WebApp(),
