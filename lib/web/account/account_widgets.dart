@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:web/web.dart' as web;
@@ -6,15 +8,19 @@ import '../../ui/chat/widgets/channel_points.dart';
 import '../../ui/chat/widgets/chat_composer.dart';
 import '../../ui/kick/kick_account_menu.dart';
 import '../../ui/kick/kick_theme.dart';
+import '../../ui/kick/rewards/kick_rewards_data.dart';
 import '../../ui/kick/rewards/kick_rewards_widgets.dart';
 import '../data/web_account_api.dart';
 import '../open_external.dart';
 import '../providers.dart';
 import 'account_providers.dart';
 
-/// Where "Drops & rewards" leads. The single hook for the native rewards screen
-/// (feat/kick-rewards-autoclaim): wire it here at merge; until then, kick.com's page.
-void openWebKickDrops() => openExternal(kickDropsUrl);
+/// Where "Drops & rewards" leads: the Daily Rewards panel while a session token
+/// can claim (a rewards source exists), else kick.com's drops page.
+void openWebKickDrops(BuildContext context, WidgetRef ref) =>
+    ref.read(kickRewardsSourceProvider) == null
+    ? openExternal(kickDropsUrl)
+    : unawaited(showKickRewardsDialog(context));
 
 /// "Sign in" when signed out, else the avatar with a popover showing profile,
 /// level progress, streaks, and navigation. A failing server just shows "Sign in":
@@ -32,6 +38,8 @@ class AccountButton extends ConsumerWidget {
       );
     }
     final slug = account.slug;
+    // The button's ref, not the menu's: the menu closes before onDrops runs.
+    void drops() => openWebKickDrops(context, ref);
     return KickAccountPopover(
       anchorBuilder: (context, toggle) => Tooltip(
         message: account.username,
@@ -59,7 +67,7 @@ class AccountButton extends ConsumerWidget {
               ? () => Navigator.pushNamed(context, '/$slug')
               : null,
           onOpenLink: (l) => openExternal(l.url),
-          onDrops: openWebKickDrops,
+          onDrops: drops,
           onSettings: null,
           extraAction: account.kind == AccountKind.oauth
               ? (

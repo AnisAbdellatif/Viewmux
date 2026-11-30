@@ -7,16 +7,19 @@ import '../../../config/providers.dart';
 import '../../../data/services/external_url.dart';
 import '../../../domain/models/media_ref.dart';
 import '../../kick/kick_account_menu.dart';
+import '../../kick/rewards/kick_rewards_data.dart';
 import '../../kick/rewards/kick_rewards_widgets.dart';
 import '../../player/controllers/video_loader.dart';
 import '../../shell/controllers/tabs_controller.dart';
 import '../controllers/kick_gamification_providers.dart';
 import 'kick_session_warning_dialog.dart';
 
-/// Where "Drops & rewards" leads. The single hook for the native rewards screen
-/// (feat/kick-rewards-autoclaim): wire it here at merge; until then, kick.com's page.
-void openKickDrops(WidgetRef ref, int tabId) =>
-    unawaited(openExternalUrl(kickDropsUrl));
+/// Where "Drops & rewards" leads: the Daily Rewards panel while a session can
+/// claim (a rewards source exists), else kick.com's drops page.
+void openKickDrops(BuildContext context, WidgetRef ref) =>
+    ref.read(kickRewardsSourceProvider) == null
+    ? unawaited(openExternalUrl(kickDropsUrl))
+    : unawaited(showKickRewardsDialog(context));
 
 /// The header's Kick account control: "Log in" when signed out, and when
 /// signed in a popover showing profile, level progress, streaks, and navigation.
@@ -34,6 +37,8 @@ class KickAccountButton extends ConsumerWidget {
         child: const Text('Log in'),
       );
     }
+    // The button's context and ref, not the menu's: the menu closes before onDrops runs.
+    void drops() => openKickDrops(context, ref);
     return KickAccountPopover(
       anchorBuilder: (context, toggle) => Tooltip(
         message: 'Account',
@@ -61,8 +66,8 @@ class KickAccountButton extends ConsumerWidget {
           ),
         ),
       ),
-      menuBuilder: (context, close) => Consumer(
-        builder: (context, ref, _) => KickAccountMenu(
+      menuBuilder: (_, close) => Consumer(
+        builder: (_, ref, _) => KickAccountMenu(
           username: account.username ?? 'Kick User',
           avatarUrl: account.avatarUrl,
           level: ref.watch(kickLevelProvider),
@@ -76,7 +81,7 @@ class KickAccountButton extends ConsumerWidget {
             null => null,
           },
           onOpenLink: (link) => unawaited(openExternalUrl(link.url)),
-          onDrops: () => openKickDrops(ref, tabId),
+          onDrops: drops,
           onSettings: ref.read(tabsProvider.notifier).openSettings,
           onSignOut: () =>
               unawaited(ref.read(kickAuthProvider.notifier).signOut()),

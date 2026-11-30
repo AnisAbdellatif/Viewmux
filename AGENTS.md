@@ -1155,7 +1155,9 @@ userscript and another app's write-up, 2026-11), so kicksdk's parsers are
 lenient and its docs say "unrecorded". When one breaks, record a real answer
 into kicksdk's fixtures before changing anything here. They live in kicksdk
 (`website::challenges_request` …, Dart `fetchChallenges`, `claimChallenge`,
-`fetchUserLevel`), not as HTTP in this repo.
+`fetchLevel`), not as HTTP in this repo. The level is the account menu's
+(`KickLevel` in `kick_gamification.dart`, the relay's `/gamification/level`):
+both branches once read it separately, and one reader is what is left.
 
 **Only a session token can claim.** Kick's OAuth API has no rewards scope, so
 the web build offers it only to a session-token sign-in (`canFollowed`), and
@@ -1200,9 +1202,10 @@ counts it itself; libmdk pulling HLS is not kick.com's player. If progress
 does not move while watching here, that is the first suspect, not the
 scheduler.
 
-**The account menu should embed `KickRewardsPanel`.** It is self-contained (no
-Scaffold); `showKickRewardsDialog` and the "Daily Rewards" entries in the
-account buttons are the stopgap until that menu lands.
+**The account menu's "Drops & rewards" is the one way in.** It opens
+`KickRewardsPanel` in `showKickRewardsDialog` while a rewards source exists
+(a session token is signed in), and kick.com's drops page otherwise. There is
+no separate "Daily Rewards" entry; don't add one back.
 
 ## Kick account menu
 
@@ -1220,10 +1223,12 @@ error without breaking the rest of the menu.
 `KickAccountMenu` is mounted. Never watch them from the header or buttons: that
 would poll Kick on startup and keep polling for a panel nobody opened.
 
-**Drops and rewards hook to a single merge point.** Clicking "Drops & rewards"
-routes through `openKickDrops` (desktop) or `openWebKickDrops` (web). When the
-native rewards screen lands (`feat/kick-rewards-autoclaim`), wire it there; until
-then, it opens kick.com's rewards page. Links without native desktop/web screens
+**Drops and rewards go through a single hook.** Clicking "Drops & rewards"
+routes through `openKickDrops` (desktop) or `openWebKickDrops` (web), which
+open the Daily Rewards panel when `kickRewardsSourceProvider` is non-null and
+kick.com's drops page when it is null (signed out, or an OAuth sign-in on the
+web). The row's `dropsCount` badge is left unset: the rewards controller claims
+anything claimable at once, so it has no count worth showing. Links without native desktop/web screens
 open kick.com externally; the web build omits Settings because it has no settings view.
 
 ## Icons

@@ -637,7 +637,7 @@ void main() {
       expect(r.$3['set-cookie'], isNull);
     });
 
-    test('rewards routes: challenges, level, claim', () async {
+    test('rewards routes: challenges, claim', () async {
       gateway.challengeList = [
         {'id': 'c1', 'status': 'claimable'},
       ];

@@ -9,7 +9,7 @@ environment:
 # downloads a checksummed native library on first build.
 dependencies:
   cryptography: ^2.9.0
-  kicksdk: 0.4.0-beta.5
+  kicksdk: 0.4.0-beta.6
 
 dev_dependencies:
   lints: ^6.0.0
