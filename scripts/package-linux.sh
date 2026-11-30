@@ -46,7 +46,8 @@ sed "s|^Exec=.*|Exec=$binary %U|" "$pk/$app_id.desktop" > "$dir/$app_id.desktop"
 cp "$pk/icons/hicolor/256x256/apps/$app_id.png" "$dir/$app_id.png"
 cp "$dir/$app_id.png" "$dir/.DirIcon"
 # appimagetool looks for the .appdata.xml name and warns about missing upstream metadata otherwise.
-mkdir -p "$dir/usr/share/metainfo"
+mkdir -p "$dir/usr/share/metainfo" "$dir/usr/share/applications"
+cp "$dir/$app_id.desktop" "$dir/usr/share/applications/"  # appstreamcli looks for the launchable here
 cp "$pk/$app_id.metainfo.xml" "$dir/usr/share/metainfo/$app_id.appdata.xml"
 # shellcheck disable=SC2016 # $0 and $@ must expand when AppRun runs, not now
 printf '#!/bin/sh\nexec "$(dirname "$(readlink -f "$0")")/usr/bin/%s" "$@"\n' "$binary" > "$dir/AppRun"
