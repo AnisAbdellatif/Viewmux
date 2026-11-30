@@ -12,7 +12,22 @@ ancestor of `main` (stable) or `dev` (beta), and the tag must match `version:` i
 The `plan` job of `.github/workflows/release.yml` checks all of that first and
 outputs `prerelease`. Then it builds Linux, Windows and macOS (a platform whose
 runner directory is missing on the branch is skipped) and, for a pushed tag only,
-creates a GitHub release with the archives attached.
+creates a GitHub release with the files attached, plus `SHA256SUMS` and build
+attestations. A file already on the release is never replaced; a differing one
+fails the run (`scripts/upload-release-assets.sh`).
+
+## What ships
+| OS | Files | Built by |
+| --- | --- | --- |
+| Windows | `-windows-x64-setup.exe` (per-user Inno Setup, no UAC), `-windows-x64.zip` | `packaging/windows/installer.iss` |
+| Linux | `-linux-x64.tar.gz`, `-linux-x86_64.AppImage` (+ `.zsync`), `-linux-amd64.deb` | `scripts/package-linux.sh` |
+| macOS | `-macos-universal.dmg`, `-macos.zip` | `scripts/package-macos.sh` |
+
+Nothing is code-signed or notarized yet. Windows shows SmartScreen; macOS
+Gatekeeper blocks the app until Privacy & Security > Open Anyway; Linux has no
+OS-level signing (use `SHA256SUMS`). `AppId` in `installer.iss` is a GUID that must
+never change. The `.deb` version uses `~` for betas (`1.2.0~beta.1`) so a stable
+replaces it. Linux builds on `ubuntu-latest`, so the glibc floor is that image's.
 
 ## Stable
 
@@ -32,6 +47,9 @@ Merge `dev` into `main`, then follow the steps below with a plain version
 What each destination does with a beta:
 
 - **GitHub release:** created with `--prerelease`, so it is not the "latest" release.
+- **Installers/packages:** the Windows file version is `X.Y.Z.<beta number>` (99 for a
+  stable), the `.deb` uses `~`, and the AppImage's update channel is `latest-all`
+  for a beta, `latest` for a stable.
 - **Builds:** `flutter build --build-name` gets only `1.2.0`, because Windows splits
   it into numeric version-resource fields; the full version is in the archive names.
 - **pub.dev, npm, PyPI, crates.io, hex:** not used. `publish_to: none` is set, and
