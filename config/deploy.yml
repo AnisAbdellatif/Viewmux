@@ -1,0 +1,59 @@
+# Kamal config for the Viewmux web app, deployed with deploy-kit (.kamal/, preset "behind-caddy"): what production
+# and dev share. Each has its own destination (config/deploy.<destination>.yml); a deploy always names one:
+# `kit deploy -d dev` from dev, `kit deploy -d production` from main (docs/web.md, "Deploying").
+#
+#   Internet -443-> the host's Caddy (TLS) -> 127.0.0.1:8080 kamal-proxy -> the relay (also serves the build)
+#
+# The server comes from the environment (.kamal/kit.local.env, git-ignored): BC_HOST, and BC_SSH_USER / BC_SSH_PORT
+# when they aren't deploy / 22. It is the same host as BetterChat, so the same kamal-proxy `run` block.
+<%
+  host = ENV["BC_HOST"].to_s.strip
+  raise "BC_HOST isn't set: put the server in .kamal/kit.local.env" if host.empty?
+%>
+service: viewmux
+image: anisabdellatif/viewmux
+
+require_destination: true
+
+servers:
+  web:
+    hosts: [<%= host %>]
+
+proxy:
+  app_port: 8787
+  ssl: false
+  forward_headers: true
+  healthcheck:
+    path: /healthz
+    interval: 3
+    timeout: 3
+  # ONE kamal-proxy per server, shared with BetterChat: identical to its `run` block.
+  run:
+    http_port: 8080
+    https_port: 8443
+    bind_ips: [127.0.0.1]
+
+env:
+  clear:
+    PORT: "8787"
+    # X-Forwarded-For reaches the relay as "<visitor>, <Caddy>" (two proxies), so the visitor is 2nd from the right.
+    TRUST_PROXY: "2"
+
+# Built, labelled and attested by CI (.github/workflows/ci.yml, job "image"); a deploy pulls it and never builds.
+registry:
+  server: ghcr.io
+  username: anisabdellatif
+  password: [KAMAL_REGISTRY_PASSWORD]
+
+builder:
+  arch: amd64
+
+ssh:
+  user: <%= ENV.fetch("BC_SSH_USER", "deploy") %>
+  port: <%= ENV.fetch("BC_SSH_PORT", "22") %>
+
+logging:
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"

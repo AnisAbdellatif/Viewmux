@@ -1,0 +1,11 @@
+.git
+.dart_tool
+build
+macos
+windows
+linux
+packaging
+graphify-out
+web/ivs
+server/.dart_tool
+.kamal/kit.local.env

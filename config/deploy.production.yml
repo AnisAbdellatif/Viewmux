@@ -1,0 +1,10 @@
+# Production (kit deploy -d production, from main): viewmux.anisabdellatif.me. Merged over config/deploy.yml.
+# On the server, /opt/viewmux/app.env holds SESSION_KEY (openssl rand -base64 32) and any Kick OAuth settings
+# (server/README.md); it never passes through the machine that deploys.
+servers:
+  web:
+    options:
+      env-file: /opt/viewmux/app.env
+
+proxy:
+  host: viewmux.anisabdellatif.me

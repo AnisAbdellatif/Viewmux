@@ -211,6 +211,14 @@ void main() {
     });
   });
 
+  test('clientIp counts hops from the right', () {
+    expect(
+      clientIp('10.0.0.1', '1.2.3.4, 172.18.0.2', trustProxy: true, hops: 2),
+      '1.2.3.4',
+    );
+    expect(clientIp('10.0.0.1', '1.2.3.4', trustProxy: true, hops: 2), '1.2.3.4');
+  });
+
   test('clientIp honours X-Forwarded-For only when trusted', () {
     expect(clientIp('10.0.0.1', '1.2.3.4', trustProxy: false), '10.0.0.1');
     expect(
