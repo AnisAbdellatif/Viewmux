@@ -56,6 +56,10 @@ final class KickSdkGateway implements KickGateway {
       _guard(() => fetchAllFollowed(session));
 
   @override
+  Future<List<acc.Json>> recommended(String session) =>
+      _guard(() => fetchRecommended(session: session));
+
+  @override
   Future<({int chatroomId, int userId})> channel(String slug) =>
       _guard(() async {
         final c = await fetchChannel(slug);

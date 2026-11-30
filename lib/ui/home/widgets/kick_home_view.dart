@@ -14,40 +14,10 @@ import '../../../domain/models/kick_account.dart';
 import '../../../domain/models/kick_follow.dart';
 import '../../../domain/models/media_ref.dart';
 import '../../auth/widgets/kick_session_warning_dialog.dart';
+import '../../kick/kick_live_card.dart';
+import '../../kick/kick_sidebar.dart';
+import '../../kick/kick_theme.dart';
 import '../../player/controllers/video_loader.dart';
-
-const _page = Color(0xff090b0f);
-const _surface = Color(0xff181b1f);
-const _line = Color(0xff24272c);
-const _green = Color(0xff53fc18);
-
-String _formatViewers(int count) {
-  if (count >= 1000000) {
-    final m = count / 1000000;
-    final formatted = m.toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '');
-    return '${formatted}M viewers';
-  }
-  if (count >= 1000) {
-    final k = count / 1000;
-    final formatted = k.toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '');
-    return '${formatted}K viewers';
-  }
-  return '$count viewers';
-}
-
-String _formatShortViewers(int count) {
-  if (count >= 1000000) {
-    final m = count / 1000000;
-    final formatted = m.toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '');
-    return '${formatted}M';
-  }
-  if (count >= 1000) {
-    final k = count / 1000;
-    final formatted = k.toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '');
-    return '${formatted}K';
-  }
-  return '$count';
-}
 
 /// Kick provider home page: header, navigation sidebar, followed live streams,
 /// quick channel launcher, and streaming guidance.
@@ -117,9 +87,9 @@ class KickHomeView extends ConsumerWidget {
         for (final slug in const ['xqc', 'trainwreckstv', 'westcol'])
           Container(
             decoration: BoxDecoration(
-              color: _page,
+              color: kickPage,
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: _line),
+              border: Border.all(color: kickLine),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -148,7 +118,7 @@ class KickHomeView extends ConsumerWidget {
                     ),
                   ),
                 ),
-                Container(width: 1, height: 16, color: _line),
+                Container(width: 1, height: 16, color: kickLine),
                 Tooltip(
                   message: 'Follow $slug',
                   child: InkWell(
@@ -162,7 +132,7 @@ class KickHomeView extends ConsumerWidget {
                     },
                     child: const Padding(
                       padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                      child: Icon(Icons.add, size: 16, color: _green),
+                      child: Icon(Icons.add, size: 16, color: kickGreen),
                     ),
                   ),
                 ),
@@ -182,7 +152,7 @@ class KickHomeView extends ConsumerWidget {
     final kickAuth = ref.watch(kickAuthProvider);
 
     return Material(
-      color: _page,
+      color: kickPage,
       child: LayoutBuilder(
         builder: (context, box) {
           final desktop = box.maxWidth >= 1024;
@@ -194,7 +164,7 @@ class KickHomeView extends ConsumerWidget {
                 height: 60,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 decoration: const BoxDecoration(
-                  border: Border(bottom: BorderSide(color: _line)),
+                  border: Border(bottom: BorderSide(color: kickLine)),
                 ),
                 child: Row(
                   children: [
@@ -205,7 +175,7 @@ class KickHomeView extends ConsumerWidget {
                         fontWeight: FontWeight.w900,
                         fontSize: 28,
                         letterSpacing: -2,
-                        color: _green,
+                        color: kickGreen,
                       ),
                     ),
                     const SizedBox(width: 24),
@@ -215,7 +185,7 @@ class KickHomeView extends ConsumerWidget {
                           constraints: const BoxConstraints(maxWidth: 320),
                           child: OutlinedButton.icon(
                             style: OutlinedButton.styleFrom(
-                              side: const BorderSide(color: _line),
+                              side: const BorderSide(color: kickLine),
                               foregroundColor: Colors.white,
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 16,
@@ -239,7 +209,9 @@ class KickHomeView extends ConsumerWidget {
                         kickAuth.value != null
                             ? Icons.account_circle
                             : Icons.account_circle_outlined,
-                        color: kickAuth.value != null ? _green : Colors.white70,
+                        color: kickAuth.value != null
+                            ? kickGreen
+                            : Colors.white70,
                       ),
                     ),
                   ],
@@ -282,15 +254,15 @@ class KickHomeView extends ConsumerWidget {
                                 ),
                                 alignment: Alignment.center,
                                 child: const CircularProgressIndicator(
-                                  color: _green,
+                                  color: kickGreen,
                                 ),
                               ),
                               error: (err, _) => Container(
                                 padding: const EdgeInsets.all(20),
                                 decoration: BoxDecoration(
-                                  color: _surface,
+                                  color: kickSurface,
                                   borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: _line),
+                                  border: Border.all(color: kickLine),
                                 ),
                                 child: Row(
                                   children: [
@@ -368,7 +340,7 @@ class KickHomeView extends ConsumerWidget {
                                                       vertical: 2,
                                                     ),
                                                 decoration: BoxDecoration(
-                                                  color: _green,
+                                                  color: kickGreen,
                                                   borderRadius:
                                                       BorderRadius.circular(10),
                                                 ),
@@ -412,11 +384,11 @@ class KickHomeView extends ConsumerWidget {
                                         width: double.infinity,
                                         padding: const EdgeInsets.all(24),
                                         decoration: BoxDecoration(
-                                          color: _surface,
+                                          color: kickSurface,
                                           borderRadius: BorderRadius.circular(
                                             12,
                                           ),
-                                          border: Border.all(color: _line),
+                                          border: Border.all(color: kickLine),
                                         ),
                                         child: const Center(
                                           child: Text(
@@ -453,10 +425,12 @@ class KickHomeView extends ConsumerWidget {
                                               vertical: 2,
                                             ),
                                             decoration: BoxDecoration(
-                                              color: _surface,
+                                              color: kickSurface,
                                               borderRadius:
                                                   BorderRadius.circular(10),
-                                              border: Border.all(color: _line),
+                                              border: Border.all(
+                                                color: kickLine,
+                                              ),
                                             ),
                                             child: Text(
                                               '${offline.length}',
@@ -475,7 +449,7 @@ class KickHomeView extends ConsumerWidget {
                                         children: [
                                           for (final channel in offline)
                                             Material(
-                                              color: _surface,
+                                              color: kickSurface,
                                               borderRadius:
                                                   BorderRadius.circular(8),
                                               child: InkWell(
@@ -497,7 +471,8 @@ class KickHomeView extends ConsumerWidget {
                                                     children: [
                                                       CircleAvatar(
                                                         radius: 14,
-                                                        backgroundColor: _page,
+                                                        backgroundColor:
+                                                            kickPage,
                                                         backgroundImage:
                                                             channel.avatarUrl !=
                                                                 null
@@ -675,7 +650,7 @@ class _LiveStreamsGrid extends StatelessWidget {
                     Expanded(
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 6),
-                        child: _LiveCard(
+                        child: KickLiveCard(
                           status: status,
                           onOpen: () => onOpen(status.slug),
                         ),
@@ -699,195 +674,6 @@ class _LiveStreamsGrid extends StatelessWidget {
   }
 }
 
-class _LiveCard extends StatelessWidget {
-  const _LiveCard({required this.status, required this.onOpen});
-
-  final KickChannelStatus status;
-  final VoidCallback onOpen;
-
-  Widget _fallbackPreview() {
-    return Container(
-      color: _surface,
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'KICK',
-              style: TextStyle(
-                fontWeight: FontWeight.w900,
-                fontSize: 24,
-                letterSpacing: -1,
-                color: _green,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              status.name ?? status.slug,
-              style: const TextStyle(color: Colors.white54, fontSize: 12),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final live = status.live;
-    final thumbnailUrl = live?.thumbnailUrl;
-    final viewerCount = live?.viewerCount;
-
-    return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(10),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onOpen,
-        child: Padding(
-          padding: const EdgeInsets.all(6),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: AspectRatio(
-                  aspectRatio: 16 / 9,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (thumbnailUrl != null && thumbnailUrl.isNotEmpty)
-                        Image.network(
-                          thumbnailUrl,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => _fallbackPreview(),
-                        )
-                      else
-                        _fallbackPreview(),
-                      Positioned(
-                        top: 8,
-                        left: 8,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: _green,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: const Text(
-                            'LIVE',
-                            style: TextStyle(
-                              color: Colors.black,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 11,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (viewerCount != null)
-                        Positioned(
-                          bottom: 8,
-                          left: 8,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.75),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              _formatViewers(viewerCount),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: 10, bottom: 4),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    CircleAvatar(
-                      radius: 18,
-                      backgroundColor: _surface,
-                      backgroundImage: status.avatarUrl != null
-                          ? NetworkImage(status.avatarUrl!)
-                          : null,
-                      child: status.avatarUrl == null
-                          ? Text(
-                              (status.name ?? status.slug).characters.first
-                                  .toUpperCase(),
-                              style: const TextStyle(
-                                color: _green,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                              ),
-                            )
-                          : null,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            live?.title ?? (status.name ?? status.slug),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13,
-                              height: 1.25,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            status.name ?? status.slug,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Color(0xffa9adb5),
-                              fontSize: 12,
-                            ),
-                          ),
-                          if (live?.category != null &&
-                              live!.category!.isNotEmpty)
-                            Text(
-                              live.category!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Color(0xffa9adb5),
-                                fontSize: 11,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _Sidebar extends ConsumerWidget {
   const _Sidebar({required this.onSelectChannel});
 
@@ -896,263 +682,26 @@ class _Sidebar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final follows = ref.watch(preferencesProvider.select((p) => p.kickFollows));
-    final followedAsync = ref.watch(followedChannelsProvider);
+    final followed = ref.watch(followedChannelsProvider);
     final signedIn = ref.watch(kickAuthProvider).value != null;
-
-    Widget navRow(IconData icon, String label, {bool selected = false}) =>
-        Tooltip(
-          message: label,
-          child: Container(
-            height: 44,
-            margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-              color: selected ? _surface : Colors.transparent,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              children: [
-                const SizedBox(width: 12),
-                Icon(icon, size: 20, color: selected ? _green : Colors.white70),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    label,
-                    style: TextStyle(
-                      color: selected ? Colors.white : Colors.white70,
-                      fontWeight: selected
-                          ? FontWeight.bold
-                          : FontWeight.normal,
-                      fontSize: 14,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-
-    final statuses =
-        followedAsync.value ??
-        [
-          for (final f in follows)
-            KickChannelStatus(
-              slug: f.slug,
-              name: f.name,
-              avatarUrl: f.avatarUrl,
-            ),
-        ];
-    final sortedFollows = [...statuses]
-      ..sort((a, b) {
-        if (a.isLive && !b.isLive) return -1;
-        if (!a.isLive && b.isLive) return 1;
-        final aViewers = a.live?.viewerCount ?? 0;
-        final bViewers = b.live?.viewerCount ?? 0;
-        if (aViewers != bViewers) return bViewers.compareTo(aViewers);
-        return (a.name ?? a.slug).compareTo(b.name ?? b.slug);
-      });
-
-    return Container(
-      width: 240,
-      decoration: const BoxDecoration(
-        border: Border(right: BorderSide(color: _line)),
-      ),
-      child: ListView(
-        primary: false,
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        children: [
-          navRow(Icons.home_rounded, 'Home', selected: true),
-          navRow(Icons.explore_outlined, 'Browse'),
-          navRow(Icons.favorite_border_rounded, 'Following'),
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: Divider(color: _line, height: 1),
-          ),
-          if (follows.isNotEmpty) ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-              child: Text(
-                signedIn ? 'FOLLOWED CHANNELS' : 'VIEWMUX FOLLOWS',
-                style: const TextStyle(
-                  color: Color(0xffa9adb5),
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1,
-                ),
-              ),
-            ),
-            for (final channel in sortedFollows)
-              InkWell(
-                onTap: () => onSelectChannel(channel.slug),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  child: Row(
-                    children: [
-                      CircleAvatar(
-                        radius: 14,
-                        backgroundColor: _surface,
-                        backgroundImage: channel.avatarUrl != null
-                            ? NetworkImage(channel.avatarUrl!)
-                            : null,
-                        child: channel.avatarUrl == null
-                            ? Text(
-                                (channel.name ?? channel.slug).characters.first
-                                    .toUpperCase(),
-                                style: const TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 12,
-                                ),
-                              )
-                            : null,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              channel.name ?? channel.slug,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            Text(
-                              channel.isLive
-                                  ? (channel.live?.category ?? 'Live')
-                                  : 'Offline',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Color(0xffa9adb5),
-                                fontSize: 11,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (channel.isLive) ...[
-                        const SizedBox(width: 6),
-                        Container(
-                          width: 8,
-                          height: 8,
-                          decoration: const BoxDecoration(
-                            color: _green,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        if (channel.live?.viewerCount != null) ...[
-                          const SizedBox(width: 6),
-                          Text(
-                            _formatShortViewers(channel.live!.viewerCount!),
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 11,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ],
-                  ),
-                ),
+    return KickSidebar(
+      expanded: true,
+      // Until the statuses arrive, the local follows show as offline rows.
+      followed:
+          followed.value ??
+          [
+            for (final f in follows)
+              KickChannelStatus(
+                slug: f.slug,
+                name: f.name,
+                avatarUrl: f.avatarUrl,
               ),
           ],
-          _RecommendedChannels(onSelectChannel: onSelectChannel),
-        ],
-      ),
-    );
-  }
-}
-
-class _RecommendedChannels extends ConsumerWidget {
-  const _RecommendedChannels({required this.onSelectChannel});
-
-  final ValueChanged<String> onSelectChannel;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    // Nothing while loading or when Kick cannot be reached: the sidebar is a
-    // convenience, not a place to show an error.
-    final channels = ref.watch(recommendedChannelsProvider).value;
-    if (channels == null || channels.isEmpty) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Padding(
-          padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
-          child: Text(
-            'RECOMMENDED',
-            style: TextStyle(
-              color: Color(0xffa9adb5),
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 1,
-            ),
-          ),
-        ),
-        for (final channel in channels)
-          InkWell(
-            onTap: () => onSelectChannel(channel.slug),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Row(
-                children: [
-                  CircleAvatar(
-                    radius: 14,
-                    backgroundColor: _surface,
-                    backgroundImage: channel.avatarUrl != null
-                        ? NetworkImage(channel.avatarUrl!)
-                        : null,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          channel.name ?? channel.slug,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        Text(
-                          channel.live?.category ?? 'Live',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Color(0xffa9adb5),
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (channel.live?.viewerCount != null) ...[
-                    const SizedBox(width: 6),
-                    const Icon(Icons.circle, size: 8, color: _green),
-                    const SizedBox(width: 6),
-                    Text(
-                      _formatShortViewers(channel.live!.viewerCount!),
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 11,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-      ],
+      loadingFollowed: followed.isLoading,
+      followedHeading: signedIn ? 'FOLLOWED CHANNELS' : 'VIEWMUX FOLLOWS',
+      emptyFollowedLabel: 'No followed channels',
+      recommended: ref.watch(recommendedChannelsProvider).value ?? const [],
+      onSelect: onSelectChannel,
     );
   }
 }
@@ -1193,9 +742,9 @@ class _QuickOpenCardState extends State<_QuickOpenCard> {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: _surface,
+        color: kickSurface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: _line),
+        border: Border.all(color: kickLine),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1225,22 +774,22 @@ class _QuickOpenCardState extends State<_QuickOpenCard> {
                     hintStyle: const TextStyle(color: Colors.white38),
                     prefixIcon: const Icon(Icons.tv, color: Colors.white54),
                     filled: true,
-                    fillColor: _page,
+                    fillColor: kickPage,
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 16,
                       vertical: 12,
                     ),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(8),
-                      borderSide: const BorderSide(color: _line),
+                      borderSide: const BorderSide(color: kickLine),
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(8),
-                      borderSide: const BorderSide(color: _line),
+                      borderSide: const BorderSide(color: kickLine),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(8),
-                      borderSide: const BorderSide(color: _green),
+                      borderSide: const BorderSide(color: kickGreen),
                     ),
                   ),
                   onSubmitted: (_) => _submit(),
@@ -1249,7 +798,7 @@ class _QuickOpenCardState extends State<_QuickOpenCard> {
               const SizedBox(width: 12),
               FilledButton(
                 style: FilledButton.styleFrom(
-                  backgroundColor: _green,
+                  backgroundColor: kickGreen,
                   foregroundColor: Colors.black,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 20,
@@ -1279,8 +828,8 @@ class _QuickOpenCardState extends State<_QuickOpenCard> {
               for (final slug in const ['xqc', 'trainwreckstv', 'westcol'])
                 ActionChip(
                   label: Text(slug),
-                  backgroundColor: _page,
-                  side: const BorderSide(color: _line),
+                  backgroundColor: kickPage,
+                  side: const BorderSide(color: kickLine),
                   labelStyle: const TextStyle(
                     color: Colors.white70,
                     fontSize: 12,
@@ -1312,14 +861,14 @@ class _FeatureCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: _surface,
+        color: kickSurface,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: _line),
+        border: Border.all(color: kickLine),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: _green, size: 22),
+          Icon(icon, color: kickGreen, size: 22),
           const SizedBox(height: 12),
           Text(
             title,
@@ -1365,16 +914,19 @@ class _KickAccountStatusCard extends StatelessWidget {
       return Container(
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          color: _surface,
+          color: kickSurface,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: _line),
+          border: Border.all(color: kickLine),
         ),
         child: const Row(
           children: [
             SizedBox(
               width: 20,
               height: 20,
-              child: CircularProgressIndicator(strokeWidth: 2, color: _green),
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: kickGreen,
+              ),
             ),
             SizedBox(width: 16),
             Text(
@@ -1394,9 +946,9 @@ class _KickAccountStatusCard extends StatelessWidget {
       return Container(
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          color: _surface,
+          color: kickSurface,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: _line),
+          border: Border.all(color: kickLine),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1408,15 +960,15 @@ class _KickAccountStatusCard extends StatelessWidget {
                   width: 44,
                   height: 44,
                   decoration: BoxDecoration(
-                    color: _page,
+                    color: kickPage,
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: _line),
+                    border: Border.all(color: kickLine),
                   ),
                   clipBehavior: Clip.antiAlias,
                   child: account.avatarUrl == null
                       ? const Icon(
                           Icons.account_circle,
-                          color: _green,
+                          color: kickGreen,
                           size: 26,
                         )
                       : Image.network(
@@ -1425,7 +977,7 @@ class _KickAccountStatusCard extends StatelessWidget {
                           cacheWidth: 88,
                           errorBuilder: (_, _, _) => const Icon(
                             Icons.account_circle,
-                            color: _green,
+                            color: kickGreen,
                             size: 26,
                           ),
                         ),
@@ -1491,7 +1043,7 @@ class _KickAccountStatusCard extends StatelessWidget {
                   children: [
                     OutlinedButton(
                       style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: _line),
+                        side: const BorderSide(color: kickLine),
                         foregroundColor: Colors.white,
                       ),
                       onPressed: onSync,
@@ -1511,7 +1063,7 @@ class _KickAccountStatusCard extends StatelessWidget {
             ),
             if (suggestedChannels != null) ...[
               const SizedBox(height: 16),
-              const Divider(color: _line, height: 1),
+              const Divider(color: kickLine, height: 1),
               const SizedBox(height: 16),
               suggestedChannels!,
             ],
@@ -1523,9 +1075,9 @@ class _KickAccountStatusCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: _surface,
+        color: kickSurface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: _line),
+        border: Border.all(color: kickLine),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1536,13 +1088,13 @@ class _KickAccountStatusCard extends StatelessWidget {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: _page,
+                  color: kickPage,
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: _line),
+                  border: Border.all(color: kickLine),
                 ),
                 child: const Icon(
                   Icons.account_circle_outlined,
-                  color: _green,
+                  color: kickGreen,
                   size: 24,
                 ),
               ),
@@ -1570,7 +1122,7 @@ class _KickAccountStatusCard extends StatelessWidget {
               const SizedBox(width: 12),
               OutlinedButton(
                 style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: _line),
+                  side: const BorderSide(color: kickLine),
                   foregroundColor: Colors.white,
                 ),
                 onPressed: onConnect,
@@ -1582,7 +1134,7 @@ class _KickAccountStatusCard extends StatelessWidget {
           const _LocalFollowField(),
           if (suggestedChannels != null) ...[
             const SizedBox(height: 16),
-            const Divider(color: _line, height: 1),
+            const Divider(color: kickLine, height: 1),
             const SizedBox(height: 16),
             suggestedChannels!,
           ],
@@ -1644,7 +1196,7 @@ class _LocalFollowFieldState extends ConsumerState<_LocalFollowField> {
               hintStyle: TextStyle(color: Color(0xff6b7079)),
               border: OutlineInputBorder(),
               enabledBorder: OutlineInputBorder(
-                borderSide: BorderSide(color: _line),
+                borderSide: BorderSide(color: kickLine),
               ),
             ),
             onSubmitted: (_) => _submit(),
@@ -1653,7 +1205,7 @@ class _LocalFollowFieldState extends ConsumerState<_LocalFollowField> {
         const SizedBox(width: 8),
         FilledButton.icon(
           style: FilledButton.styleFrom(
-            backgroundColor: _green,
+            backgroundColor: kickGreen,
             foregroundColor: Colors.black,
           ),
           onPressed: _submit,

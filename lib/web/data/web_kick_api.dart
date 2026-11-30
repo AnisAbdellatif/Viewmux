@@ -7,6 +7,7 @@ import 'package:web/web.dart' as web;
 import '../../domain/models/kick_channel_about.dart';
 import '../../domain/models/kick_emote.dart';
 import '../../domain/models/kick_follow.dart';
+import '../../ui/kick/kick_data.dart';
 import '../config.dart';
 
 /// Raised for anything the viewer should be told in words ("offline", "no such
@@ -43,9 +44,10 @@ final class WebKickStream {
 /// Kick's unofficial web API, called straight from the browser: kick.com sends
 /// permissive CORS for these GETs (verified with curl, any Origin is
 /// reflected). Read-only; nothing here needs a session.
-final class WebKickApi {
+final class WebKickApi implements KickChannelSource {
   static const _timeout = Duration(seconds: 15);
 
+  @override
   Future<KickChannelStatus> channelStatus(String slug) async {
     final raw = await _channel(slug.toLowerCase());
     final c = _flatten(raw);
@@ -113,6 +115,7 @@ final class WebKickApi {
     ];
   }
 
+  @override
   Future<KickChannelAbout> channelAbout(String slug) async {
     final lower = slug.toLowerCase();
     // The cards are optional: failing to read them costs the cards only.

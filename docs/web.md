@@ -6,6 +6,13 @@ Nothing under `lib/web/` may import, even transitively, `dart:io`, `dart:ffi`,
 kicksdk, fjs, fvp, window_manager, flutter_secure_storage, `config/providers.dart`
 or `data/services/*`.
 
+Anything both builds draw lives in `lib/ui/kick/` (palette, About, channel
+header, channel page body, live card, find-channel dialog) and must stay
+web-safe. It reaches data through `KickChannelSource` (`kick_data.dart`): each
+entry point overrides `kickChannelSourceProvider` with its own client, and
+platform actions (opening a link) come in as callbacks. Add shared Kick UI
+there, not in a second copy under `lib/web/`.
+
 The URL is the navigation: `/` is the home (featured live channels),
 `/<channel>` is a channel.
 

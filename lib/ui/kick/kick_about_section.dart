@@ -1,27 +1,27 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:web/web.dart' as web;
 
 import '../../domain/models/kick_channel_about.dart';
-import '../providers.dart';
-import 'kick_header.dart';
+import 'kick_data.dart';
+import 'kick_theme.dart';
 
-/// Opens [url] in a new tab. `noopener` so a streamer's link cannot reach back
-/// into this page through `window.opener`.
-void openExternal(Uri url) => web.window.open('$url', '_blank', 'noopener');
-
-/// What kick.com shows under the stream: follower total, socials, bio, cards.
-/// [fallbackBio] is the one the stream already resolved, shown while the rest
-/// loads and kept if the About request fails.
-class AboutSection extends ConsumerWidget {
-  const AboutSection({
+/// What kick.com shows under the stream: name and follower total, the
+/// streamer's socials, the bio, then their cards (Donate, Rules...).
+///
+/// [fallbackBio] is the one the player already resolved, shown while the rest
+/// loads and kept if the About request fails. [onOpenLink] is the platform's
+/// way of opening a URL outside the app.
+class KickAboutSection extends ConsumerWidget {
+  const KickAboutSection({
     required this.channel,
     required this.fallbackBio,
+    required this.onOpenLink,
     super.key,
   });
 
   final String channel;
   final String? fallbackBio;
+  final void Function(Uri url) onOpenLink;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -77,7 +77,7 @@ class AboutSection extends ConsumerWidget {
                 children: [
                   for (final s in about.socials)
                     TextButton.icon(
-                      onPressed: () => openExternal(s.url),
+                      onPressed: () => onOpenLink(s.url),
                       icon: Icon(_icon(s.network), size: 18),
                       label: Text(s.handle),
                     ),
@@ -92,10 +92,15 @@ class AboutSection extends ConsumerWidget {
             ),
             if (about != null && about.cards.isNotEmpty) ...[
               const SizedBox(height: 24),
-              Wrap(
-                spacing: 24,
-                runSpacing: 24,
-                children: [for (final card in about.cards) _Card(card: card)],
+              Align(
+                child: Wrap(
+                  spacing: 24,
+                  runSpacing: 24,
+                  children: [
+                    for (final card in about.cards)
+                      _Card(card: card, onOpenLink: onOpenLink),
+                  ],
+                ),
               ),
             ],
           ],
@@ -115,9 +120,10 @@ class AboutSection extends ConsumerWidget {
 }
 
 class _Card extends StatelessWidget {
-  const _Card({required this.card});
+  const _Card({required this.card, required this.onOpenLink});
 
   final KickChannelCard card;
+  final void Function(Uri url) onOpenLink;
 
   @override
   Widget build(BuildContext context) {
@@ -125,7 +131,7 @@ class _Card extends StatelessWidget {
     return SizedBox(
       width: 320,
       child: InkWell(
-        onTap: link == null ? null : () => openExternal(link),
+        onTap: link == null ? null : () => onOpenLink(link),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

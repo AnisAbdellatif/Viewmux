@@ -1,4 +1,4 @@
-/// HTTP face of [AccountService]: `/auth/*`, `/followed`, `/chat/<slug>`.
+/// HTTP face of [AccountService]: `/auth/*`, `/followed`, `/recommended`, `/chat/<slug>`.
 ///
 /// Auth is an HttpOnly cookie holding the sealed account, so every cross-origin call needs
 /// `credentials: include` on the client and an allow-listed Origin here (CORS
@@ -38,6 +38,7 @@ final class AccountRoutes {
     final mine =
         path.startsWith('/auth/') ||
         path == '/followed' ||
+        path == '/recommended' ||
         path.startsWith('/chat/');
     if (!mine) return false;
     try {
@@ -117,6 +118,18 @@ final class AccountRoutes {
               },
           ],
         });
+      case ('GET', '/recommended'):
+        if (account == null) throw const AccountError(401, 'Sign in first.');
+        final list = await service.recommended(sid!, account);
+        return _json(req, 200, {
+          'channels': [
+            for (final c in list)
+              {
+                for (final k in _recommendedKeys)
+                  if (c[k] != null) k: c[k],
+              },
+          ],
+        });
     }
     final chat = req.method == 'POST' ? _chatPath.firstMatch(path) : null;
     if (chat != null) {
@@ -138,6 +151,8 @@ final class AccountRoutes {
     }
     return _json(req, 404, {'error': 'not found'});
   }
+
+  static const _recommendedKeys = [..._followedKeys, 'thumbnail'];
 
   static const _followedKeys = [
     'slug',

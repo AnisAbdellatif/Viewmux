@@ -34,6 +34,11 @@ final class FakeGateway implements KickGateway {
   ];
 
   @override
+  Future<List<Json>> recommended(String s) async => [
+    {'slug': 'adin', 'live': true, 'viewers': 7, 'thumbnail': 't', 'x': 1},
+  ];
+
+  @override
   Future<({int chatroomId, int userId})> channel(String slug) async =>
       (chatroomId: 11, userId: 22);
 
@@ -282,6 +287,14 @@ void main() {
         'viewers': 5,
       });
 
+      final r = await call('GET', '/recommended', cookie: cookie);
+      expect((r.$2['channels'] as List).single, {
+        'slug': 'adin',
+        'live': true,
+        'viewers': 7,
+        'thumbnail': 't',
+      });
+
       expect(
         (await call(
           'POST',
@@ -298,6 +311,7 @@ void main() {
       final out = await call('POST', '/auth/logout', cookie: cookie);
       expect(out.$3['set-cookie']!.single, contains('Max-Age=0'));
       expect((await call('GET', '/followed')).$1, 401);
+      expect((await call('GET', '/recommended')).$1, 401);
     });
 
     test('anonymous callers get 401, bad origins get 403', () async {

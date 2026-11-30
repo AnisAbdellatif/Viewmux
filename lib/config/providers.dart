@@ -26,7 +26,6 @@ import '../data/services/window_service.dart';
 import '../data/services/youtube_api_client.dart';
 import '../data/services/yt_dlp_service.dart';
 import '../domain/models/kick_account.dart';
-import '../domain/models/kick_channel_about.dart';
 import '../domain/models/kick_follow.dart';
 import '../domain/models/preferences.dart';
 import '../playback/fvp_player.dart';
@@ -130,12 +129,6 @@ final searchRepositoryProvider = Provider<SearchRepository>(
 final kickApiProvider = Provider<KickApiClient>((ref) => KickApiClient());
 
 final kickApiClientProvider = kickApiProvider;
-
-/// A channel's About section, fetched once per visit to the channel.
-final kickChannelAboutProvider = FutureProvider.autoDispose
-    .family<KickChannelAbout, String>(
-      (ref, slug) => ref.watch(kickApiProvider).channelAbout(slug),
-    );
 
 final kickSessionServiceProvider = Provider<KickSessionService>((ref) {
   return KickSessionService(

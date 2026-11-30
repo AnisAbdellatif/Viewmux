@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/kick_follow.dart';
 import '../data/web_account_api.dart';
+import '../providers.dart';
 
 final webAccountApiProvider = Provider<WebAccountApi>((ref) => WebAccountApi());
 
@@ -43,3 +44,20 @@ final followedProvider = FutureProvider.autoDispose<List<KickChannelStatus>>((
       ? ref.watch(webAccountApiProvider).followed()
       : const [];
 });
+
+/// What the home and the sidebar recommend: kick.com's personal list for a
+/// session-token sign-in, the featured channels for everyone else. A personal
+/// list Kick refuses falls back to the featured one, like the desktop's.
+final recommendedProvider = FutureProvider.autoDispose<List<KickChannelStatus>>(
+  (ref) async {
+    final status = await ref
+        .watch(accountProvider.future)
+        .catchError((_) => const AccountStatus(oauthAvailable: false));
+    if (status.canFollowed) {
+      try {
+        return await ref.watch(webAccountApiProvider).recommended();
+      } catch (_) {}
+    }
+    return ref.watch(webKickApiProvider).featured();
+  },
+);

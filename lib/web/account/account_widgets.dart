@@ -5,7 +5,7 @@ import 'package:web/web.dart' as web;
 import '../../ui/chat/widgets/chat_composer.dart';
 import '../data/web_account_api.dart';
 import '../providers.dart';
-import '../pages/kick_header.dart';
+import '../../ui/kick/kick_theme.dart';
 import 'account_providers.dart';
 
 /// "Sign in" when signed out, else the avatar with a sign-out menu. A failing
@@ -55,10 +55,8 @@ class AccountButton extends ConsumerWidget {
   }
 }
 
-Future<void> showSignInDialog(BuildContext context) => showDialog<void>(
-  context: context,
-  builder: (_) => const _SignInDialog(),
-);
+Future<void> showSignInDialog(BuildContext context) =>
+    showDialog<void>(context: context, builder: (_) => const _SignInDialog());
 
 class _SignInDialog extends ConsumerStatefulWidget {
   const _SignInDialog();

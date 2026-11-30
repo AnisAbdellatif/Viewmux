@@ -58,8 +58,13 @@ final class WebAccountApi {
 
   Future<void> signOut() => _call('POST', '/auth/logout');
 
-  Future<List<KickChannelStatus>> followed() async {
-    final j = await _call('GET', '/followed');
+  Future<List<KickChannelStatus>> followed() => _channels('/followed');
+
+  /// kick.com's personal recommendations (session-token sign-in only).
+  Future<List<KickChannelStatus>> recommended() => _channels('/recommended');
+
+  Future<List<KickChannelStatus>> _channels(String path) async {
+    final j = await _call('GET', path);
     return [
       for (final c in (j['channels'] as List? ?? const []))
         ?KickChannelStatus.fromRecommended((c as Map).cast<String, Object?>()),
@@ -87,10 +92,12 @@ final class WebAccountApi {
       final init = web.RequestInit(
         method: method,
         credentials: 'include',
-        headers: {
-          'Accept': 'application/json',
-          if (body != null) 'Content-Type': 'application/json',
-        }.jsify()! as web.HeadersInit,
+        headers:
+            {
+                  'Accept': 'application/json',
+                  if (body != null) 'Content-Type': 'application/json',
+                }.jsify()!
+                as web.HeadersInit,
         body: body == null ? null : jsonEncode(body).toJS,
       );
       final response = await web.window

@@ -42,6 +42,10 @@ abstract interface class KickGateway {
   /// `title`, `category`, `profile_picture`.
   Future<List<Json>> followed(String session);
 
+  /// kick.com's personal sidebar for [session]: the same keys as [followed]
+  /// plus `thumbnail`.
+  Future<List<Json>> recommended(String session);
+
   Future<({int chatroomId, int userId})> channel(String slug);
   Future<void> sendWithSession(String session, int chatroomId, String text);
 
@@ -196,6 +200,7 @@ final class AccountService {
       <String, ({String verifier, String returnPath, DateTime at})>{};
   // One followed fetch per account per 30 s: Kick pages 5 channels a request.
   final _followedCache = <String, (DateTime, List<Json>)>{};
+  final _recommendedCache = <String, (DateTime, List<Json>)>{};
 
   /// The account a cookie value holds, or null when it is missing, forged,
   /// sealed with another key or past its end.
@@ -293,6 +298,7 @@ final class AccountService {
   Future<void> signOut(String? sid) async {
     final a = await lookup(sid);
     _followedCache.remove(sid);
+    _recommendedCache.remove(sid);
     if (a == null || a.kind != AccountKind.oauth) return;
     try {
       await gateway.revoke(a.secret);
@@ -315,6 +321,25 @@ final class AccountService {
     }
     final list = await gateway.followed(a.secret);
     _followedCache[sid] = (_now(), list);
+    return list;
+  }
+
+  /// The viewer's personal recommendations; like [followed] they need the
+  /// session token.
+  Future<List<Json>> recommended(String sid, Account a) async {
+    if (!a.canFollowed) {
+      throw const AccountError(
+        403,
+        'Recommendations need a session token. Sign in with one to see them.',
+      );
+    }
+    final hit = _recommendedCache[sid];
+    if (hit != null &&
+        _now().difference(hit.$1) < const Duration(seconds: 30)) {
+      return hit.$2;
+    }
+    final list = await gateway.recommended(a.secret);
+    _recommendedCache[sid] = (_now(), list);
     return list;
   }
 

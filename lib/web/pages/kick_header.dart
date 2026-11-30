@@ -1,47 +1,15 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../../ui/kick/kick_find_channel.dart';
+import '../../ui/kick/kick_theme.dart';
 import '../account/account_widgets.dart';
-
-const kickPage = Color(0xff090b0f);
-const kickSurface = Color(0xff181b1f);
-const kickLine = Color(0xff24272c);
-const kickGreen = Color(0xff53fc18);
-const kickMuted = Color(0xffa9adb5);
-
-String compactCount(int n) => switch (n) {
-  >= 1000000 => '${(n / 1000000).toStringAsFixed(1)}M',
-  >= 1000 => '${(n / 1000).toStringAsFixed(1)}K',
-  _ => '$n',
-}.replaceFirst('.0', '');
 
 /// Wordmark (to the home page) and the one input the site has: a channel name.
 class KickHeader extends StatelessWidget {
   const KickHeader({super.key});
 
   Future<void> _find(BuildContext context) async {
-    final slug = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Open Kick channel'),
-        content: TextField(
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'Channel name'),
-          inputFormatters: [
-            FilteringTextInputFormatter.allow(RegExp('[A-Za-z0-9_-]')),
-          ],
-          onSubmitted: (s) {
-            if (s.isNotEmpty) Navigator.pop(ctx, s);
-          },
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-        ],
-      ),
-    );
+    final slug = await showKickFindChannelDialog(context);
     if (context.mounted && slug != null) {
       await Navigator.pushNamed(context, '/$slug');
     }
