@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../ui/kick/rewards/kick_rewards_widgets.dart';
 import 'pages/channel_page.dart';
 import 'pages/home_page.dart';
 
@@ -31,6 +32,7 @@ class WebApp extends StatelessWidget {
       brightness: Brightness.dark,
       useMaterial3: true,
     ),
+    builder: (context, child) => KickRewardsListener(child: child!),
     onGenerateRoute: _route,
   );
 }

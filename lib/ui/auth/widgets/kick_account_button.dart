@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../config/providers.dart';
+import '../../kick/rewards/kick_rewards_widgets.dart';
 import 'kick_session_warning_dialog.dart';
 
 /// The header's Kick account control: "Log in" when signed out, and when
@@ -24,6 +25,18 @@ class KickAccountButton extends ConsumerWidget {
         PopupMenuItem<void>(
           enabled: false,
           child: Text('Connected as @${account.username ?? 'Kick User'}'),
+        ),
+        PopupMenuItem<void>(
+          onTap: () => WidgetsBinding.instance.addPostFrameCallback(
+            (_) => showKickRewardsDialog(context),
+          ),
+          child: const Row(
+            children: [
+              Icon(Icons.redeem, size: 18),
+              SizedBox(width: 8),
+              Text('Daily Rewards'),
+            ],
+          ),
         ),
         PopupMenuItem<void>(
           onTap: () => ref.read(kickAuthProvider.notifier).signOut(),

@@ -995,6 +995,59 @@ resolves, as a search result does; any other is resolved from Home, as a
 pasted link is, so an offline one leaves the tab on Home with Kick's answer in
 the banner rather than on an empty watch page.
 
+## Kick Daily Rewards
+
+**The endpoints are kick.com's private gamification API, and none of it has
+been recorded here.** `GET web.kick.com/api/v1/gamification/challenges`,
+`POST …/challenges/<id>/claim` and `GET …/user/level`, with the session token
+as a bearer and `x-app-platform: web`, like every other session call. The
+shapes come from kick.com's page scripts as read by third parties (a
+userscript and another app's write-up, 2026-11), so kicksdk's parsers are
+lenient and its docs say "unrecorded". When one breaks, record a real answer
+into kicksdk's fixtures before changing anything here. They live in kicksdk
+(`website::challenges_request` …, Dart `fetchChallenges`, `claimChallenge`,
+`fetchUserLevel`), not as HTTP in this repo.
+
+**Only a session token can claim.** Kick's OAuth API has no rewards scope, so
+the web build offers it only to a session-token sign-in (`canFollowed`), and
+the relay answers 403 for an OAuth one.
+
+**The auto-claimer is app-wide on purpose, the opposite of the follows poll.**
+A reward has to be claimed while nobody has a rewards view open, so
+`kickRewardsProvider` is not `autoDispose` and `KickRewardsListener` (in each
+app's `MaterialApp.builder`) keeps it alive. What keeps that honest is that
+it never polls blindly: `nextRewardsCheck` sleeps until the watch time Kick
+says is missing could have been watched (progress grows a minute a minute),
+or until the day's window ends (00:00 UTC), capped at three hours because
+timers drift across sleep. Errors back off 1 minute doubling to 30; a 401/403
+stops it outright until the account changes. Signing out turns
+`kickRewardsSourceProvider` null, which rebuilds the controller with nothing
+scheduled. Don't add a fixed-interval timer to it.
+
+**Duplicate claims are stopped at the claim, not by coordinating tabs.** The
+desktop has one controller per process. On the web every browser tab runs
+its own, so the relay serializes claims per Kick credential (`_claims`, keyed
+by the secret, not the cookie, so two devices share it) and re-reads the
+challenge before claiming: a second tab gets the same answer or a 409. The
+controller treats a failed claim whose challenge then reads `claimed` as
+someone else's success, not an error.
+
+**Kick gives a card, not a name.** The winner is `rarity` and `card_url`, and
+the name is drawn on the picture, so the notification shows the image and
+"new Rare collectible". A card already owned comes back with `consolation`
+(`watch_time_minutes`, `next_level_badge`): level progress instead. Kick keeps
+no claim history, so the panel's history is this session's claims only
+(`// shortcut:` in the controller).
+
+**Whether Viewmux's own playback counts as watch time is unverified.** Kick
+counts it itself; libmdk pulling HLS is not kick.com's player. If progress
+does not move while watching here, that is the first suspect, not the
+scheduler.
+
+**The account menu should embed `KickRewardsPanel`.** It is self-contained (no
+Scaffold); `showKickRewardsDialog` and the "Daily Rewards" entries in the
+account buttons are the stopgap until that menu lands.
+
 ## Icons
 
 The two platforms work nothing alike, and the Linux half is easy to get wrong.

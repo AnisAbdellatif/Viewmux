@@ -3,9 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:web/web.dart' as web;
 
 import '../../ui/chat/widgets/chat_composer.dart';
+import '../../ui/kick/kick_theme.dart';
+import '../../ui/kick/rewards/kick_rewards_widgets.dart';
 import '../data/web_account_api.dart';
 import '../providers.dart';
-import '../../ui/kick/kick_theme.dart';
 import 'account_providers.dart';
 
 /// "Sign in" when signed out, else the avatar with a sign-out menu. A failing
@@ -27,6 +28,7 @@ class AccountButton extends ConsumerWidget {
       onSelected: (v) {
         if (v == 'out') ref.read(accountProvider.notifier).signOut();
         if (v == 'token') showSignInDialog(context);
+        if (v == 'rewards') showKickRewardsDialog(context);
       },
       itemBuilder: (_) => [
         PopupMenuItem(
@@ -40,6 +42,11 @@ class AccountButton extends ConsumerWidget {
           const PopupMenuItem(
             value: 'token',
             child: Text('Add a session token for followed channels'),
+          ),
+        if (account.kind == AccountKind.token)
+          const PopupMenuItem(
+            value: 'rewards',
+            child: Text('Daily Rewards'),
           ),
         const PopupMenuItem(value: 'out', child: Text('Sign out')),
       ],

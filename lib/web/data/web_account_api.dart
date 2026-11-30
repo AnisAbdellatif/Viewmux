@@ -5,6 +5,8 @@ import 'dart:js_interop';
 import 'package:web/web.dart' as web;
 
 import '../../domain/models/kick_follow.dart';
+import '../../domain/models/kick_rewards.dart';
+import '../../ui/kick/rewards/kick_rewards_data.dart';
 import '../config.dart';
 import 'web_kick_api.dart' show WebKickException;
 
@@ -74,6 +76,25 @@ final class WebAccountApi {
   Future<void> sendChat(String slug, String text) =>
       _call('POST', '/chat/${Uri.encodeComponent(slug)}', {'content': text});
 
+  Future<List<Map<String, Object?>>> rewardChallenges() async => [
+    for (final c
+        in ((await _call('GET', '/rewards/challenges'))['challenges'] as List? ??
+            const []))
+      (c as Map).cast<String, Object?>(),
+  ];
+
+  Future<Map<String, Object?>> claimReward(String id) async =>
+      (((await _call(
+                'POST',
+                '/rewards/challenges/${Uri.encodeComponent(id)}/claim',
+              ))['claim']
+              as Map?) ??
+          const {}).cast<String, Object?>();
+
+  Future<Map<String, Object?>> rewardLevel() async =>
+      (((await _call('GET', '/rewards/level'))['level'] as Map?) ??
+          const {}).cast<String, Object?>();
+
   static WebAccount? _account(Object? user, Object? kind) {
     if (user is! Map || kind is! String) return null;
     return WebAccount(
@@ -110,6 +131,7 @@ final class WebAccountApi {
       final error = json is Map ? json['error'] : null;
       throw WebKickException(
         error is String ? error : 'The server answered ${response.status}.',
+        status: response.status,
       );
     } on WebKickException {
       rethrow;
@@ -118,6 +140,39 @@ final class WebAccountApi {
     } catch (_) {
       // fetch rejects with a TypeError on network failure or blocked CORS.
       throw const WebKickException('Could not reach the server.');
+    }
+  }
+}
+
+/// Kick's Daily Rewards through the relay, which holds the session token.
+final class WebKickRewards implements KickRewardsSource {
+  WebKickRewards(this._api);
+  final WebAccountApi _api;
+
+  @override
+  Future<List<KickChallenge>> challenges() => _guard(
+    () async => [
+      for (final c in await _api.rewardChallenges()) KickChallenge.fromJson(c),
+    ],
+  );
+
+  @override
+  Future<KickClaimResult> claim(String challengeId) => _guard(
+    () async => KickClaimResult.fromJson(await _api.claimReward(challengeId)),
+  );
+
+  @override
+  Future<KickLevel> level() =>
+      _guard(() async => KickLevel.fromJson(await _api.rewardLevel()));
+
+  Future<T> _guard<T>(Future<T> Function() f) async {
+    try {
+      return await f();
+    } on WebKickException catch (e) {
+      if (e.status == 401 || e.status == 403) {
+        throw const KickRewardsAuthException();
+      }
+      rethrow;
     }
   }
 }
