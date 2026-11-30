@@ -827,7 +827,7 @@ controller closes the session when the tab's video becomes anything other
 than that channel, and `TabsController.release` invalidates it with the
 tab's other providers. Don't move the session into a widget.
 
-**The moderation log is session-only, and desktop-only for now.** Kick sends
+**The moderation log is session-only.** Kick sends
 no history of moderation, so `KickChatState.modLog` holds what this chat saw
 since it was opened: `mod` lines (bans, timeouts, unbans, chat clears, with the
 moderator when Kick names one) and `update { deleted: 'deleted' }` on a message
@@ -838,10 +838,19 @@ defaults `showModeration: true` and `deletedMessages: 'gray'`: under 'remove'
 a deletion arrives as a bare `remove` with no reason, and is not logged.
 Kick does not say who deleted a message. The panel keeps the message list
 mounted (an `IndexedStack`) behind the Chat | Moderation switch so it keeps
-its scroll and hold. The web chat is BetterChat's page in a cross-origin
-iframe that sends the host no ops, so the web build has no log until
-BetterChat's `embed=1` page posts its moderation ops to the parent — a
-BetterChat change, not one to make here.
+its scroll and hold. The web build gets the same log from BetterChat's embedded
+page: framed with `?embed=1&parent=<this origin>`, the page posts
+`{source:'betterchat', type:'ready'|'moderation', v:1, entry}` to that exact
+origin (BetterChat's `docs/embed-protocol.md`), derived from the same mod lines
+and deletions with the same rules. `WebKickChatPanel` accepts a message only
+when `event.origin` is the chat server it framed and `event.source` is that
+frame's window, and `parseEmbedMessage` validates every field (unknown `v`, type
+or action is dropped). The log is per frame (`webModLogProvider`, keyed by
+server and channel, autoDispose with the panel), capped at the same 200, and
+drawn over the frame so the frame keeps running. A deployment that predates the
+protocol never sends `ready`, and the log says so in one line. It only works
+once the BetterChat deployment the viewer picked (Dev/Production, `ChatServer`)
+carries it.
 
 **Dispose a session; never just drop it.** A `ChatEngine` holds Dart timers,
 an `HttpClient` and kicksdk's connection to Kick's chat feed, and they keep
