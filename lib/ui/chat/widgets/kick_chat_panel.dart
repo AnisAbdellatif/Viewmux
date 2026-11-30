@@ -125,12 +125,16 @@ class _KickChatPanelState extends ConsumerState<KickChatPanel> {
                 look: look,
               ),
             Expanded(
-              child: _moderation
-                  ? ChatModerationLog(tabId: widget.tabId)
-                  : ChatMessageList(
-                      tabId: widget.tabId,
-                      onUserTap: _openCard,
-                    ),
+              // A stack, so the list keeps its scroll position and hold
+              // while the log is shown.
+              child: IndexedStack(
+                index: _moderation ? 1 : 0,
+                sizing: StackFit.expand,
+                children: [
+                  ChatMessageList(tabId: widget.tabId, onUserTap: _openCard),
+                  ChatModerationLog(tabId: widget.tabId),
+                ],
+              ),
             ),
           ],
         ),

@@ -359,27 +359,23 @@ void main() {
   group('moderation log', () {
     test('a ban line with " by " moderator', () {
       final now = DateTime.utc(2026, 12, 1, 12, 0);
-      final state = reduceChatOps(
-        const KickChatState(),
-        [
-          {
-            'op': 'append',
-            'row': {
-              'kind': 'line',
-              'id': 'l1',
-              'style': 'mod',
-              'icon': '🔨',
-              'segs': [
-                {'t': 'user', 'name': 'Ann'},
-                {'t': 'text', 'text': ' was banned'},
-                {'t': 'text', 'text': ' by '},
-                {'t': 'user', 'name': 'ModMike'},
-              ],
-            },
+      final state = reduceChatOps(const KickChatState(), [
+        {
+          'op': 'append',
+          'row': {
+            'kind': 'line',
+            'id': 'l1',
+            'style': 'mod',
+            'icon': '🔨',
+            'segs': [
+              {'t': 'user', 'name': 'Ann'},
+              {'t': 'text', 'text': ' was banned'},
+              {'t': 'text', 'text': ' by '},
+              {'t': 'user', 'name': 'ModMike'},
+            ],
           },
-        ],
-        now: now,
-      );
+        },
+      ], now: now);
       expect(state.modLog, hasLength(1));
       final entry = state.modLog.first;
       expect(entry.action, ModAction.banned);
@@ -392,25 +388,21 @@ void main() {
 
     test('timeout line without moderator', () {
       final now = DateTime.utc(2026, 12, 1, 12, 0);
-      final state = reduceChatOps(
-        const KickChatState(),
-        [
-          {
-            'op': 'append',
-            'row': {
-              'kind': 'line',
-              'id': 'l2',
-              'style': 'mod',
-              'icon': '⏳',
-              'segs': [
-                {'t': 'user', 'name': 'Ann'},
-                {'t': 'text', 'text': ' was timed out for 10 minutes'},
-              ],
-            },
+      final state = reduceChatOps(const KickChatState(), [
+        {
+          'op': 'append',
+          'row': {
+            'kind': 'line',
+            'id': 'l2',
+            'style': 'mod',
+            'icon': '⏳',
+            'segs': [
+              {'t': 'user', 'name': 'Ann'},
+              {'t': 'text', 'text': ' was timed out for 10 minutes'},
+            ],
           },
-        ],
-        now: now,
-      );
+        },
+      ], now: now);
       expect(state.modLog, hasLength(1));
       final entry = state.modLog.first;
       expect(entry.action, ModAction.timedOut);
@@ -422,27 +414,23 @@ void main() {
 
     test("'s timeout was lifted", () {
       final now = DateTime.utc(2026, 12, 1, 12, 0);
-      final state = reduceChatOps(
-        const KickChatState(),
-        [
-          {
-            'op': 'append',
-            'row': {
-              'kind': 'line',
-              'id': 'l3',
-              'style': 'mod',
-              'icon': '🔓',
-              'segs': [
-                {'t': 'user', 'name': 'Ann'},
-                {'t': 'text', 'text': "'s timeout was lifted"},
-                {'t': 'text', 'text': ' by '},
-                {'t': 'user', 'name': 'ModMike'},
-              ],
-            },
+      final state = reduceChatOps(const KickChatState(), [
+        {
+          'op': 'append',
+          'row': {
+            'kind': 'line',
+            'id': 'l3',
+            'style': 'mod',
+            'icon': '🔓',
+            'segs': [
+              {'t': 'user', 'name': 'Ann'},
+              {'t': 'text', 'text': "'s timeout was lifted"},
+              {'t': 'text', 'text': ' by '},
+              {'t': 'user', 'name': 'ModMike'},
+            ],
           },
-        ],
-        now: now,
-      );
+        },
+      ], now: now);
       expect(state.modLog, hasLength(1));
       final entry = state.modLog.first;
       expect(entry.action, ModAction.timeoutLifted);
@@ -453,24 +441,20 @@ void main() {
 
     test('chat cleared line', () {
       final now = DateTime.utc(2026, 12, 1, 12, 0);
-      final state = reduceChatOps(
-        const KickChatState(),
-        [
-          {
-            'op': 'append',
-            'row': {
-              'kind': 'line',
-              'id': 'l4',
-              'style': 'mod',
-              'icon': '🧹',
-              'segs': [
-                {'t': 'text', 'text': 'Chat was cleared by a moderator'},
-              ],
-            },
+      final state = reduceChatOps(const KickChatState(), [
+        {
+          'op': 'append',
+          'row': {
+            'kind': 'line',
+            'id': 'l4',
+            'style': 'mod',
+            'icon': '🧹',
+            'segs': [
+              {'t': 'text', 'text': 'Chat was cleared by a moderator'},
+            ],
           },
-        ],
-        now: now,
-      );
+        },
+      ], now: now);
       expect(state.modLog, hasLength(1));
       final entry = state.modLog.first;
       expect(entry.action, ModAction.chatCleared);
@@ -479,11 +463,11 @@ void main() {
       expect(entry.at, now);
     });
 
-    test('message deleted update records once, ignores duplicate or banned', () {
-      final now = DateTime.utc(2026, 12, 1, 12, 0);
-      var state = reduceChatOps(
-        const KickChatState(),
-        [
+    test(
+      'message deleted update records once, ignores duplicate or banned',
+      () {
+        final now = DateTime.utc(2026, 12, 1, 12, 0);
+        var state = reduceChatOps(const KickChatState(), [
           {
             'op': 'append',
             'row': {
@@ -504,47 +488,35 @@ void main() {
               ],
             },
           },
-        ],
-        now: now,
-      );
-      expect(state.modLog, isEmpty);
+        ], now: now);
+        expect(state.modLog, isEmpty);
 
-      state = reduceChatOps(
-        state,
-        [
+        state = reduceChatOps(state, [
           {
             'op': 'update',
             'id': 'r1',
             'patch': {'deleted': 'deleted'},
           },
-        ],
-        now: now,
-      );
-      expect(state.modLog, hasLength(1));
-      final entry = state.modLog.first;
-      expect(entry.action, ModAction.deleted);
-      expect(entry.target, 'bob');
-      expect(entry.text, 'spam LUL ×2');
-      expect(entry.at, now);
+        ], now: now);
+        expect(state.modLog, hasLength(1));
+        final entry = state.modLog.first;
+        expect(entry.action, ModAction.deleted);
+        expect(entry.target, 'bob');
+        expect(entry.text, 'spam LUL ×2');
+        expect(entry.at, now);
 
-      // Second identical update adds nothing
-      state = reduceChatOps(
-        state,
-        [
+        // Second identical update adds nothing
+        state = reduceChatOps(state, [
           {
             'op': 'update',
             'id': 'r1',
             'patch': {'deleted': 'deleted'},
           },
-        ],
-        now: now,
-      );
-      expect(state.modLog, hasLength(1));
+        ], now: now);
+        expect(state.modLog, hasLength(1));
 
-      // Update with 'banned' adds nothing
-      state = reduceChatOps(
-        state,
-        [
+        // Update with 'banned' adds nothing
+        state = reduceChatOps(state, [
           {
             'op': 'append',
             'row': {
@@ -563,31 +535,27 @@ void main() {
             'id': 'r2',
             'patch': {'deleted': 'banned'},
           },
-        ],
-        now: now,
-      );
-      expect(state.modLog, hasLength(1));
-    });
+        ], now: now);
+        expect(state.modLog, hasLength(1));
+      },
+    );
 
     test('clear op keeps the log', () {
-      var state = reduceChatOps(
-        const KickChatState(),
-        [
-          {
-            'op': 'append',
-            'row': {
-              'kind': 'line',
-              'id': 'l1',
-              'style': 'mod',
-              'icon': '🔨',
-              'segs': [
-                {'t': 'user', 'name': 'bob'},
-                {'t': 'text', 'text': ' was banned'},
-              ],
-            },
+      var state = reduceChatOps(const KickChatState(), [
+        {
+          'op': 'append',
+          'row': {
+            'kind': 'line',
+            'id': 'l1',
+            'style': 'mod',
+            'icon': '🔨',
+            'segs': [
+              {'t': 'user', 'name': 'bob'},
+              {'t': 'text', 'text': ' was banned'},
+            ],
           },
-        ],
-      );
+        },
+      ]);
       expect(state.modLog, hasLength(1));
       expect(state.rows, hasLength(1));
 
@@ -621,28 +589,25 @@ void main() {
       expect(state.modLog.last.target, 'user_5');
     });
 
-    test(
-      'folding ban-timeout-unban scenario yields banned, timedOut, and unbanned/timeoutLifted',
-      () {
-        final log = (_readJson('$_dir/ban-timeout-unban.expected.json')! as List)
-            .cast<Json>();
-        var state = const KickChatState();
-        for (final entry in log) {
-          if (entry['ops'] case final List<Object?> ops) {
-            state = reduceChatOps(state, ops);
-          }
+    test('folding ban-timeout-unban scenario yields banned, timedOut, and unbanned/timeoutLifted', () {
+      final log = (_readJson('$_dir/ban-timeout-unban.expected.json')! as List)
+          .cast<Json>();
+      var state = const KickChatState();
+      for (final entry in log) {
+        if (entry['ops'] case final List<Object?> ops) {
+          state = reduceChatOps(state, ops);
         }
-        expect(state.modLog.any((e) => e.action == ModAction.banned), isTrue);
-        expect(state.modLog.any((e) => e.action == ModAction.timedOut), isTrue);
-        expect(
-          state.modLog.any(
-            (e) =>
-                e.action == ModAction.unbanned ||
-                e.action == ModAction.timeoutLifted,
-          ),
-          isTrue,
-        );
-      },
-    );
+      }
+      expect(state.modLog.any((e) => e.action == ModAction.banned), isTrue);
+      expect(state.modLog.any((e) => e.action == ModAction.timedOut), isTrue);
+      expect(
+        state.modLog.any(
+          (e) =>
+              e.action == ModAction.unbanned ||
+              e.action == ModAction.timeoutLifted,
+        ),
+        isTrue,
+      );
+    });
   });
 }

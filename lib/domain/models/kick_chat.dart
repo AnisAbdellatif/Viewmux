@@ -618,7 +618,14 @@ String chatPlainText(List<ChatPart> parts) => parts
     .join();
 
 /// What a moderation log entry records.
-enum ModAction { banned, timedOut, unbanned, timeoutLifted, chatCleared, deleted }
+enum ModAction {
+  banned,
+  timedOut,
+  unbanned,
+  timeoutLifted,
+  chatCleared,
+  deleted,
+}
 
 /// One moderation action this session saw, kept apart from the rows because
 /// rows are trimmed and the log should outlive them.
@@ -650,8 +657,10 @@ final class ModLogEntry {
   /// not know.
   static ModLogEntry? fromLine(ChatLine line, DateTime at) {
     if (line.style != ChatLineStyle.mod) return null;
-    final users =
-        line.segs.whereType<ChatUserSeg>().map((s) => s.name).toList();
+    final users = line.segs
+        .whereType<ChatUserSeg>()
+        .map((s) => s.name)
+        .toList();
     final target = users.firstOrNull;
     final moderator = users.length > 1 ? users[1] : null;
     final texts = line.segs.whereType<ChatTextSeg>().map((s) => s.text).join();
@@ -664,12 +673,13 @@ final class ModLogEntry {
       ),
       '⏳' => () {
         final targetIndex = line.segs.indexWhere((s) => s is ChatUserSeg);
-        final textAfterTarget = (targetIndex != -1
+        final textAfterTarget =
+            (targetIndex != -1
                 ? line.segs
-                    .skip(targetIndex + 1)
-                    .whereType<ChatTextSeg>()
-                    .firstOrNull
-                    ?.text
+                      .skip(targetIndex + 1)
+                      .whereType<ChatTextSeg>()
+                      .firstOrNull
+                      ?.text
                 : line.segs.whereType<ChatTextSeg>().firstOrNull?.text) ??
             '';
         var d = textAfterTarget;
@@ -696,10 +706,7 @@ final class ModLogEntry {
         target: target,
         moderator: moderator,
       ),
-      '🧹' => ModLogEntry(
-        at: at,
-        action: ModAction.chatCleared,
-      ),
+      '🧹' => ModLogEntry(at: at, action: ModAction.chatCleared),
       _ => null,
     };
   }

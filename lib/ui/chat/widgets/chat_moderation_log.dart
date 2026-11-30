@@ -12,9 +12,7 @@ class ChatModerationLog extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final modLog = ref.watch(
-      kickChatProvider(tabId).select((s) => s.modLog),
-    );
+    final modLog = ref.watch(kickChatProvider(tabId).select((s) => s.modLog));
 
     if (modLog.isEmpty) {
       return const Center(
@@ -31,10 +29,8 @@ class ChatModerationLog extends ConsumerWidget {
 
     return ListView.separated(
       padding: const EdgeInsets.all(12),
-      separatorBuilder: (_, _) => const Divider(
-        height: 1,
-        color: Color(0xFF24272C),
-      ),
+      separatorBuilder: (_, _) =>
+          const Divider(height: 1, color: Color(0xFF24272C)),
       itemCount: modLog.length,
       itemBuilder: (context, index) {
         final entry = modLog[index];
@@ -43,9 +39,10 @@ class ChatModerationLog extends ConsumerWidget {
             '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
         final label = switch (entry.action) {
           ModAction.banned => 'banned',
-          ModAction.timedOut => entry.duration == null
-              ? 'timed out'
-              : 'timed out for ${entry.duration}',
+          ModAction.timedOut =>
+            entry.duration == null
+                ? 'timed out'
+                : 'timed out for ${entry.duration}',
           ModAction.unbanned => 'unbanned',
           ModAction.timeoutLifted => 'timeout lifted',
           ModAction.chatCleared => 'Chat cleared',

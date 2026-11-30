@@ -131,9 +131,10 @@ KickChatState reduceChatOps(
     modLog: added == null
         ? null
         : List.unmodifiable(
-            [...added.reversed, ...state.modLog].take(
-              KickChatState.modLogLimit,
-            ),
+            [
+              ...added.reversed,
+              ...state.modLog,
+            ].take(KickChatState.modLogLimit),
           ),
   );
 }
