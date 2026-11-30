@@ -15,6 +15,7 @@ final class ResolvedVideo {
     required this.resolvedAt,
     this.audioTracks = const [],
     this.site = MediaSite.youtube,
+    this.kind = MediaKind.video,
     this.uploader,
     this.channelId,
     this.avatarUrl,
@@ -24,17 +25,20 @@ final class ResolvedVideo {
     this.isLowLatency = false,
   });
 
-  /// The site's own name for it: a YouTube video id, a Kick channel slug.
+  /// The site's own name for it: a YouTube video id, a Kick channel slug, or a Kick video's uuid.
   final String id;
   final String title;
 
   final MediaSite site;
 
+  /// A Kick channel's live broadcast is [MediaKind.channel]; everything else is a video.
+  final MediaKind kind;
+
   /// The channel's display name, as yt-dlp reports it.
   final String? uploader;
 
   /// The channel's id, which yt-dlp gives but its picture is not — that needs
-  /// `channels.list`. See `ChannelRepository`.
+  /// `channels.list`. See `ChannelRepository`. For Kick, the channel's slug.
   final String? channelId;
 
   /// The channel's picture, when the site hands it over with the stream.
@@ -65,7 +69,12 @@ final class ResolvedVideo {
   /// re-resolves rather than replaying a stale link.
   final DateTime resolvedAt;
 
-  MediaRef get ref => MediaRef(site, id);
+  MediaRef get ref => MediaRef(
+    site,
+    id,
+    kind,
+    channel: site == MediaSite.kick && kind == MediaKind.video ? channelId : null,
+  );
 
   /// This video with [tracks] in place of its own — the same streams reached
   /// another way, not different streams.
@@ -79,6 +88,7 @@ final class ResolvedVideo {
     resolvedAt: resolvedAt,
     audioTracks: audioTracks,
     site: site,
+    kind: kind,
     uploader: uploader,
     channelId: channelId,
     avatarUrl: avatarUrl,

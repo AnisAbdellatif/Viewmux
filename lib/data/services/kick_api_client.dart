@@ -7,6 +7,7 @@ import 'package:kicksdk/io.dart' as sdk;
 import '../../domain/models/kick_channel_about.dart';
 import '../../domain/models/kick_emote.dart';
 import '../../domain/models/kick_follow.dart';
+import '../../domain/models/kick_video.dart';
 import '../../domain/models/media_ref.dart';
 import '../../domain/models/media_track.dart';
 import '../../domain/models/resolved_video.dart';
@@ -21,6 +22,12 @@ final class KickException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// The channel exists and is not live. Not a failure: it has a page to show.
+final class KickChannelOffline extends KickException {
+  const KickChannelOffline(this.slug, String name) : super('$name is offline.');
+  final String slug;
 }
 
 /// Resolves a Kick channel to its live stream through Kick's (unofficial) web
@@ -65,7 +72,7 @@ final class KickApiClient implements KickChannelSource {
     final name = channel['username'] as String? ?? slug;
     final playbackUrl = channel['playback_url'] as String?;
     if (channel['live'] != true || playbackUrl == null) {
-      throw KickException('$name is offline.');
+      throw KickChannelOffline(slug, name);
     }
 
     // The player is handed one variant's own playlist, never the master:
@@ -82,6 +89,7 @@ final class KickApiClient implements KickChannelSource {
     return ResolvedVideo(
       id: slug,
       site: MediaSite.kick,
+      kind: MediaKind.channel,
       title: switch (channel['session_title']) {
         final String title when title.trim().isNotEmpty => title.trim(),
         _ => '$name on Kick',
@@ -90,23 +98,71 @@ final class KickApiClient implements KickChannelSource {
       bio: channel['bio'] as String?,
       avatarUrl: channel['profile_pic'] as String?,
       isLive: true,
-      videoTracks: [
-        for (final v in variants)
-          VideoTrack(
-            formatId: v['id'] as String,
-            url: Uri.parse(v['url'] as String),
-            codec: v['codec'] as String? ?? 'unknown',
-            height: v['height'] as int?,
-            fps: v['fps'] as int?,
-            bitrateKbps: switch (v['bandwidth']) {
-              final int b => b / 1000,
-              _ => null,
-            },
-            // Every variant is muxed: audio rides along in the same segments.
-            hasAudio: true,
-            isAdaptive: true,
-          ),
-      ],
+      videoTracks: _tracks(variants),
+      resolvedAt: DateTime.now(),
+    );
+  }
+
+  static List<VideoTrack> _tracks(List<Map<String, dynamic>> variants) => [
+    for (final v in variants)
+      VideoTrack(
+        formatId: v['id'] as String,
+        url: Uri.parse(v['url'] as String),
+        codec: v['codec'] as String? ?? 'unknown',
+        height: v['height'] as int?,
+        fps: v['fps'] as int?,
+        bitrateKbps: switch (v['bandwidth']) {
+          final int b => b / 1000,
+          _ => null,
+        },
+        // Every variant is muxed: audio rides along in the same segments.
+        hasAudio: true,
+        isAdaptive: true,
+      ),
+  ];
+
+  @override
+  Future<List<KickVideo>> channelVideos(String slug) async {
+    final lower = slug.toLowerCase();
+    final list = await _guard(
+      () => sdk.fetchChannelVideos(lower, http: _client),
+      notFound: 'There is no Kick channel by that name.',
+    );
+    return [
+      for (final v in list)
+        ?KickVideo.fromJson(Map<String, Object?>.from(v), channel: lower),
+    ];
+  }
+
+  /// A past broadcast, as the player opens it: the recording's own variants,
+  /// muxed like a live stream's, but a video — seekable, with an end.
+  Future<ResolvedVideo> resolveVideo(String uuid) async {
+    final raw = await _guard(
+      () => sdk.fetchVideo(uuid, http: _client),
+      notFound: 'That Kick video does not exist or was removed.',
+    );
+    final video = KickVideo.fromJson(Map<String, Object?>.from(raw));
+    final source = video?.source;
+    if (video == null || source == null) {
+      throw const KickException('That Kick video cannot be played.');
+    }
+    final variants = sdk.Website.parseHlsMaster(
+      source.toString(),
+      await _getText(source),
+    );
+    if (variants.isEmpty) {
+      throw const KickException('Kick returned no playable variants for that video.');
+    }
+    return ResolvedVideo(
+      id: video.uuid,
+      site: MediaSite.kick,
+      kind: MediaKind.video,
+      title: video.title,
+      uploader: video.channelName ?? video.channel,
+      channelId: video.channel,
+      avatarUrl: video.avatarUrl,
+      duration: video.duration,
+      videoTracks: _tracks(variants),
       resolvedAt: DateTime.now(),
     );
   }
@@ -212,13 +268,20 @@ final class KickApiClient implements KickChannelSource {
     throw const KickException('That channel has no chat room.');
   }
 
-  Future<Map<String, Object?>> _channel(String slug) async {
+  Future<Map<String, Object?>> _channel(String slug) => _guard(
+    () => sdk.fetchChannel(slug, http: _client),
+    notFound: 'There is no Kick channel by that name.',
+  );
+
+  /// kicksdk errors in the viewer's words, as [_channel] translates them.
+  Future<T> _guard<T>(
+    Future<T> Function() call, {
+    required String notFound,
+  }) async {
     try {
-      return await sdk.fetchChannel(slug, http: _client);
+      return await call();
     } on sdk.KickException catch (e) {
-      throw e.status == 404
-          ? const KickException('There is no Kick channel by that name.')
-          : _failure(e);
+      throw e.status == 404 ? KickException(notFound) : _failure(e);
     } on SocketException catch (e) {
       throw KickException('Could not reach Kick: ${e.message}');
     } on TimeoutException {

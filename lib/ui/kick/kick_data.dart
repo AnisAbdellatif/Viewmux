@@ -7,10 +7,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/kick_channel_about.dart';
 import '../../domain/models/kick_follow.dart';
+import '../../domain/models/kick_video.dart';
 
 abstract interface class KickChannelSource {
   Future<KickChannelStatus> channelStatus(String slug);
   Future<KickChannelAbout> channelAbout(String slug);
+  Future<List<KickVideo>> channelVideos(String slug);
 }
 
 final kickChannelSourceProvider = Provider<KickChannelSource>(
@@ -35,4 +37,10 @@ final kickLiveStatusProvider = StreamProvider.autoDispose
 final kickChannelAboutProvider = FutureProvider.autoDispose
     .family<KickChannelAbout, String>(
       (ref, slug) => ref.watch(kickChannelSourceProvider).channelAbout(slug),
+    );
+
+/// A channel's past broadcasts, fetched once per visit to a Kick page.
+final kickChannelVideosProvider = FutureProvider.autoDispose
+    .family<List<KickVideo>, String>(
+      (ref, slug) => ref.watch(kickChannelSourceProvider).channelVideos(slug),
     );

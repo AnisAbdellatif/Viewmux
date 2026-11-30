@@ -46,7 +46,14 @@ final class VideoRepository {
   /// [fresh] skips the cache: a reconnect wants new URLs, since googlevideo
   /// signs them for the IP that asked and a network change may have moved it.
   Future<ResolvedVideo> resolve(MediaRef media, {bool fresh = false}) async {
-    if (media.site == MediaSite.kick) return _resolveKick(media.id);
+    if (media.site == MediaSite.kick) {
+      return switch (media.kind) {
+        MediaKind.channel => _resolveKick(media.id),
+        // A recording: no proxy (nothing is being encoded), no cache (one
+        // request, and a removed video should say so at once).
+        MediaKind.video => _kick.resolveVideo(media.id),
+      };
+    }
 
     final cached = _cache[media];
     if (!fresh && cached != null && !_isStale(cached)) return cached;

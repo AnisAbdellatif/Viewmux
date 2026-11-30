@@ -30,11 +30,51 @@ void main() {
       expect(MediaLink.parse('xqc'), isNull);
     });
 
-    test("Kick's own pages and VOD links are not channels", () {
+    test("Kick's own pages are not channels", () {
       expect(MediaLink.parse('https://kick.com/browse'), isNull);
       expect(MediaLink.parse('https://kick.com/categories'), isNull);
-      expect(MediaLink.parse('https://kick.com/xqc/videos/abc'), isNull);
       expect(MediaLink.parse('https://kick.com/'), isNull);
+    });
+
+    test('a Kick VOD link is a video, not the channel', () {
+      final ref = MediaLink.parse(
+        'https://kick.com/xQc/videos/AB50658C-3257-4BBC-A1A0-FA82A30C3F70',
+      );
+      expect(
+        ref,
+        const MediaRef.kickVideo('ab50658c-3257-4bbc-a1a0-fa82a30c3f70'),
+      );
+      expect(ref?.channel, 'xqc');
+
+      final bare = MediaLink.parse(
+        'https://kick.com/video/AB50658C-3257-4BBC-A1A0-FA82A30C3F70',
+      );
+      expect(
+        bare,
+        const MediaRef.kickVideo('ab50658c-3257-4bbc-a1a0-fa82a30c3f70'),
+      );
+      expect(bare?.channel, isNull);
+
+      expect(MediaLink.parse('https://kick.com/xqc/videos/abc'), isNull);
+      expect(MediaLink.parse('https://kick.com/xqc/clips/clip_01ABC'), isNull);
+      expect(
+        MediaLink.parse(
+          'https://kick.com/browse/videos/AB50658C-3257-4BBC-A1A0-FA82A30C3F70',
+        ),
+        isNull,
+      );
+    });
+
+    test('MediaRef equality', () {
+      expect(
+        const MediaRef.kickVideo('u', channel: 'a') ==
+            const MediaRef.kickVideo('u', channel: 'b'),
+        isTrue,
+      );
+      expect(
+        const MediaRef.kickVideo('xqc') == const MediaRef.kick('xqc'),
+        isFalse,
+      );
     });
   });
 
@@ -42,6 +82,7 @@ void main() {
     for (final ref in const [
       MediaRef.youtube('dQw4w9WgXcQ'),
       MediaRef.kick('xqc'),
+      MediaRef.kickVideo('ab50658c-3257-4bbc-a1a0-fa82a30c3f70', channel: 'xqc'),
     ]) {
       expect(MediaLink.parse(ref.pageUrl), ref);
     }
