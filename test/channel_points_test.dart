@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -187,14 +188,12 @@ void main() {
       final controller = container.read(channelPointsProvider('a').notifier);
       final res1 = await controller.redeem(
         reward,
-        transactionId: 'tx-1',
         message: '',
       );
       expect(res1, 'This reward needs a message.');
 
       final res2 = await controller.redeem(
         reward,
-        transactionId: 'tx-2',
         message: '   ',
       );
       expect(res2, 'This reward needs a message.');
@@ -225,14 +224,13 @@ void main() {
       final controller = container.read(channelPointsProvider('a').notifier);
       final error = await controller.redeem(
         reward,
-        transactionId: 'tx-123',
         message: '  please drink  ',
       );
       expect(error, isNull);
       expect(fake.redeems.length, 1);
       expect(fake.redeems.first.$1, 'a');
       expect(fake.redeems.first.$2, 'r1');
-      expect(fake.redeems.first.$3, 'tx-123');
+      expect(fake.redeems.first.$3.length, 26);
       expect(fake.redeems.first.$4, 'please drink');
 
       await pumpEventQueue();
@@ -263,9 +261,77 @@ void main() {
       final controller = container.read(channelPointsProvider('a').notifier);
       final error = await controller.redeem(
         reward,
-        transactionId: 'tx-err',
       );
       expect(error, 'Not enough points');
+      expect(fake.redeems.single.$3.length, 26);
+    });
+
+    test('a failed redeem keeps its transaction id; a success replaces it', () async {
+      var callCount = 0;
+      final fake = _FakeChannelPointsSource();
+      fake.onRedeem = (_, _, _, _) async {
+        callCount++;
+        if (callCount == 1) {
+          throw const ChannelPointsException('lost');
+        }
+      };
+      final container = ProviderContainer(
+        overrides: [
+          channelPointsSourceProvider.overrideWithValue(fake),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.listen(channelPointsProvider('a'), (_, _) {});
+      await container.read(channelPointsProvider('a').future);
+
+      const reward = ChannelReward(
+        id: 'r1',
+        title: 'Hydrate',
+        cost: 10,
+      );
+      final controller = container.read(channelPointsProvider('a').notifier);
+      final first = await controller.redeem(reward);
+      expect(first, 'lost');
+
+      final second = await controller.redeem(reward);
+      expect(second, isNull);
+      expect(fake.redeems[0].$3, fake.redeems[1].$3);
+
+      final third = await controller.redeem(reward);
+      expect(third, isNull);
+      expect(fake.redeems[2].$3, isNot(equals(fake.redeems[1].$3)));
+    });
+
+    test('a second redeem while one is in flight is refused', () async {
+      final completer = Completer<void>();
+      final fake = _FakeChannelPointsSource();
+      fake.onRedeem = (_, _, _, _) => completer.future;
+
+      final container = ProviderContainer(
+        overrides: [
+          channelPointsSourceProvider.overrideWithValue(fake),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.listen(channelPointsProvider('a'), (_, _) {});
+      await container.read(channelPointsProvider('a').future);
+
+      const reward = ChannelReward(
+        id: 'r1',
+        title: 'Hydrate',
+        cost: 10,
+      );
+      final controller = container.read(channelPointsProvider('a').notifier);
+      final first = controller.redeem(reward);
+      expect(
+        await controller.redeem(reward),
+        'A redeem is already in progress.',
+      );
+      completer.complete();
+      expect(await first, isNull);
+      expect(fake.redeems.length, 1);
     });
   });
 }

@@ -23,17 +23,19 @@ final class AccountRoutes {
     : _log = log ?? ((l) => stderr.writeln(l)),
       _tokenTries = RateLimiter(10),
       _chats = RateLimiter(20),
-      _redeems = RateLimiter(10);
+      _redeems = RateLimiter(10),
+      _pointsReads = RateLimiter(30);
 
   final AccountService service;
   final RelayConfig config;
   final void Function(String) _log;
 
   // Per address for sign-in attempts (a token is a secret to guess), per
-  // account for chat and redeems (each redeem spends points).
+  // account for chat, points reads and redeems (each redeem spends points).
   final RateLimiter _tokenTries;
   final RateLimiter _chats;
   final RateLimiter _redeems;
+  final RateLimiter _pointsReads;
   final _renewals = Expando<String>('renewed cookie');
 
   /// Whether [req] was one of ours and has been answered.
@@ -139,6 +141,9 @@ final class AccountRoutes {
     final points = req.method == 'GET' ? _pointsPath.firstMatch(path) : null;
     if (points != null) {
       if (account == null) throw const AccountError(401, 'Sign in first.');
+      if (!_pointsReads.allow(_accountKey(account, sid!))) {
+        throw const AccountError(429, 'Slow down: too many balance checks.');
+      }
       final slug = parseSlug(points.group(1)!);
       if (slug == null) throw const AccountError(404, 'Unknown channel.');
       return _json(req, 200, {'points': await service.points(account, slug)});
@@ -146,7 +151,7 @@ final class AccountRoutes {
     final redeem = req.method == 'POST' ? _redeemPath.firstMatch(path) : null;
     if (redeem != null) {
       if (account == null) throw const AccountError(401, 'Sign in first.');
-      if (!_redeems.allow(sid!)) {
+      if (!_redeems.allow(_accountKey(account, sid!))) {
         throw const AccountError(429, 'Slow down: too many redeems.');
       }
       final slug = parseSlug(redeem.group(1)!);
@@ -174,6 +179,12 @@ final class AccountRoutes {
     }
     return _json(req, 404, {'error': 'not found'});
   }
+
+  // Per Kick account, not per cookie: signing in twice must not double the allowance.
+  static String _accountKey(Account a, String sid) => switch (a.user['id']) {
+    final Object id => 'u$id',
+    null => 's$sid',
+  };
 
   static const _recommendedKeys = [..._followedKeys, 'thumbnail'];
 

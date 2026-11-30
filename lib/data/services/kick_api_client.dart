@@ -214,7 +214,7 @@ final class KickApiClient implements KickChannelSource {
       final list = await sdk.fetchRewards(lower, http: _client);
       return [for (final r in list) ?ChannelReward.fromJson(r)];
     } on sdk.KickException catch (e) {
-      throw _acting(e);
+      throw _failure(e);
     } on SocketException catch (e) {
       throw KickException('Could not reach Kick: ${e.message}');
     } on HttpException catch (e) {

@@ -10,6 +10,7 @@ import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/models/channel_reward.dart';
+import '../../../domain/transaction_id.dart';
 
 /// Kick's refusal, in words fit to show ("Not enough points").
 final class ChannelPointsException implements Exception {
@@ -62,6 +63,10 @@ class ChannelPointsController extends AsyncNotifier<int?> {
   ChannelPointsController(this.slug);
   final String slug;
 
+  // Reward id -> the id of its unconfirmed attempt; replaced only after a success, so a retry whose answer was lost cannot spend twice.
+  final _attempts = <String, String>{};
+  var _redeeming = false;
+
   @override
   Future<int?> build() async {
     final source = ref.watch(channelPointsSourceProvider);
@@ -81,16 +86,18 @@ class ChannelPointsController extends AsyncNotifier<int?> {
   /// Redeems [reward]. Null on success, otherwise the sentence to show.
   Future<String?> redeem(
     ChannelReward reward, {
-    required String transactionId,
     String? message,
   }) async {
     final source = ref.read(channelPointsSourceProvider);
     if (source == null) return 'Sign in to Kick to use channel points.';
+    if (_redeeming) return 'A redeem is already in progress.';
     final trimmed = message?.trim();
     if (reward.inputRequired && (trimmed == null || trimmed.isEmpty)) {
       return 'This reward needs a message.';
     }
     final msg = trimmed == null || trimmed.isEmpty ? null : trimmed;
+    final transactionId = _attempts[reward.id] ??= newTransactionId();
+    _redeeming = true;
     try {
       await source.redeem(
         slug,
@@ -102,7 +109,11 @@ class ChannelPointsController extends AsyncNotifier<int?> {
       return e.message;
     } catch (_) {
       return 'Could not redeem. Try again.';
+    } finally {
+      _redeeming = false;
     }
+
+    _attempts.remove(reward.id);
 
     if (ref.mounted) {
       final currentBalance = state.value;

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/models/channel_reward.dart';
-import '../../../domain/transaction_id.dart';
 import '../controllers/channel_points_controller.dart';
 
 /// Compact count for the pill: 950, 1.2K, 12K, 3.4M.
@@ -61,6 +60,9 @@ class ChannelPointsPill extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(channelPointsSourceProvider) == null) {
+      return const SizedBox.shrink();
+    }
     final points = ref.watch(channelPointsProvider(channel));
     return switch (points) {
       AsyncData(value: null) => const SizedBox.shrink(),
@@ -121,7 +123,9 @@ class ChannelPointsPill extends ConsumerWidget {
         ),
       ),
       _ => Tooltip(
-        message: 'Channel points unavailable. Tap to retry.',
+        message: points.error is ChannelPointsException
+            ? 'Channel points unavailable: ${points.error}. Tap to retry.'
+            : 'Channel points unavailable. Tap to retry.',
         child: Material(
           color: const Color(0xFF1B1F26),
           shape: const StadiumBorder(),
@@ -154,7 +158,6 @@ class ChannelRewardsSheet extends ConsumerStatefulWidget {
 class _ChannelRewardsSheetState extends ConsumerState<ChannelRewardsSheet> {
   ChannelReward? _selectedReward;
   final _message = TextEditingController();
-  var _transactionId = '';
   var _busy = false;
   String? _error;
 
@@ -173,7 +176,6 @@ class _ChannelRewardsSheetState extends ConsumerState<ChannelRewardsSheet> {
         .read(channelPointsProvider(widget.channel).notifier)
         .redeem(
           reward,
-          transactionId: _transactionId,
           message: _message.text,
         );
     if (!mounted) return;
@@ -330,7 +332,8 @@ class _ChannelRewardsSheetState extends ConsumerState<ChannelRewardsSheet> {
                               reward: reward,
                               balance: balance,
                               selected: isSelected,
-                              onTap: disabled
+                              disabled: disabled,
+                              onTap: (disabled || _busy)
                                   ? null
                                   : () {
                                       setState(() {
@@ -338,7 +341,6 @@ class _ChannelRewardsSheetState extends ConsumerState<ChannelRewardsSheet> {
                                           _selectedReward = null;
                                         } else {
                                           _selectedReward = reward;
-                                          _transactionId = newTransactionId();
                                           _message.clear();
                                           _error = null;
                                         }
@@ -367,19 +369,19 @@ class _RewardTile extends StatelessWidget {
     required this.reward,
     required this.balance,
     required this.selected,
+    required this.disabled,
     required this.onTap,
   });
 
   final ChannelReward reward;
   final int? balance;
   final bool selected;
+  final bool disabled;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final disabled = reward.isPaused ||
-        (balance != null && reward.cost > balance!);
     final stripColor = _parseColor(reward.color);
 
     String? statusLine;
@@ -394,7 +396,7 @@ class _RewardTile extends StatelessWidget {
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
-        onTap: disabled ? null : onTap,
+        onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           child: Row(

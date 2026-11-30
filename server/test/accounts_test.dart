@@ -418,6 +418,40 @@ void main() {
       expect((await call('GET', '/points/a%20b', cookie: cookie)).$1, 404);
     });
 
+    test('11 redeem POSTs with the same cookie yield 429 on the 11th', () async {
+      final (s, _, h) = await call(
+        'POST',
+        '/auth/token',
+        body: {'token': 'tok'},
+      );
+      expect(s, 200);
+      final cookie = h['set-cookie']!.single.split(';').first;
+
+      for (var i = 0; i < 10; i++) {
+        final r = await call(
+          'POST',
+          '/points/xqc/redeem',
+          body: {
+            'reward_id': '01AB',
+            'transaction_id': '01CD$i',
+          },
+          cookie: cookie,
+        );
+        expect(r.$1, 200);
+      }
+      final eleventh = await call(
+        'POST',
+        '/points/xqc/redeem',
+        body: {
+          'reward_id': '01AB',
+          'transaction_id': '01CD10',
+        },
+        cookie: cookie,
+      );
+      expect(eleventh.$1, 429);
+      expect(eleventh.$2['error'], 'Slow down: too many redeems.');
+    });
+
     test('anonymous callers get 401, bad origins get 403', () async {
       expect((await call('GET', '/followed')).$1, 401);
       expect((await call('POST', '/chat/xqc', body: {'content': 'x'})).$1, 401);
