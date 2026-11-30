@@ -50,6 +50,12 @@ What each destination does with a beta:
 - **Installers/packages:** the Windows file version is `X.Y.Z.<beta number>` (99 for a
   stable), the `.deb` uses `~`, and the AppImage's update channel is `latest-all`
   for a beta, `latest` for a stable.
+- **Name:** beta builds show "Viewmux (Beta)" (window title, installer, menu bar,
+  desktop entry), set by `scripts/brand-beta.sh` before the build. File, bundle and
+  app ids are unchanged.
+- **Homebrew:** the `tap` job writes `Casks/viewmux@beta.rb` in
+  `AnisAbdellatif/homebrew-tap` (secret `TAP_TOKEN`); `brew install --cask AnisAbdellatif/tap/viewmux@beta`.
+  Stables do not touch the tap yet.
 - **Builds:** `flutter build --build-name` gets only `1.2.0`, because Windows splits
   it into numeric version-resource fields; the full version is in the archive names.
 - **pub.dev, npm, PyPI, crates.io, hex:** not used. `publish_to: none` is set, and

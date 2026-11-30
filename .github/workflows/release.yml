@@ -62,6 +62,7 @@ jobs:
     env:
       VERSION: ${{ needs.plan.outputs.version }}
       PLATFORM: ${{ matrix.platform }}
+      PRERELEASE: ${{ needs.plan.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v7
       - name: Platform present?
@@ -76,6 +77,10 @@ jobs:
         with:
           channel: stable
           cache: true
+      - name: Brand as beta
+        if: steps.has.outputs.yes == 'true' && env.PRERELEASE == 'true'
+        shell: bash
+        run: scripts/brand-beta.sh
       - if: steps.has.outputs.yes == 'true'
         shell: bash
         # The pre-release part cannot go in --build-name: Windows splits it into numeric RC fields.
@@ -142,3 +147,56 @@ jobs:
           fi
           scripts/upload-release-assets.sh "$TAG" dist/*
           gh release edit "$TAG" --draft=false
+
+  tap:
+    # Betas go to the viewmux@beta cask in the tap; there is no stable cask yet.
+    if: github.ref_type == 'tag' && needs.plan.outputs.prerelease == 'true'
+    needs: [plan, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha=$(gh release download "$TAG" --repo "$REPO" -p SHA256SUMS -O - | awk -v f="viewmux-$VERSION-macos-universal.dmg" '$2 == f { print $1 }')
+          [ -n "$sha" ] || { echo "::error::no macOS DMG checksum in SHA256SUMS"; exit 1; }
+          git clone --depth 1 "https://x-access-token:${TAP_TOKEN}@github.com/AnisAbdellatif/homebrew-tap.git" tap
+          cd tap
+          # The whole file is rewritten each time, so the first beta creates it.
+          cat > 'Casks/viewmux@beta.rb' <<CASK
+          cask "viewmux@beta" do
+            version "$VERSION"
+            sha256 "$sha"
+
+            url "https://github.com/AnisAbdellatif/Viewmux/releases/download/v#{version}/viewmux-#{version}-macos-universal.dmg"
+            name "Viewmux (Beta)"
+            desc "Beta of the desktop player for YouTube and Kick"
+            homepage "https://github.com/AnisAbdellatif/Viewmux"
+
+            depends_on :macos
+
+            app "viewmux.app"
+
+            # The release build is not notarized, so Gatekeeper would refuse it. Drop this once it is.
+            postflight do
+              system_command "/usr/bin/xattr",
+                             args: ["-dr", "com.apple.quarantine", "#{appdir}/viewmux.app"]
+            end
+
+            zap trash: [
+              "~/Library/Application Support/io.github.anisabdellatif.Viewmux",
+              "~/Library/Caches/io.github.anisabdellatif.Viewmux",
+              "~/Library/Preferences/io.github.anisabdellatif.Viewmux.plist",
+            ]
+          end
+          CASK
+          git add 'Casks/viewmux@beta.rb'
+          git diff --cached --quiet && { echo "cask already at $VERSION"; exit 0; }
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m "viewmux@beta $VERSION"
+          git push
