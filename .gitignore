@@ -80,3 +80,7 @@ pubspec_overrides.yaml
 
 # Dev relay sessions + their key (tool/dev_web.sh)
 /.dev-state/
+
+# graphify output
+graphify-out/cache/
+graphify-out/*.html
