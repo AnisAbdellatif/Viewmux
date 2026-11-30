@@ -933,9 +933,17 @@ redeem misbehave, suspect those shapes first.
 
 **A redeem's `transaction_id` is made once per attempt and kept on retry.**
 Kick's page makes a ULID when the reward is opened and only replaces it after a
-success, so retrying an attempt whose answer was lost cannot spend twice. The
-sheet does the same (`newTransactionId`, in `lib/domain/` because the web build
-cannot import kicksdk). Do not mint a new id per button press.
+success, so retrying an attempt whose answer was lost cannot spend twice.
+`ChannelPointsController` does the same, per reward (`_attempts`), so the id
+also survives collapsing the tile or closing and reopening the sheet while the
+column is open; it refuses a second redeem while one is in flight.
+`newTransactionId` lives in `lib/domain/` because the web build cannot import
+kicksdk. Do not mint a new id per button press, and do not move the ids back
+into the sheet.
+
+**The relay rate-limits points per Kick account, not per cookie** (redeems 10
+a minute, balance reads 30), so signing in twice does not double the
+allowance, and every read it relays is one Kick sees from the relay's address.
 
 **No cooldown is shown because Kick does not send one.** The rewards answer
 has no cooldown or stock field; Kick's own page learns of one only from a 400
