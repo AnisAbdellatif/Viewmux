@@ -51,6 +51,7 @@ class _KickChannelBodyState extends State<KickChannelBody> {
   // no such store, and this is the one value both builds share.
   final _store = SharedPreferencesAsync();
   double _chatWidth = 340;
+  double _dragStartX = 0, _dragStartWidth = 0;
 
   @override
   void initState() {
@@ -78,7 +79,9 @@ class _KickChannelBodyState extends State<KickChannelBody> {
               // A lazy list disposes the stage once it scrolls out of the
               // cache, which stopped the stream and reloaded it on the way
               // back. The page is a handful of widgets; build them all.
-              scrollCacheExtent: const ScrollCacheExtent.pixels(double.infinity),
+              scrollCacheExtent: const ScrollCacheExtent.pixels(
+                double.infinity,
+              ),
               children: [
                 Stack(
                   children: [
@@ -116,14 +119,19 @@ class _KickChannelBodyState extends State<KickChannelBody> {
               cursor: SystemMouseCursors.resizeColumn,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                // Dragging left widens the chat.
-                // Clamped here, not only when drawn: an unclamped value keeps
-                // growing past the limit and dragging back then does nothing.
+                // Dragging left widens the chat. The width follows the pointer
+                // from where the drag began, so hitting a limit and coming
+                // back does not leave the handle out of step with the cursor.
+                onHorizontalDragStart: (d) {
+                  // From what is drawn: a stored width beyond today's limit
+                  // would otherwise swallow the first stretch of a drag.
+                  _dragStartX = d.globalPosition.dx;
+                  _dragStartWidth = _chatWidth.clamp(_minChat, maxChat);
+                },
                 onHorizontalDragUpdate: (d) => setState(
-                  () => _chatWidth = (_chatWidth - d.delta.dx).clamp(
-                    _minChat,
-                    maxChat,
-                  ),
+                  () => _chatWidth =
+                      (_dragStartWidth - (d.globalPosition.dx - _dragStartX))
+                          .clamp(_minChat, maxChat),
                 ),
                 onHorizontalDragEnd: (_) => _store.setDouble(_key, _chatWidth),
                 child: SizedBox(
@@ -141,10 +149,7 @@ class _KickChannelBodyState extends State<KickChannelBody> {
                 ),
               ),
             ),
-            SizedBox(
-              width: _chatWidth.clamp(_minChat, maxChat),
-              child: chat,
-            ),
+            SizedBox(width: _chatWidth.clamp(_minChat, maxChat), child: chat),
           ],
         ],
       );
