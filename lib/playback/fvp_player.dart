@@ -116,6 +116,8 @@ final class FvpPlayer extends ChangeNotifier {
 
   /// Two jumps cannot happen closer together than this, so a jump that fails
   /// to recover cannot turn into a loop of jumps.
+  /// A broadcast paused longer than this is reopened at its edge on resume.
+  static const _livePauseResync = Duration(seconds: 3);
   static const _liveJumpCooldown = Duration(seconds: 5);
 
   /// The speeds offered, matching what every web player settled on.
@@ -174,6 +176,7 @@ final class FvpPlayer extends ChangeNotifier {
   /// as far as the player can see it.
   Duration _liveEdge = Duration.zero;
   DateTime? _lastLiveJump;
+  DateTime? _livePausedAt;
   Duration _latencyTarget = Preferences.defaultKickLatencyTarget;
   Duration _target = Preferences.defaultKickLatencyTarget;
   DateTime? _catchUpFrom, _driftSince;
@@ -544,6 +547,7 @@ final class FvpPlayer extends ChangeNotifier {
     _isLive = video.isLive;
     _liveEdge = Duration.zero;
     _lastLiveJump = null;
+    _livePausedAt = null;
     _target = _latencyTarget;
     _catchingUp = false;
     _resetCatchUp();
@@ -813,12 +817,29 @@ final class FvpPlayer extends ChangeNotifier {
     // ever stops the ticker again, pressing play brings the clock back.
     // [_startTicker] cancels any existing timer first.
     _startTicker();
+    // A paused broadcast stops reading ahead, so its live edge freezes with it
+    // and nothing here can tell how far behind it fell. Resuming at the old
+    // spot would play the gap; resolving again puts the viewer back at the edge
+    // (and refreshes Kick's ten-minute token as well).
+    final pausedAt = _livePausedAt;
+    _livePausedAt = null;
+    if (_isLive &&
+        pausedAt != null &&
+        DateTime.now().difference(pausedAt) > _livePauseResync &&
+        !_connectionLost) {
+      _connectionLost = true;
+      notifyListeners();
+      return;
+    }
     _player.state = mdk.PlaybackState.playing;
   }
 
   void pause() {
     _resumeAfterPrebuffer = false;
     _prebufferDeadline = null;
+    if (_isLive && _phase == PlaybackPhase.playing) {
+      _livePausedAt ??= DateTime.now();
+    }
     _player.state = mdk.PlaybackState.paused;
   }
 
@@ -912,6 +933,7 @@ final class FvpPlayer extends ChangeNotifier {
     _isLive = false;
     _liveEdge = Duration.zero;
     _lastLiveJump = null;
+    _livePausedAt = null;
     _connectionLost = false;
     _reconnectReason = null;
     _starvedSince = null;
