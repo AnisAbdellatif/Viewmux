@@ -196,6 +196,20 @@ drm-engine-video-enhance:\t1000000 ns
       expect(first.gpuPercent, isNull);
     });
 
+    test('media engine: share of time above the lowest floor', () {
+      ResourceSample m(int s, int busy, int total) => ResourceSample(
+        at: Duration(seconds: s),
+        processes: [proc(1, 0, 0)],
+        mediaEngine: MediaEngineCounters(busyTicks: busy, totalTicks: total),
+      );
+      final u = ResourceUsage.between(m(0, 100, 1000), m(2, 400, 2000), appPid: 1);
+      expect(u.hasMediaEngine, isTrue);
+      expect(u.mediaEnginePercent, closeTo(30, 0.01));
+      expect(ResourceUsage.between(null, m(0, 1, 2), appPid: 1).mediaEnginePercent, isNull);
+      // A counter that went backwards is a different boot of the channel.
+      expect(ResourceUsage.between(m(0, 500, 1000), m(2, 400, 2000), appPid: 1).mediaEnginePercent, isNull);
+    });
+
     test('network: bytes per second, exits and new keys never go negative', () {
       NetworkCounters c(Map<int, ({int received, int sent})> b) =>
           NetworkCounters(systemWide: false, bytes: b);
@@ -231,5 +245,12 @@ drm-engine-video-enhance:\t1000000 ns
     expect(u.cpuPercent, isNotNull);
     expect(a.network, isNotNull);
     expect(a.gpu, isNotNull);
+    // Present on an M-series Mac whose IOReport has the decoder channel; the
+    // reader returns null, not a zero, on one that does not.
+    final media = a.mediaEngine;
+    if (media != null) {
+      expect(media.totalTicks, greaterThan(0));
+      expect(media.busyTicks, inInclusiveRange(0, media.totalTicks));
+    }
   }, skip: !Platform.isMacOS);
 }

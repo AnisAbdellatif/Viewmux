@@ -1287,6 +1287,59 @@ web). The row's `dropsCount` badge is left unset: the rewards controller claims
 anything claimable at once, so it has no count worth showing. Links without native desktop/web screens
 open kick.com externally; the web build omits Settings because it has no settings view.
 
+## Resource monitor
+
+The dialog behind the speed icon in the tab strip: CPU, memory, network, GPU
+and decoder load for the app and the processes it started. `ProcessSampler`
+(`data/services/process_sampler.dart`) reads cumulative counters per OS with no
+plugin; `ResourceUsage.between` (`domain/models/resource_usage.dart`) turns two
+samples into rates, the same way for every figure; `resourceMonitorProvider`
+polls only while the dialog is open (autoDispose, like the follows poll).
+
+**Every figure is a difference of two cumulative counters.** CPU time, GPU time,
+network bytes: none of the OSes offers a trustworthy instant value. A counter
+that went backwards is a reused pid or a restarted channel and reads as
+unknown, never as zero. `null` is "not measured yet" or "this OS cannot say";
+a column or tile is left out when the OS never will, so a dash is not a promise.
+
+**Where each number comes from, and what it is not.**
+- macOS: `ps` (RSS, CPU time), `nettop -P -L 1` (per-process network, no root),
+  `ioreg -c IOAccelerator` (per-client `accumulatedGPUTime`, what Activity
+  Monitor's GPU column reads). `ps`'s `%cpu` is a lifetime decay, not current
+  load, which is why `time` is differenced instead.
+- Linux: `/proc/<pid>/stat` and `status` (not `statm`: the page size is not 4 KiB
+  everywhere), DRM `fdinfo` for GPU and decode (kernel 5.19+; dedupe by
+  `drm-client-id`). NVIDIA's proprietary driver exposes none: no column.
+- Windows: one PowerShell `-EncodedCommand` for `Win32_Process`, adapter
+  statistics and the `GPUEngine` WMI class (not `Get-Counter`, whose paths are
+  translated on non-English Windows). Percentages are integrated into time so
+  the one derivation serves all three.
+- Network is per-app only on macOS. Linux and Windows report the whole machine
+  and the dialog says so; per-process there needs root or ETW.
+
+**There is no per-process video-decode counter on macOS, and decoder power is
+zero on M5.** The Energy Model channels `VDEC` and `AVE` read 0 mJ while a 4K
+HEVC stream is hardware-decoded on an M5; `ioreg`'s `AppleAVDUserClient` names
+an owning pid but carries no usage; `powermetrics` needs root and lists no
+decoder. What does move is IOReport's `PMP` / `SOC Floor` / `AVD` state channel
+(`MediaEngineReader`, `dart:ffi` into `libIOReport.dylib`, a private framework):
+the share of time the decoder asks for more than the lowest SoC voltage floor.
+Measured: about 4% idle, 34-36% while ffmpeg decoded a 4K60 HEVC file through
+VideoToolbox. It is whole-machine and an activity signal, not a utilization:
+there is no known ceiling to call it saturated, so the dialog says "activity
+estimate". The framework is undocumented; the reader returns null on a chip or
+macOS without the channel, and the tile then does not appear. Do not turn it
+into a per-app figure or a percentage of capacity.
+
+**GPU time does not include hardware decode on macOS.** A hardware-decoded video
+costs the media engine, not the GPU engines, so GPU reads near zero during
+playback. That is correct, and why the decoder tile exists.
+
+**Stalls are counted, never explained.** `PlaybackStats.stallCount` is the
+number of runs of ticks where the position stood still on a stream that should
+move; it says nothing of whether the network or the decoder caused it, and the
+stats panel must not claim either.
+
 ## Icons
 
 The two platforms work nothing alike, and the Linux half is easy to get wrong.

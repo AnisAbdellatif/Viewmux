@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import '../../domain/models/resource_usage.dart';
+import 'media_engine_reader.dart';
 
 /// Reads CPU time, memory and network counters for this app's process tree.
 ///
@@ -54,6 +55,9 @@ String _basename(String path) {
 final class MacProcessSampler implements ProcessSampler {
   final _clock = Stopwatch()..start();
 
+  /// Null on a Mac where IOReport does not have the decoder channel.
+  final _media = MediaEngineReader.open();
+
   @override
   Future<ResourceSample> sample(int rootPid) async {
     // `nettop` without -p lists every process, which is what lets the two
@@ -100,6 +104,7 @@ final class MacProcessSampler implements ProcessSampler {
       gpu: gpuResult != null && gpuResult.exitCode == 0
           ? parseIoregGpu('${gpuResult.stdout}')
           : null,
+      mediaEngine: _media?.read(),
     );
   }
 }

@@ -84,6 +84,14 @@ class _Content extends StatelessWidget {
                     : formatPercent(usage.decodePercent!),
                 caption: 'Hardware decoder',
               ),
+            if (usage.hasMediaEngine)
+              _Stat(
+                label: 'Video decoder',
+                value: usage.mediaEnginePercent == null
+                    ? 'Measuring…'
+                    : formatPercent(usage.mediaEnginePercent!),
+                caption: 'Whole machine, activity estimate',
+              ),
             _Stat(label: 'Memory', value: formatBytes(usage.rssBytes)),
             _Stat(
               label: 'Network',

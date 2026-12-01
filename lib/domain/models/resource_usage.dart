@@ -59,6 +59,17 @@ final class GpuCounters {
   final int? deviceUtilizationPercent;
 }
 
+/// How long the Apple video decoder has asked for more than its lowest voltage
+/// floor, against all the time measured: cumulative, in the OS's own ticks, so
+/// only their ratio between two samples means anything. System-wide, and an
+/// activity signal, not a utilization. See `MediaEngineReader`.
+final class MediaEngineCounters {
+  const MediaEngineCounters({required this.busyTicks, required this.totalTicks});
+
+  final int busyTicks;
+  final int totalTicks;
+}
+
 /// What the sampler read at [at], a monotonic offset, for the app's process
 /// and every descendant of it (yt-dlp, the managed browser).
 final class ResourceSample {
@@ -67,12 +78,14 @@ final class ResourceSample {
     required this.processes,
     this.network,
     this.gpu,
+    this.mediaEngine,
   });
 
   final Duration at;
   final List<ProcessSample> processes;
   final NetworkCounters? network;
   final GpuCounters? gpu;
+  final MediaEngineCounters? mediaEngine;
 }
 
 final class ProcessUsage {
@@ -126,6 +139,8 @@ final class ResourceUsage {
     this.gpuDevicePercent,
     this.hasDecode = false,
     this.decodePercent,
+    this.hasMediaEngine = false,
+    this.mediaEnginePercent,
   });
 
   /// The app first, then its children by memory, largest first.
@@ -144,6 +159,12 @@ final class ResourceUsage {
 
   final bool hasDecode;
   final double? decodePercent;
+
+  /// Where the OS has no per-process decoder load, a whole-machine activity
+  /// figure for the video decoder instead (macOS). Never both with
+  /// [hasDecode], and never presented as this app's own.
+  final bool hasMediaEngine;
+  final double? mediaEnginePercent;
 
   /// Rates are differences, so this needs the sample before [current]; with
   /// none, CPU and network come out null rather than zero.
@@ -183,6 +204,15 @@ final class ResourceUsage {
       return (now - old).inMicroseconds * 100 / elapsed.inMicroseconds;
     }
 
+    double? mediaOf() {
+      final a = previous?.mediaEngine;
+      final b = current.mediaEngine;
+      if (a == null || b == null) return null;
+      final total = b.totalTicks - a.totalTicks;
+      final busy = b.busyTicks - a.busyTicks;
+      return total <= 0 || busy < 0 ? null : busy * 100 / total;
+    }
+
     final rows = [
       for (final p in current.processes)
         ProcessUsage(
@@ -220,6 +250,8 @@ final class ResourceUsage {
           ? null
           : gpuMeasured.reduce((a, b) => a + b),
       gpuDevicePercent: current.gpu?.deviceUtilizationPercent,
+      hasMediaEngine: current.mediaEngine != null,
+      mediaEnginePercent: mediaOf(),
       hasDecode: current.gpu?.decodeTime != null,
       decodePercent: decodeMeasured.isEmpty
           ? null

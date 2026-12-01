@@ -93,10 +93,10 @@ class _StatsPanelState extends ConsumerState<StatsPanel> {
         ('Cached regions', _cached(stats)),
         ('Position', '${_clock(stats.position)} / ${_clock(stats.duration)}'),
       ],
-      ('Stalled (total)', _seconds(stats.stalledTotal)),
+      ('Stalled (total)', _stalled(stats.stalledTotal, stats.stallCount)),
       (
         'Stalled (last ${stats.stallWindow.inSeconds} s)',
-        _seconds(stats.stalledRecent),
+        _stalled(stats.stalledRecent, stats.stallCountRecent),
       ),
       ('Volume', '${(stats.volume * 100).round()}%'),
       // Only when it is not normal: a row that always reads 1x is noise, but
@@ -256,6 +256,9 @@ class _StatsPanelState extends ConsumerState<StatsPanel> {
   static String _mbps(double kbps) => kbps >= 1000
       ? '${(kbps / 1000).toStringAsFixed(1)} Mbps'
       : '${kbps.round()} kbps';
+
+  static String _stalled(Duration d, int count) =>
+      '${_seconds(d)} · $count ${count == 1 ? 'stall' : 'stalls'}';
 
   static String _seconds(Duration d) =>
       '${(d.inMilliseconds / 1000).toStringAsFixed(1)} s';
