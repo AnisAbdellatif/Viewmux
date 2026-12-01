@@ -1312,6 +1312,19 @@ null is a real value for each of them — no cap, original audio, anonymous,
 unlimited cache. `test/preferences_copy_with_test.dart` pins that distinction
 down; run it after touching the class.
 
+## Golden tests (UI snapshots)
+
+`test/golden/` renders widgets headlessly to PNGs in `test/golden/goldens/`,
+named by area (`chat_`, `kick_`, `shell_`, `settings_`). To see a UI change:
+`flutter test --update-goldens --tags golden test/golden/<file>` and open the
+PNG; no app launch, no screen capture. `expectGolden` in `golden_harness.dart`
+wraps a widget in the app theme; `flutter_test_config.dart` loads Roboto and
+the Material icon font from the SDK, since flutter_test otherwise draws text
+as Ahem blocks. Goldens are tagged `golden` and **macOS-only**: text
+rasterisation differs per OS, so CI runs `flutter test --exclude-tags golden`.
+A changed golden in a diff is the visual change; commit the PNG with it. New
+visual widget: add a case to the area's file.
+
 ## Build notes
 
 - **Keep the project on a short path on Windows.** MSBuild's FileTracker gives

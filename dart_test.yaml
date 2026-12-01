@@ -1,0 +1,4 @@
+tags:
+  golden:
+    # Pixel output differs per OS (text rasterisation), so CI runs
+    # `flutter test --exclude-tags golden`; goldens are made and checked on macOS.

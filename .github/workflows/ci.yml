@@ -21,7 +21,7 @@ jobs:
       - run: flutter pub get
       # Infos are the Flutter-3.47 material.dart deprecation; warnings/errors still fail.
       - run: flutter analyze --no-fatal-infos
-      - run: flutter test
+      - run: flutter test --exclude-tags golden
 
   scripts:
     runs-on: ubuntu-latest
