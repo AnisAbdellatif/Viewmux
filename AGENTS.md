@@ -686,7 +686,7 @@ runs `setBufferRange(min: 0, max: 0, drop: true)`, which libmdk documents as
 "keep at most one key frame". Kick's 2-second segments arrive whole, and the
 kick_player prototype measured that dropping — even fvp's gentler
 `lowLatency: 2`, a 1-second cap with drop — starves between segments: the
-picture stutters and the audio cuts. Kick gets `min: 0, max: 4000` with no
+picture stutters and the audio cuts. Kick gets `min: 2000, max: 4000` with no
 drop (what `lowLatency: 1` leaves), and a 10-second live-lag jump instead of
 5, because a healthy Kick stream already sits four to six seconds behind
 what it has read. Both branch on `ResolvedVideo.site` in `FvpPlayer`.

@@ -99,6 +99,7 @@ final class FvpPlayer extends ChangeNotifier {
   /// What a Kick broadcast may hold ahead of the picture. libmdk's own
   /// default, and what fvp's `lowLatency: 1` leaves in place.
   static const _kickLiveBufferMax = Duration(seconds: 4);
+  static const _kickLiveBufferMin = Duration(seconds: 2);
 
   /// Catch-up, the desktop twin of the web player's: a broadcast that has
   /// settled further behind its newest data than the latency target is played
@@ -663,9 +664,17 @@ final class FvpPlayer extends ChangeNotifier {
       // stutters and the audio cuts. Measured in the kick_player prototype;
       // `min: 0` with libmdk's default ceiling and no dropping played clean.
       // Twitch is served from the same AWS IVS stack and will want the same.
+      //
+      // `min` is not 0: libmdk resumes from a stall as soon as `min` is
+      // buffered, so 0 meant resuming on the first packet, draining, and
+      // stalling again at every segment boundary. Waiting for a cushion trades
+      // a little latency for a clean refill. Unverified on a live channel.
       _player
         ..setProperty('demux.buffer.ranges', '0')
-        ..setBufferRange(min: 0, max: _kickLiveBufferMax.inMilliseconds);
+        ..setBufferRange(
+          min: _kickLiveBufferMin.inMilliseconds,
+          max: _kickLiveBufferMax.inMilliseconds,
+        );
       return;
     }
     if (_isLive) {
