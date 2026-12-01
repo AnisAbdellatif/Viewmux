@@ -1,0 +1,151 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:viewmux/data/services/process_sampler.dart';
+import 'package:viewmux/domain/models/resource_usage.dart';
+import 'package:viewmux/ui/resources/format.dart';
+
+ProcessSample proc(int pid, int ppid, int cpuMs, {int rss = 1024}) =>
+    ProcessSample(
+      pid: pid,
+      parentPid: ppid,
+      name: 'p$pid',
+      rssBytes: rss,
+      cpuTime: Duration(milliseconds: cpuMs),
+    );
+
+void main() {
+  group('parsers', () {
+    test('ps: path with spaces, every time form', () {
+      final out = '''
+    1     0  18464  10:59.38 /sbin/launchd
+  337   100   1408   1:02:03.50 /Applications/Libre Wolf.app/Contents/MacOS/librewolf
+  338   100   1408   2-01:00:00 /usr/bin/x
+''';
+      final p = parsePs(out);
+      expect(p.map((e) => e.pid), [1, 337, 338]);
+      expect(p[1].name, 'librewolf');
+      expect(p[1].parentPid, 100);
+      expect(p[0].rssBytes, 18464 * 1024);
+      expect(p[0].cpuTime, const Duration(minutes: 10, seconds: 59, milliseconds: 380));
+      expect(p[1].cpuTime, const Duration(hours: 1, minutes: 2, seconds: 3, milliseconds: 500));
+      expect(p[2].cpuTime, const Duration(days: 2, hours: 1));
+    });
+
+    test('nettop: header skipped, dotted names split at the last dot', () {
+      final m = parseNettop(',bytes_in,bytes_out,\ncurl.16992,840345,520,\nMy.App.7,1,2,\n');
+      expect(m[16992], (received: 840345, sent: 520));
+      expect(m[7], (received: 1, sent: 2));
+      expect(m.length, 2);
+    });
+
+    test('proc stat: name with spaces and parentheses', () {
+      final s = parseProcStat(
+        '42 (my (odd) name) S 7 42 42 0 -1 4194560 100 0 0 0 150 50 0 0 20 0 1 0 1 1 1',
+      )!;
+      expect(s.pid, 42);
+      expect(s.parentPid, 7);
+      expect(s.name, 'my (odd) name');
+      expect(s.cpuTime, const Duration(seconds: 2)); // (150+50) ticks of 10 ms
+      expect(parseProcStat(null), isNull);
+    });
+
+    test('proc status, net/dev', () {
+      expect(parseVmRss('Name:\tx\nVmRSS:\t   2048 kB\n'), 2048 * 1024);
+      expect(parseVmRss('Name:\tkthreadd\n'), isNull);
+      const dev = '''
+Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo: 1000 1 0 0 0 0 0 0 1000 1 0 0 0 0 0 0
+  eth0: 500 5 0 0 0 0 0 0 70 2 0 0 0 0 0 0
+  eth1: 5 5 0 0 0 0 0 0 3 2 0 0 0 0 0 0
+''';
+      expect(parseProcNetDev(dev), (received: 505, sent: 73));
+    });
+
+    test('windows rows', () {
+      final (p, n) = parseWindows(
+        'P,10,4,2048,20000000,Viewmux.exe\nP,11,10,100,10000,a,b.exe\nP,0,0,,0,Idle\nN,100,50\n',
+      );
+      expect(p.map((e) => e.pid), [10, 11]);
+      expect(p[0].cpuTime, const Duration(seconds: 2));
+      expect(p[1].name, 'a,b.exe');
+      expect(n!.systemWide, isTrue);
+      expect(n.bytes[0], (received: 100, sent: 50));
+    });
+
+    test('tree: descendants only', () {
+      final t = descendantsOf(10, [proc(10, 1, 0), proc(11, 10, 0), proc(12, 11, 0), proc(13, 1, 0)]);
+      expect(t.map((e) => e.pid).toSet(), {10, 11, 12});
+      expect(descendantsOf(99, [proc(10, 1, 0)]), isEmpty);
+    });
+  });
+
+  group('ResourceUsage.between', () {
+    ResourceSample at(int s, List<ProcessSample> p, [NetworkCounters? n]) =>
+        ResourceSample(at: Duration(seconds: s), processes: p, network: n);
+
+    test('first sample: sizes known, rates unknown', () {
+      final u = ResourceUsage.between(null, at(0, [proc(1, 0, 0, rss: 5)]), appPid: 1);
+      expect(u.rssBytes, 5);
+      expect(u.cpuPercent, isNull);
+      expect(u.network, isNull);
+    });
+
+    test('cpu is a percent of one core, sorted app first then by memory', () {
+      final u = ResourceUsage.between(
+        at(0, [proc(1, 0, 0, rss: 1), proc(2, 1, 0, rss: 9), proc(3, 1, 0, rss: 5)]),
+        at(2, [proc(1, 0, 1000, rss: 1), proc(2, 1, 4000, rss: 9), proc(3, 1, 0, rss: 5)]),
+        appPid: 1,
+      );
+      expect(u.processes.map((e) => e.pid), [1, 2, 3]);
+      expect(u.processes[0].cpuPercent, closeTo(50, 0.01));
+      expect(u.processes[1].cpuPercent, closeTo(200, 0.01));
+      expect(u.cpuPercent, closeTo(250, 0.01));
+    });
+
+    test('a reused pid and a new pid have no cpu figure', () {
+      final u = ResourceUsage.between(
+        at(0, [proc(1, 0, 5000)]),
+        at(1, [proc(1, 0, 10), proc(2, 1, 10)]),
+        appPid: 1,
+      );
+      expect(u.cpuPercent, isNull);
+    });
+
+    test('network: bytes per second, exits and new keys never go negative', () {
+      NetworkCounters c(Map<int, ({int received, int sent})> b) =>
+          NetworkCounters(systemWide: false, bytes: b);
+      final u = ResourceUsage.between(
+        at(0, [proc(1, 0, 0)], c({1: (received: 1000, sent: 100), 2: (received: 50, sent: 0)})),
+        at(2, [proc(1, 0, 0)], c({1: (received: 5000, sent: 300), 3: (received: 9999, sent: 9999)})),
+        appPid: 1,
+      );
+      expect(u.network!.downBytesPerSecond, 2000);
+      expect(u.network!.upBytesPerSecond, 100);
+    });
+  });
+
+  test('formatting', () {
+    expect(formatBytes(512), '512 B');
+    expect(formatBytes(1536), '1.50 KB');
+    expect(formatBytes(312 * 1024 * 1024), '312 MB');
+    expect(formatRate(2 * 1024 * 1024), '2.00 MB/s');
+    expect(formatPercent(7.25), '7.3%'); // 7.25 rounds to even in binary
+    expect(formatPercent(120), '120%');
+  });
+
+  // The real OS, once: proves the macOS tools' output still matches the
+  // parsers. Skipped elsewhere; Linux and Windows are covered by fixtures only.
+  test('macOS sampler sees this process', () async {
+    final s = MacProcessSampler();
+    final a = await s.sample(pid);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    final b = await s.sample(pid);
+    expect(a.processes.map((p) => p.pid), contains(pid));
+    expect(a.processes.first.rssBytes, greaterThan(0));
+    final u = ResourceUsage.between(a, b, appPid: pid);
+    expect(u.cpuPercent, isNotNull);
+    expect(a.network, isNotNull);
+  }, skip: !Platform.isMacOS);
+}
