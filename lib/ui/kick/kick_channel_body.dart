@@ -73,6 +73,10 @@ class _KickChannelBodyState extends State<KickChannelBody> {
           Expanded(
             child: ListView(
               primary: false,
+              // A lazy list disposes the stage once it scrolls out of the
+              // cache, which stopped the stream and reloaded it on the way
+              // back. The page is a handful of widgets; build them all.
+              scrollCacheExtent: const ScrollCacheExtent.pixels(double.infinity),
               children: [
                 Stack(
                   children: [
