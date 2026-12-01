@@ -122,9 +122,8 @@ final class WebKickApi implements KickChannelSource {
     final json = await _getJson(
       'https://kick.com/api/v1/video/${Uri.encodeComponent(uuid)}',
     );
-    final ls = json is Map ? json['livestream'] : null;
-    return ls is Map && ls['thumbnail'] is String
-        ? ls['thumbnail'] as String
+    return json is Map<String, Object?>
+        ? KickVideo.fromJson(_flattenVideo(json))?.thumbnailUrl
         : null;
   }
 
@@ -180,6 +179,7 @@ final class WebKickApi implements KickChannelSource {
       'duration_ms': ls['duration'],
       'views': v['views'] ?? (single ? null : nested['views']),
       'category': cat is Map ? cat['name'] : null,
+      'thumbnail_url': single ? ls['thumbnail'] : null,
       'language': ls['language'],
       'channel_slug': channel['slug'],
       'channel_name': user['username'],

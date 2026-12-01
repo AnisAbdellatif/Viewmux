@@ -353,10 +353,10 @@ packages:
     dependency: "direct main"
     description:
       name: kicksdk
-      sha256: "6fbe0b21fd729f29785dbade19dcb996cfc258bfc097b55bb8d25c911e57a79f"
+      sha256: "931bd66a733c04d011b70e37dc2c60cfce63062e0ed47b3222d9a51a7051d003"
       url: "https://pub.dev"
     source: hosted
-    version: "0.4.0-beta.6"
+    version: "0.4.0-beta.7"
   leak_tracker:
     dependency: transitive
     description:

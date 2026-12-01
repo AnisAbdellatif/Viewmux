@@ -652,11 +652,14 @@ gated on liveness, not on the site alone. The page has no chat column: chat
 replay is not implemented, and opening live chat beside a recording would be
 wrong. The web build plays the master directly, not through server/.
 
-**Kick's video list has no per-video thumbnail.** `/api/v2/channels/<slug>/
-videos` puts the channel's *current* live preview in every item's
-`thumbnail`, identical across the list, and the single answer's is a signed S3
-URL that expires in 300 seconds. The cards draw a placeholder for that reason;
-do not "fix" it with either URL. `duration` is milliseconds; the list's
+**Kick's video list has no per-video thumbnail; the single answer does.**
+`/api/v2/channels/<slug>/videos` puts the channel's *current* live preview in
+every item's `thumbnail`, identical across the list (kicksdk leaves it out).
+`/api/v1/video/<uuid>` carries the video's own, a signed S3 URL that expires in
+300 seconds: `KickChannelSource.videoThumbnail` reads it (kicksdk's
+`ChannelVideo.thumbnail_url`), `kickVideoThumbnailProvider` fetches it once per
+video and the cards draw it, falling back to the placeholder when it is
+missing or fails. Don't cache the URL itself, only the decoded image. `duration` is milliseconds; the list's
 `start_time` has no zone and is UTC (`parseKickTime`), the single answer's
 has one. The two answers nest the stream and the video the opposite way
 round; kicksdk's `ChannelVideo` flattens both (and `_flattenVideo` on web).

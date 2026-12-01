@@ -14,6 +14,7 @@ final class KickVideo {
     this.duration,
     this.views,
     this.category,
+    this.thumbnailUrl,
   });
 
   final String uuid;
@@ -30,6 +31,11 @@ final class KickVideo {
   final Duration? duration;
   final int? views;
   final String? category;
+
+  /// This video's own preview: a signed address that expires after 300
+  /// seconds, and only the single-video answer has it (a list's is the
+  /// channel's live preview, which kicksdk leaves out). Fetch it at once.
+  final String? thumbnailUrl;
 
   MediaRef get ref => MediaRef.kickVideo(uuid, channel: channel);
 
@@ -59,6 +65,7 @@ final class KickVideo {
       },
       views: (j['views'] as num?)?.toInt(),
       category: j['category'] as String?,
+      thumbnailUrl: j['thumbnail_url'] as String?,
     );
   }
 
