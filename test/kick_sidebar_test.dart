@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:viewmux/domain/models/kick_follow.dart';
 import 'package:viewmux/ui/kick/kick_sidebar.dart';
@@ -8,7 +9,8 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      MaterialApp(
+      ProviderScope(
+        child: MaterialApp(
         home: Scaffold(
           body: KickSidebar(
             expanded: true,
@@ -32,6 +34,7 @@ void main() {
             onSelect: (_) {},
           ),
         ),
+      ),
       ),
     );
     await tester.pumpAndSettle();
