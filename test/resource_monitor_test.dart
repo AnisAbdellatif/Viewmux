@@ -63,6 +63,26 @@ Inter-|   Receive                                                |  Transmit
       expect(parseProcNetDev(dev), (received: 505, sent: 73));
     });
 
+    test('ioreg gpu: clients of one pid add up, device load read', () {
+      const out = '''
++-o AGXAcceleratorG17G <class AGXAcceleratorG17G, id 0x1, registered>
+  | "PerformanceStatistics" = {"Tiler Utilization %"=8,"Device Utilization %"=50}
+  +-o AGXDeviceUserClient <class AGXDeviceUserClient, id 0x2>
+  | "AppUsage" = ({"API"="Metal","lastSubmittedTime"=1,"accumulatedGPUTime"=2000000},{"API"="Metal","accumulatedGPUTime"=1000000})
+  | "IOUserClientCreator" = "pid 410, WindowServer"
+  +-o AGXDeviceUserClient <class AGXDeviceUserClient, id 0x3>
+  | "AppUsage" = ({"API"="Metal","accumulatedGPUTime"=3000000})
+  | "IOUserClientCreator" = "pid 410, WindowServer"
+  +-o AGXDeviceUserClient <class AGXDeviceUserClient, id 0x4>
+  | "AppUsage" = ()
+  | "IOUserClientCreator" = "pid 415, runningboardd"
+''';
+      final g = parseIoregGpu(out);
+      expect(g.busyTime[410], const Duration(milliseconds: 6));
+      expect(g.busyTime[415], Duration.zero);
+      expect(g.deviceUtilizationPercent, 50);
+    });
+
     test('windows rows', () {
       final (p, n) = parseWindows(
         'P,10,4,2048,20000000,Viewmux.exe\nP,11,10,100,10000,a,b.exe\nP,0,0,,0,Idle\nN,100,50\n',
@@ -113,6 +133,27 @@ Inter-|   Receive                                                |  Transmit
       expect(u.cpuPercent, isNull);
     });
 
+    test('gpu: percent of one second, no client reads zero', () {
+      ResourceSample g(int s, Map<int, Duration> t) => ResourceSample(
+        at: Duration(seconds: s),
+        processes: [proc(1, 0, 0), proc(2, 1, 0)],
+        gpu: GpuCounters(busyTime: t, deviceUtilizationPercent: 40),
+      );
+      final u = ResourceUsage.between(
+        g(0, {1: const Duration(seconds: 1)}),
+        g(2, {1: const Duration(seconds: 2)}),
+        appPid: 1,
+      );
+      expect(u.hasGpu, isTrue);
+      expect(u.processes[0].gpuPercent, closeTo(50, 0.01));
+      expect(u.processes[1].gpuPercent, 0);
+      expect(u.gpuPercent, closeTo(50, 0.01));
+      expect(u.gpuDevicePercent, 40);
+      final first = ResourceUsage.between(null, g(0, {}), appPid: 1);
+      expect(first.hasGpu, isTrue);
+      expect(first.gpuPercent, isNull);
+    });
+
     test('network: bytes per second, exits and new keys never go negative', () {
       NetworkCounters c(Map<int, ({int received, int sent})> b) =>
           NetworkCounters(systemWide: false, bytes: b);
@@ -147,5 +188,6 @@ Inter-|   Receive                                                |  Transmit
     final u = ResourceUsage.between(a, b, appPid: pid);
     expect(u.cpuPercent, isNotNull);
     expect(a.network, isNotNull);
+    expect(a.gpu, isNotNull);
   }, skip: !Platform.isMacOS);
 }

@@ -65,6 +65,16 @@ class _Content extends StatelessWidget {
                   : formatPercent(usage.cpuPercent!),
               caption: '100% = one core',
             ),
+            if (usage.hasGpu)
+              _Stat(
+                label: 'GPU',
+                value: usage.gpuPercent == null
+                    ? 'Measuring…'
+                    : formatPercent(usage.gpuPercent!),
+                caption: usage.gpuDevicePercent == null
+                    ? null
+                    : 'Whole GPU ${usage.gpuDevicePercent}%',
+              ),
             _Stat(label: 'Memory', value: formatBytes(usage.rssBytes)),
             _Stat(
               label: 'Network',
@@ -84,18 +94,21 @@ class _Content extends StatelessWidget {
         Flexible(
           child: SingleChildScrollView(
             child: Table(
-              columnWidths: const {
-                1: FixedColumnWidth(70),
-                2: FixedColumnWidth(80),
-                3: FixedColumnWidth(100),
+              columnWidths: {
+                1: const FixedColumnWidth(70),
+                2: const FixedColumnWidth(70),
+                if (usage.hasGpu) 3: const FixedColumnWidth(70),
+                if (usage.hasGpu) 4: const FixedColumnWidth(90),
+                if (!usage.hasGpu) 3: const FixedColumnWidth(100),
               },
               children: [
-                const TableRow(
+                TableRow(
                   children: [
-                    _Cell('Process', header: true),
-                    _Cell('PID', header: true, end: true),
-                    _Cell('CPU', header: true, end: true),
-                    _Cell('Memory', header: true, end: true),
+                    const _Cell('Process', header: true),
+                    const _Cell('PID', header: true, end: true),
+                    const _Cell('CPU', header: true, end: true),
+                    if (usage.hasGpu) const _Cell('GPU', header: true, end: true),
+                    const _Cell('Memory', header: true, end: true),
                   ],
                 ),
                 for (final p in usage.processes)
@@ -107,6 +120,11 @@ class _Content extends StatelessWidget {
                         p.cpuPercent == null ? '—' : formatPercent(p.cpuPercent!),
                         end: true,
                       ),
+                      if (usage.hasGpu)
+                        _Cell(
+                          p.gpuPercent == null ? '—' : formatPercent(p.gpuPercent!),
+                          end: true,
+                        ),
                       _Cell(formatBytes(p.rssBytes), end: true),
                     ],
                   ),
@@ -116,7 +134,8 @@ class _Content extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         Text(
-          'This app and the programs it started. Memory is resident size.',
+          'This app and the programs it started. Memory is resident size. '
+          'GPU counts graphics work; hardware video decode may not show in it.',
           style: Theme.of(context).textTheme.bodySmall,
         ),
       ],

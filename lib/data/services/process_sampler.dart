@@ -66,6 +66,15 @@ final class MacProcessSampler implements ProcessSampler {
       '-J',
       'bytes_in,bytes_out',
     ]).then<ProcessResult?>((r) => r, onError: (_) => null);
+    // The driver's per-client counters, what Activity Monitor's GPU column
+    // reads. No privileges, unlike `powermetrics`. Costs the GPU figures only.
+    final gpu = Process.run('ioreg', [
+      '-c',
+      'IOAccelerator',
+      '-r',
+      '-l',
+      '-w0',
+    ]).then<ProcessResult?>((r) => r, onError: (_) => null);
     final ps = await Process.run('ps', ['-axo', 'pid=,ppid=,rss=,time=,comm=']);
     if (ps.exitCode != 0) throw ProcessException('ps', [], '${ps.stderr}');
     final at = _clock.elapsed;
@@ -83,8 +92,60 @@ final class MacProcessSampler implements ProcessSampler {
         },
       );
     }
-    return ResourceSample(at: at, processes: tree, network: counters);
+    final gpuResult = await gpu;
+    return ResourceSample(
+      at: at,
+      processes: tree,
+      network: counters,
+      gpu: gpuResult != null && gpuResult.exitCode == 0
+          ? parseIoregGpu('${gpuResult.stdout}')
+          : null,
+    );
   }
+}
+
+final _gpuCreator = RegExp(r'"IOUserClientCreator" = "pid (\d+),');
+final _gpuTime = RegExp(r'"accumulatedGPUTime"=(\d+)');
+final _gpuDevice = RegExp(r'"Device Utilization %"=(\d+)');
+
+/// `ioreg -c IOAccelerator -r -l -w0`. Each `+-o` node is one driver client;
+/// its `AppUsage` line lists per-API GPU time in nanoseconds and its
+/// `IOUserClientCreator` names the owning pid. A process can hold several
+/// clients, so times add up. Time of clients that have closed is gone with
+/// them, which a difference of two samples simply reads as no GPU use.
+GpuCounters parseIoregGpu(String out) {
+  final byPid = <int, Duration>{};
+  int? pid;
+  var nanos = 0;
+  void commit() {
+    if (pid != null) {
+      byPid.update(
+        pid!,
+        (d) => d + Duration(microseconds: nanos ~/ 1000),
+        ifAbsent: () => Duration(microseconds: nanos ~/ 1000),
+      );
+    }
+    pid = null;
+    nanos = 0;
+  }
+
+  for (final line in const LineSplitter().convert(out)) {
+    if (line.contains('+-o ')) {
+      commit();
+    } else if (_gpuCreator.firstMatch(line) case final m?) {
+      pid = int.parse(m[1]!);
+    } else if (line.contains('"AppUsage"')) {
+      for (final m in _gpuTime.allMatches(line)) {
+        nanos += int.parse(m[1]!);
+      }
+    }
+  }
+  commit();
+  final device = _gpuDevice.firstMatch(out);
+  return GpuCounters(
+    busyTime: byPid,
+    deviceUtilizationPercent: device == null ? null : int.parse(device[1]!),
+  );
 }
 
 final _psLine = RegExp(r'^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.+?)\s*$');
