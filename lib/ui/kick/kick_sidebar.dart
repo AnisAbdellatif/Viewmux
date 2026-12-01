@@ -1,7 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/kick_follow.dart';
 import 'kick_theme.dart';
+
+/// The desktop viewer's choice for the rail (null: follow the window width).
+/// Held above the channel view, which is rebuilt on every channel jump.
+final class SidebarExpanded extends Notifier<bool?> {
+  @override
+  bool? build() => null;
+  void set(bool v) => state = v;
+}
+
+final sidebarExpandedProvider = NotifierProvider<SidebarExpanded, bool?>(
+  SidebarExpanded.new,
+);
 
 /// kick.com's left rail: navigation, the channels the viewer follows (live
 /// first) and the recommended ones. Data and navigation come in as arguments,

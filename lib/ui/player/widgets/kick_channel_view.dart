@@ -65,7 +65,6 @@ class KickChannelView extends ConsumerStatefulWidget {
 
 class _KickChannelViewState extends ConsumerState<KickChannelView> {
   bool _chatOpen = true;
-  bool? _expanded;
 
   Future<void> _findChannel() async {
     final slug = await showKickFindChannelDialog(context);
@@ -87,7 +86,7 @@ class _KickChannelViewState extends ConsumerState<KickChannelView> {
       child: LayoutBuilder(
         builder: (context, box) {
           final desktop = box.maxWidth >= 1024;
-          final expanded = _expanded ?? box.maxWidth >= 1280;
+          final expanded = ref.watch(sidebarExpandedProvider) ?? box.maxWidth >= 1280;
           final chat = widget._page == _Page.video
               ? null
               : KickChatPanel(
@@ -111,7 +110,7 @@ class _KickChannelViewState extends ConsumerState<KickChannelView> {
                             ? 'Collapse navigation'
                             : 'Expand navigation',
                         icon: const Icon(Icons.menu),
-                        onPressed: () => setState(() => _expanded = !expanded),
+                        onPressed: () => ref.read(sidebarExpandedProvider.notifier).set(!expanded),
                       ),
                     KickLogo(compact: box.maxWidth < 768),
                     Expanded(
