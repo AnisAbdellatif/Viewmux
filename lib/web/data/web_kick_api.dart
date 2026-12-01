@@ -117,6 +117,17 @@ final class WebKickApi implements KickChannelSource {
     ];
   }
 
+  @override
+  Future<String?> videoThumbnail(String uuid) async {
+    final json = await _getJson(
+      'https://kick.com/api/v1/video/${Uri.encodeComponent(uuid)}',
+    );
+    final ls = json is Map ? json['livestream'] : null;
+    return ls is Map && ls['thumbnail'] is String
+        ? ls['thumbnail'] as String
+        : null;
+  }
+
   /// Throws [WebKickException] when the video is unknown or unplayable.
   Future<WebKickStream> resolveVideo(String uuid) async {
     final json = await _getJson(

@@ -135,6 +135,23 @@ final class KickApiClient implements KickChannelSource {
     ];
   }
 
+  // shortcut: read here because kicksdk's ChannelVideo drops `thumbnail`; move upstream.
+  @override
+  Future<String?> videoThumbnail(String uuid) async {
+    final body = await _get(
+      Uri.https('kick.com', '/api/v1/video/$uuid'),
+      accept: 'application/json',
+      notFound: true,
+    );
+    final json = jsonDecode(body);
+    final ls = json is Map ? json['livestream'] : null;
+    return ls is Map &&
+            ls['thumbnail'] is String &&
+            (ls['thumbnail'] as String).isNotEmpty
+        ? ls['thumbnail'] as String
+        : null;
+  }
+
   /// A past broadcast, as the player opens it: the recording's own variants,
   /// muxed like a live stream's, but a video — seekable, with an end.
   Future<ResolvedVideo> resolveVideo(String uuid) async {

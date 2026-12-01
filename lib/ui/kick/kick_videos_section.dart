@@ -53,10 +53,15 @@ class KickVideosSection extends ConsumerWidget {
               mainAxisSpacing: 16,
             ),
             itemCount: math.min(value.length, latestShown),
-            itemBuilder: (_, i) => KickVideoCard(
-              video: value[i],
-              current: value[i].uuid == currentUuid,
-              onOpen: () => onOpen(value[i]),
+            itemBuilder: (_, i) => Consumer(
+              builder: (_, ref, _) => KickVideoCard(
+                video: value[i],
+                thumbnailUrl: ref
+                    .watch(kickVideoThumbnailProvider(value[i].uuid))
+                    .value,
+                current: value[i].uuid == currentUuid,
+                onOpen: () => onOpen(value[i]),
+              ),
             ),
           ),
           AsyncError(:final error) => Row(

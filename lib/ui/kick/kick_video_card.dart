@@ -8,6 +8,7 @@ class KickVideoCard extends StatelessWidget {
   const KickVideoCard({
     required this.video,
     required this.onOpen,
+    this.thumbnailUrl,
     this.current = false,
     super.key,
   });
@@ -15,6 +16,9 @@ class KickVideoCard extends StatelessWidget {
   final KickVideo video;
   final VoidCallback onOpen;
   final bool current;
+
+  /// Null while loading or when Kick has none: the placeholder is drawn.
+  final String? thumbnailUrl;
 
   @override
   Widget build(BuildContext context) {
@@ -44,10 +48,19 @@ class KickVideoCard extends StatelessWidget {
                           ? Border.all(color: kickGreen, width: 2)
                           : null,
                     ),
-                    // Kick's list carries no per-video thumbnail, so there is no network image.
-                    child: _Fallback(
-                      name: video.channelName ?? video.channel ?? '',
-                    ),
+                    child: switch (thumbnailUrl) {
+                      final url? => Image.network(
+                        url,
+                        fit: BoxFit.cover,
+                        cacheWidth: 640,
+                        errorBuilder: (_, _, _) => _Fallback(
+                          name: video.channelName ?? video.channel ?? '',
+                        ),
+                      ),
+                      _ => _Fallback(
+                        name: video.channelName ?? video.channel ?? '',
+                      ),
+                    },
                   ),
                 ),
                 if (current)
