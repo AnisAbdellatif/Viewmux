@@ -5,6 +5,7 @@ import '../../../domain/models/app_tab.dart';
 import '../../../domain/models/media_ref.dart';
 import '../../../domain/models/tab_route.dart';
 import '../../player/controllers/playback_controller.dart';
+import '../../resources/widgets/resource_monitor_dialog.dart';
 import '../../player/controllers/video_loader.dart';
 import '../controllers/navigation_controller.dart';
 import '../controllers/tabs_controller.dart';
@@ -109,6 +110,12 @@ class TabStrip extends ConsumerWidget {
                   );
                 },
               ),
+            ),
+            IconButton(
+              iconSize: 18,
+              tooltip: 'Resource monitor',
+              icon: const Icon(Icons.speed_outlined),
+              onPressed: () => toggleResourceMonitor(context),
             ),
             IconButton(
               iconSize: 18,

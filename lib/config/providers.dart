@@ -22,6 +22,7 @@ import '../data/services/kick_session_service.dart';
 import '../data/services/kick_tracker_client.dart';
 import '../data/services/low_latency_hls_proxy.dart';
 import '../data/services/managed_browser_service.dart';
+import '../data/services/process_sampler.dart';
 import '../data/services/secure_storage_service.dart';
 import '../data/services/window_service.dart';
 import '../data/services/youtube_api_client.dart';
@@ -40,6 +41,10 @@ final windowServiceProvider = Provider<WindowService>(
   (ref) => throw UnimplementedError(
     'windowServiceProvider must be overridden in ProviderScope',
   ),
+);
+
+final processSamplerProvider = Provider<ProcessSampler>(
+  (ref) => ProcessSampler.forPlatform(),
 );
 
 final managedBrowserServiceProvider = Provider<ManagedBrowserService>(

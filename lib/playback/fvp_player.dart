@@ -217,6 +217,12 @@ final class FvpPlayer extends ChangeNotifier {
   Duration _stallTotal = Duration.zero;
   final Queue<({DateTime at, Duration length})> _stalls = Queue();
 
+  /// Separate stalls, not ticks: a run of stalled ticks is one stall, ended by
+  /// the first tick that is not. [_stallStarts] holds the recent ones.
+  int _stallCount = 0;
+  bool _inStall = false;
+  final Queue<DateTime> _stallStarts = Queue();
+
   /// The native texture to paint, published by libmdk as it becomes available.
   ///
   /// This is a different notifier after every [open], because the inner
@@ -735,6 +741,8 @@ final class FvpPlayer extends ChangeNotifier {
       decoder: _decoder,
       stalledTotal: _stallTotal,
       stalledRecent: _stalls.fold(Duration.zero, (sum, e) => sum + e.length),
+      stallCount: _stallCount,
+      stallCountRecent: _stallStarts.length,
       stallWindow: stallWindow,
       decodedWidth: videoCodec?.width,
       decodedHeight: videoCodec?.height,
@@ -946,6 +954,9 @@ final class FvpPlayer extends ChangeNotifier {
     _lastTickAt = null;
     _stallTotal = Duration.zero;
     _stalls.clear();
+    _stallCount = 0;
+    _inStall = false;
+    _stallStarts.clear();
   }
 
   /// Time the wall clock ran while the position did not, for a stream that
@@ -962,16 +973,28 @@ final class FvpPlayer extends ChangeNotifier {
         now.difference(_stalls.first.at) > stallWindow) {
       _stalls.removeFirst();
     }
-    if (last == null || advanced || !_everPlayed || _resumeAfterPrebuffer) {
+    while (_stallStarts.isNotEmpty &&
+        now.difference(_stallStarts.first) > stallWindow) {
+      _stallStarts.removeFirst();
+    }
+    final step = last == null ? null : now.difference(last);
+    if (step == null ||
+        advanced ||
+        !_everPlayed ||
+        _resumeAfterPrebuffer ||
+        (_phase != PlaybackPhase.playing &&
+            _phase != PlaybackPhase.buffering) ||
+        step > _maxStallStep) {
+      _inStall = false;
       return;
     }
-    if (_phase != PlaybackPhase.playing && _phase != PlaybackPhase.buffering) {
-      return;
-    }
-    final step = now.difference(last);
-    if (step > _maxStallStep) return;
     _stallTotal += step;
     _stalls.add((at: now, length: step));
+    if (!_inStall) {
+      _inStall = true;
+      _stallCount++;
+      _stallStarts.add(now);
+    }
   }
 
   void _startTicker() {

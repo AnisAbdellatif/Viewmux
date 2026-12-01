@@ -25,6 +25,8 @@ final class PlaybackStats {
     this.decoder,
     this.stalledTotal = Duration.zero,
     this.stalledRecent = Duration.zero,
+    this.stallCount = 0,
+    this.stallCountRecent = 0,
     this.stallWindow = Duration.zero,
     this.decodedWidth,
     this.decodedHeight,
@@ -63,6 +65,12 @@ final class PlaybackStats {
   /// libmdk reports none, so this is measured from the position instead.
   final Duration stalledTotal;
   final Duration stalledRecent;
+
+  /// How many separate stalls those durations are made of, in total and within
+  /// [stallWindow]. A count says nothing about the cause: a slow network and a
+  /// decoder that cannot keep up both read as the position standing still.
+  final int stallCount;
+  final int stallCountRecent;
   final Duration stallWindow;
 
   /// The frame size and rate libmdk is actually decoding, which is not
