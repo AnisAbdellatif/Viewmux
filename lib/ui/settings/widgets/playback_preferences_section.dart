@@ -89,12 +89,12 @@ class PlaybackPreferencesSection extends ConsumerWidget {
         SettingsField(
           label: 'Cache',
           hint:
-              'How much of a video to keep, centred on where you are — half '
-              'read ahead, half kept behind — so seeking either way reuses '
-              'what was already downloaded. Held in memory at the bitrate of '
-              'the stream: a minute of 4K is around 210 MB, per tab, and '
-              'Unlimited has no ceiling at all. Applies straight away. Live '
-              'streams are not cached; they are kept at the edge instead.',
+              'How much of a video to read ahead of where you are, held in memory '
+              'at the bitrate of the stream: a minute of 4K is around 210 MB, '
+              'per tab. Video you have already watched is not kept, so going '
+              'back takes a moment to reload; Unlimited keeps all of it, with '
+              'no ceiling. Applies straight away. Live streams are not '
+              'cached; they are kept at the edge instead.',
           child: DropdownMenu<Duration?>(
             initialSelection: prefs.cacheWindow,
             onSelected: controller.setCacheWindow,

@@ -54,11 +54,10 @@ final class Preferences {
   /// How much of a video to keep cached, centred on the playhead, or null for
   /// as much as it takes.
   ///
-  /// Half is read ahead of the picture and half is what has already played
-  /// and is kept, so seeking either way lands in data already held instead of
-  /// refetching it. Only the forward half is an exact bound; behind the
-  /// playhead libmdk retains previously fetched ranges and evicts them
-  /// least-recently-used, so that side is a target rather than a guarantee.
+  /// Half is read ahead of the picture, a hard bound. Nothing already played
+  /// is kept, unless this is null: libmdk's range cache behind the playhead
+  /// has no size bound and was measured growing without limit, so a finite
+  /// window turns it off and seeking back refetches.
   ///
   /// It is held in memory, not on disk, so it costs roughly this many seconds
   /// times the stream's bitrate — a minute of 4K VP9 at 28 Mbps is about 210

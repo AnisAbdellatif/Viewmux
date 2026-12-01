@@ -749,7 +749,17 @@ final class FvpPlayer extends ChangeNotifier {
     final minMs = maxMs > 0 && wanted > maxMs ? maxMs : wanted;
 
     _player
-      ..setProperty('demux.buffer.ranges', '${_background ? 1 : _cacheRanges}')
+      // A finite window keeps no ranges behind the playhead. libmdk's range
+      // cache has no size bound of its own: with it on, a tab retained
+      // everything it had played (measured: ~110 s cached after 90 s of 4K,
+      // three tabs past 3 GB at 100 s, never evicting). Off, three 4K tabs
+      // sat at ~800 MB for as long as they were watched. The price is that
+      // seeking back refetches (measured: ~1.4 s to resume). Only "unlimited"
+      // asks to keep what has played.
+      ..setProperty(
+        'demux.buffer.ranges',
+        window == null ? '$_cacheRanges' : '0',
+      )
       ..setBufferRange(min: minMs, max: maxMs);
   }
 

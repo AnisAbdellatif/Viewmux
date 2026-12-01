@@ -159,13 +159,18 @@ back a player on stock defaults. An earlier version of this project set
 `setBufferRange(max: 8000)` for no stated reason and it contributed to a seek
 bug; if you change these numbers, say why.
 
-**One setting, two halves, and only one of them is exact.**
-`Preferences.cacheWindow` is a window centred on the playhead. The forward half
-is `setBufferRange(max: window ~/ 2)` — a hard bound. The backward half is
-`demux.buffer.ranges`, libmdk's packet cache, which retains previously fetched
-ranges and evicts them **LRU with no documented size bound**. So "half behind"
-is a target, not a guarantee, and the docs say so rather than pretending
-otherwise. Do not describe the behind half as exact.
+**The cache window bounds read-ahead only; nothing behind is kept (unless
+unlimited).** `Preferences.cacheWindow` maps to `setBufferRange(max: window ~/ 2)`,
+a hard bound. libmdk's range cache behind the playhead (`demux.buffer.ranges`)
+has no size bound of its own and was measured never evicting: with it on, each
+4K tab held everything it had played (~110 s after 90 s, three tabs past 3 GB at
+100 s and 5 GB at the video's end); `setBufferRange(drop: true)` did not trim it
+and made playback run ~2.7x speed, so do not try it again. With it off
+(`'0'`, for every finite window) three 4K tabs stayed at ~800 MB for 3+ minutes.
+The cost: seeking back refetches (~1.4 s to resume, measured on 4K VOD). Null
+(unlimited) keeps `_cacheRanges` ranges, and says so in its hint. The scrubber
+therefore shows mostly the forward region; `_CachedRangesTrackShape` stays for
+unlimited and for seeks ahead.
 
 **The scrubber paints cached regions itself; Material cannot.** `Slider` has a
 single `secondaryTrackValue`, which shows the forward read-ahead and nothing
