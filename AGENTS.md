@@ -1461,9 +1461,16 @@ visual widget: add a case to the area's file.
   forbids named parameters starting with an underscore, so a privately-named
   injected field can never use an initializing formal. The lint is a false
   positive here.
-- There is deliberately **no autoplay or smoke-test dart-define**. An earlier
-  pair (`AUTOPLAY_URL`, `SMOKE_SECONDS`) was removed. Don't reintroduce that
-  kind of hook to check your own work — see ground rule 3.
+- **The control server is the one sanctioned way to drive the app from outside**
+  (`lib/dev/control_host.dart`, added at the user's explicit request; it replaces
+  the earlier autoplay/smoke-test dart-defines, which stay removed). Off unless
+  `--dart-define=VIEWMUX_CONTROL_PORT=<n>`, never in a release build, loopback only,
+  and every request needs the bearer value printed on the `VIEWMUX_CONTROL` line at
+  startup (or `VIEWMUX_CONTROL_AUTH`): loopback alone would let any web page the
+  user visits call it. It calls the same providers the UI does (`/open`, `/play`,
+  `/seek`, `/quality`, tabs) and reports `/state` and `/resources`; do not add
+  endpoints that reach past what a user can do in the UI. It does not lift ground
+  rules 2 and 3: using it still needs the user's go-ahead, and no screenshots.
 
 ## Style
 

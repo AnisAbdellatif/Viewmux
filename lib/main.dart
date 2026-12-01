@@ -9,6 +9,7 @@ import 'data/services/kick_rewards_client.dart';
 import 'data/services/legacy_data_migration.dart';
 import 'data/services/managed_browser_service.dart';
 import 'data/services/window_service.dart';
+import 'dev/control_host.dart';
 import 'domain/models/preferences.dart';
 import 'ui/chat/controllers/channel_points_controller.dart';
 import 'ui/kick/kick_data.dart';
@@ -79,7 +80,7 @@ Future<void> main() async {
           return token == null ? null : KickRewardsClient(token);
         }),
       ],
-      child: const ViewmuxApp(),
+      child: const ControlHost(child: ViewmuxApp()),
     ),
   );
 }
