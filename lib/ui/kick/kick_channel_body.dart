@@ -66,6 +66,8 @@ class _KickChannelBodyState extends State<KickChannelBody> {
       final nav = widget.nav, stage = widget.stage, chat = widget.chat;
       final chatOpen = widget.chatOpen;
       final wide = box.maxWidth >= 1024;
+      final maxChat = (box.maxWidth - (nav == null ? 0 : 260) - _minStage)
+          .clamp(_minChat, double.infinity);
       return Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -115,8 +117,14 @@ class _KickChannelBodyState extends State<KickChannelBody> {
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 // Dragging left widens the chat.
-                onHorizontalDragUpdate: (d) =>
-                    setState(() => _chatWidth -= d.delta.dx),
+                // Clamped here, not only when drawn: an unclamped value keeps
+                // growing past the limit and dragging back then does nothing.
+                onHorizontalDragUpdate: (d) => setState(
+                  () => _chatWidth = (_chatWidth - d.delta.dx).clamp(
+                    _minChat,
+                    maxChat,
+                  ),
+                ),
                 onHorizontalDragEnd: (_) => _store.setDouble(_key, _chatWidth),
                 child: SizedBox(
                   width: 10,
@@ -134,13 +142,7 @@ class _KickChannelBodyState extends State<KickChannelBody> {
               ),
             ),
             SizedBox(
-              width: _chatWidth.clamp(
-                _minChat,
-                (box.maxWidth - (nav == null ? 0 : 260) - _minStage).clamp(
-                  _minChat,
-                  double.infinity,
-                ),
-              ),
+              width: _chatWidth.clamp(_minChat, maxChat),
               child: chat,
             ),
           ],
