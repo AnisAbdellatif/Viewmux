@@ -275,7 +275,7 @@ class _ProfileCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(
-              height: hasLevelData ? 122 : 116,
+              height: hasLevelData ? 136 : 130,
               child: Stack(
                 clipBehavior: Clip.none,
                 alignment: Alignment.topCenter,
@@ -301,7 +301,7 @@ class _ProfileCard extends StatelessWidget {
                         children: [
                           if (hasLevelData)
                             Positioned(
-                              top: 8,
+                              top: 4,
                               right: 8,
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
@@ -340,9 +340,9 @@ class _ProfileCard extends StatelessWidget {
                     ),
                   ),
 
-                  // Portrait at top: 24
+                  // Portrait at top: 38, below the percent pill
                   Positioned(
-                    top: 24,
+                    top: 38,
                     child: SizedBox(
                       width: 88,
                       height: 88,
@@ -389,7 +389,7 @@ class _ProfileCard extends StatelessWidget {
                   // Under the portrait when level data: small pill "Lvl ${level}"
                   if (hasLevelData)
                     Positioned(
-                      top: 102,
+                      top: 116,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 8,
