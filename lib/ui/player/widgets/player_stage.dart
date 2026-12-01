@@ -183,10 +183,16 @@ class _PlayerStageState extends ConsumerState<PlayerStage> {
             bottom: 0,
             child: IgnorePointer(
               ignoring: !show,
-              child: AnimatedOpacity(
-                opacity: show ? 1 : 0,
+              // Not AnimatedOpacity: that keeps the bar built at zero opacity,
+              // and the bar watches the position, so it rebuilt five times a
+              // second for nobody. Fully faded means not in the tree at all.
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(end: show ? 1 : 0),
                 duration: _fade,
                 curve: Curves.easeOut,
+                builder: (context, opacity, child) => opacity == 0
+                    ? const SizedBox.shrink()
+                    : Opacity(opacity: opacity, child: child),
                 child: _ControlsScrim(tabId: widget.tabId),
               ),
             ),

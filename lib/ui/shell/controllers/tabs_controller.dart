@@ -49,6 +49,16 @@ final class TabsController extends Notifier<TabsState> {
   @override
   TabsState build() {
     final first = AppTab.player(_nextId++);
+    // A tab off screen is read lightly; see FvpPlayer.background. Settings has
+    // no player, and a closed tab has left the list, so neither is touched.
+    listenSelf((_, next) {
+      for (final tab in next.tabs) {
+        if (tab.isPlayer) {
+          ref.read(fvpPlayerProvider(tab.id)).background =
+              tab.id != next.activeId;
+        }
+      }
+    });
     return TabsState(tabs: [first], activeId: first.id);
   }
 

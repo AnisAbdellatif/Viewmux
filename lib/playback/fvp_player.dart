@@ -49,6 +49,14 @@ final class FvpPlayer extends ChangeNotifier {
   /// no position stream, so this polls.
   static const _tick = Duration(milliseconds: 200);
 
+  /// The ticker's period for a tab nobody is looking at: its position, buffer
+  /// and ranges cost three native calls a tick, for a bar that is not drawn.
+  static const _backgroundTick = Duration(seconds: 1);
+
+  /// What a hidden tab reads ahead, at most. Its sound keeps playing, so this
+  /// is a cushion rather than nothing; the visible tab keeps the user's window.
+  static const _backgroundReadAhead = Duration(seconds: 8);
+
   /// [mdk.SeekFlag.defaultFlags] less `inCache` — that is, `fromStart` and
   /// `keyFrame`.
   ///
@@ -212,7 +220,9 @@ final class FvpPlayer extends ChangeNotifier {
   static const stallWindow = Duration(seconds: 30);
   // A tick that arrives later than this (app suspended, machine asleep) is
   // not counted as playback standing still.
-  static const _maxStallStep = Duration(seconds: 1);
+  /// Five ticks: a longer gap between two ticks means the app was suspended,
+  /// not that playback stood still.
+  Duration get _maxStallStep => _period * 5;
   DateTime? _lastTickAt;
   Duration _stallTotal = Duration.zero;
   final Queue<({DateTime at, Duration length})> _stalls = Queue();
@@ -284,6 +294,25 @@ final class FvpPlayer extends ChangeNotifier {
     _startBuffer = value;
     _applyCachePolicy();
   }
+
+  /// True while this tab is not the one on screen. It plays on, but is read
+  /// from and buffered lightly: a short read-ahead, one cached range, and a
+  /// slower ticker. Memory otherwise grows with every playing tab times the
+  /// cache window (measured: two 4K tabs added about 400 MB). Unverified
+  /// whether libmdk frees ranges already held when the count drops; it stops
+  /// adding them.
+  bool get background => _background;
+
+  set background(bool value) {
+    if (value == _background) return;
+    _background = value;
+    _period = value ? _backgroundTick : _tick;
+    if (_ticker != null) _startTicker();
+    _applyCachePolicy();
+  }
+
+  bool _background = false;
+  Duration _period = _tick;
 
   /// Playback speed, 1 being normal.
   ///
@@ -704,7 +733,12 @@ final class FvpPlayer extends ChangeNotifier {
     // zero is libmdk's spelling of "no limit", which is what an unlimited
     // cache asks for.
     final window = _cacheWindow;
-    final maxMs = window == null ? 0 : window.inMilliseconds ~/ 2;
+    var maxMs = window == null ? 0 : window.inMilliseconds ~/ 2;
+    if (_background) {
+      final limit = _backgroundReadAhead.inMilliseconds;
+      // Zero is "unlimited", so it is capped too, not kept.
+      if (maxMs == 0 || maxMs > limit) maxMs = limit;
+    }
 
     // `min` is what libmdk waits for before it will decode anything, so on a
     // fresh video it is the pause before the picture appears — and the same
@@ -715,7 +749,7 @@ final class FvpPlayer extends ChangeNotifier {
     final minMs = maxMs > 0 && wanted > maxMs ? maxMs : wanted;
 
     _player
-      ..setProperty('demux.buffer.ranges', '$_cacheRanges')
+      ..setProperty('demux.buffer.ranges', '${_background ? 1 : _cacheRanges}')
       ..setBufferRange(min: minMs, max: maxMs);
   }
 
@@ -999,7 +1033,7 @@ final class FvpPlayer extends ChangeNotifier {
 
   void _startTicker() {
     _ticker?.cancel();
-    _ticker = Timer.periodic(_tick, (_) {
+    _ticker = Timer.periodic(_period, (_) {
       if (_disposed) return;
       // Liveness is not re-derived here. `mdk.Player.isLive` was consulted
       // once and turned ordinary videos into broadcasts: most YouTube videos
@@ -1053,7 +1087,9 @@ final class FvpPlayer extends ChangeNotifier {
             // Not gated on the drain: a buffer that never empties is one this
             // cannot reason about, and two seconds of no movement at all is
             // long enough to stop guessing.
-            _prebufferIdleTicks >= _prebufferStallTicks ||
+            // Counted in time, not ticks: a hidden tab ticks slower.
+            _prebufferIdleTicks * _period.inMilliseconds >=
+                _prebufferStallTicks * _tick.inMilliseconds ||
             (deadline != null && DateTime.now().isAfter(deadline))) {
           _releasePrebuffer();
         }

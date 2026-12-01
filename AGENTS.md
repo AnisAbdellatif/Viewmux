@@ -604,6 +604,17 @@ fresh libmdk player nothing would ever dispose. The families are deliberately
 *not* `autoDispose`: only the active tab is mounted, so autoDispose would throw
 away every background tab's state.
 
+**A tab off screen is read lightly, not paused.** `FvpPlayer.background` (set by
+`TabsController` from its active id) caps a video's read-ahead at 8 s, keeps one
+cached range instead of eight, and ticks once a second instead of five times.
+Memory otherwise grows with playing tabs times the cache window (measured: two
+4K tabs added ~400 MB of native heap). Live branches are untouched, they are
+already small. Unverified: whether libmdk frees ranges it already holds when the
+range count drops, or only stops adding. The ticker's tick-count logic is
+expressed in time (`_maxStallStep`, the pre-roll stall check) so a slower tick
+does not change it. Likewise the controls bar is unmounted, not just faded, once
+fully hidden: it watches the position and rebuilt at 5 Hz for nobody.
+
 **Tabs stream in parallel.** Switching tabs does not touch playback — a
 background tab keeps decoding and keeps its audio, like a browser tab; only its
 texture stops being painted. That is deliberate, so don't "fix" it by pausing
