@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/kick_follow.dart';
+import 'kick_data.dart';
 import 'kick_theme.dart';
 
 /// The desktop viewer's choice for the rail (null: follow the window width).
@@ -16,12 +17,25 @@ final sidebarExpandedProvider = NotifierProvider<SidebarExpanded, bool?>(
   SidebarExpanded.new,
 );
 
+/// Which list headings the viewer folded away. Held above the channel view,
+/// like [sidebarExpandedProvider], so a channel jump keeps it.
+final class SidebarFolded extends Notifier<Set<String>> {
+  @override
+  Set<String> build() => const {};
+  void toggle(String id) =>
+      state = state.contains(id) ? ({...state}..remove(id)) : {...state, id};
+}
+
+final sidebarFoldedProvider = NotifierProvider<SidebarFolded, Set<String>>(
+  SidebarFolded.new,
+);
+
 /// kick.com's left rail: navigation, the channels the viewer follows (live
 /// first) and the recommended ones. Data and navigation come in as arguments,
 /// so the desktop and the browser draw the same rail from their own sources.
 ///
 /// [expanded] false collapses it to avatars only (follows, then recommended).
-class KickSidebar extends StatelessWidget {
+class KickSidebar extends ConsumerWidget {
   const KickSidebar({
     required this.expanded,
     required this.followed,
@@ -52,10 +66,38 @@ class KickSidebar extends StatelessWidget {
   final bool loadingFollowed;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Only the labelled (expanded) rail can fold; the avatar rail has no heading to unfold with.
+    final folded = expanded
+        ? ref.watch(sidebarFoldedProvider)
+        : const <String>{};
+    final followedSlugs = {for (final c in followed) c.slug.toLowerCase()};
+    // Recommendations never repeat a channel that is already followed.
+    final recs = [
+      for (final c in recommended)
+        if (!followedSlugs.contains(c.slug.toLowerCase())) c,
+    ];
+    // Shares the fold set: it is the same kind of remembered sidebar view choice.
+    final hideOffline = ref
+        .watch(sidebarFoldedProvider)
+        .contains('hideOffline');
+    // Offline channels sort by their last broadcast; skipped while hidden.
+    final lastLive = <String, DateTime>{
+      if (!hideOffline)
+        for (final c in followed)
+          if (!c.isLive) c.slug: ?ref.watch(kickLastLiveProvider(c.slug)).value,
+    };
     final sorted = [...followed]
       ..sort((a, b) {
         if (a.isLive != b.isLive) return a.isLive ? -1 : 1;
+        if (!a.isLive) {
+          final ta = lastLive[a.slug], tb = lastLive[b.slug];
+          if (ta != tb) {
+            if (ta == null) return 1;
+            if (tb == null) return -1;
+            return tb.compareTo(ta);
+          }
+        }
         final byViewers = (b.live?.viewerCount ?? 0).compareTo(
           a.live?.viewerCount ?? 0,
         );
@@ -78,8 +120,43 @@ class KickSidebar extends StatelessWidget {
             onTap: onHome,
           ),
           const Divider(color: kickLine),
-          if (expanded) _Heading(followedHeading),
-          if (sorted.isEmpty && loadingFollowed)
+          if (expanded)
+            _Heading(
+              followedHeading,
+              folded: folded.contains('followed'),
+              id: 'followed',
+            ),
+          if (expanded && sorted.isNotEmpty && !folded.contains('followed'))
+            InkWell(
+              onTap: () => ref
+                  .read(sidebarFoldedProvider.notifier)
+                  .toggle('hideOffline'),
+              child: Padding(
+                padding: const EdgeInsets.only(left: 16, right: 8),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Hide offline channels',
+                        style: TextStyle(color: kickMuted, fontSize: 12),
+                      ),
+                    ),
+                    Transform.scale(
+                      scale: 0.7,
+                      child: Switch(
+                        value: hideOffline,
+                        onChanged: (_) => ref
+                            .read(sidebarFoldedProvider.notifier)
+                            .toggle('hideOffline'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (folded.contains('followed'))
+            const SizedBox.shrink()
+          else if (sorted.isEmpty && loadingFollowed)
             const Padding(
               padding: EdgeInsets.all(16),
               child: Center(
@@ -96,13 +173,20 @@ class KickSidebar extends StatelessWidget {
               label: emptyFollowedLabel,
               expanded: expanded,
             ),
-          for (final c in sorted) _ChannelRow(c, this),
-          if (recommended.isNotEmpty) ...[
+          if (!folded.contains('followed'))
+            for (final c in sorted)
+              if (!hideOffline || c.isLive) _ChannelRow(c, this),
+          if (recs.isNotEmpty) ...[
             if (expanded)
-              const _Heading('RECOMMENDED')
+              _Heading(
+                'RECOMMENDED',
+                folded: folded.contains('recommended'),
+                id: 'recommended',
+              )
             else
               const Divider(color: kickLine),
-            for (final c in recommended) _ChannelRow(c, this),
+            if (!folded.contains('recommended'))
+              for (final c in recs) _ChannelRow(c, this),
           ],
         ],
       ),
@@ -110,20 +194,36 @@ class KickSidebar extends StatelessWidget {
   }
 }
 
-class _Heading extends StatelessWidget {
-  const _Heading(this.text);
+class _Heading extends ConsumerWidget {
+  const _Heading(this.text, {required this.id, required this.folded});
   final String text;
+  final String id;
+  final bool folded;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-    child: Text(
-      text,
-      style: const TextStyle(
-        color: kickMuted,
-        fontSize: 11,
-        fontWeight: FontWeight.bold,
-        letterSpacing: 1,
+  Widget build(BuildContext context, WidgetRef ref) => InkWell(
+    onTap: () => ref.read(sidebarFoldedProvider.notifier).toggle(id),
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 12, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(
+                color: kickMuted,
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 1,
+              ),
+            ),
+          ),
+          Icon(
+            folded ? Icons.expand_more : Icons.expand_less,
+            size: 18,
+            color: kickMuted,
+          ),
+        ],
       ),
     ),
   );

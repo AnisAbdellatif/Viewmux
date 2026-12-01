@@ -3,6 +3,8 @@
 /// [kickChannelSourceProvider] with its own client.
 library;
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/kick_channel_about.dart';
@@ -49,6 +51,31 @@ final kickChannelVideosProvider = FutureProvider.autoDispose
     .family<List<KickVideo>, String>(
       (ref, slug) => ref.watch(kickChannelSourceProvider).channelVideos(slug),
     );
+
+/// When a channel last streamed: its newest past broadcast. Null when it has
+/// none saved or the lookup failed. The sidebar watches it only for offline
+/// channels, so a channel that was live drops out and is fetched afresh when it
+/// goes offline; the one-minute keep-alive (the follows poll's period) spares
+/// the refetch on channel jumps that rebuild the sidebar.
+// shortcut: one request per offline followed channel, unthrottled; batch or
+// persist if follows lists get long.
+final kickLastLiveProvider = FutureProvider.autoDispose
+    .family<DateTime?, String>((ref, slug) async {
+      final link = ref.keepAlive();
+      final timer = Timer(const Duration(minutes: 1), link.close);
+      ref.onDispose(timer.cancel);
+      try {
+        final videos = await ref
+            .watch(kickChannelSourceProvider)
+            .channelVideos(slug);
+        final times = [for (final v in videos) ?v.startedAt];
+        return times.isEmpty
+            ? null
+            : times.reduce((a, b) => a.isAfter(b) ? a : b);
+      } catch (_) {
+        return null;
+      }
+    });
 
 /// Fetched once per video for the session and never refetched: the signed URL
 /// expires, but the decoded image stays in Flutter's cache. Failure is null.
