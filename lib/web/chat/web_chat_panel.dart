@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:web/web.dart' as web;
 
 import '../../ui/chat/widgets/moderation_log_list.dart';
+import '../../ui/kick/kick_channel_body.dart' show chatResizing;
 import '../account/account_widgets.dart';
 import 'chat_server.dart';
 import 'embed_moderation.dart';
@@ -46,6 +47,10 @@ class WebKickChatPanel extends ConsumerStatefulWidget {
           ..style.border = 'none'
           ..style.width = '100%'
           ..style.height = '100%';
+        // Frames are cached for the page's life, so this listener is too.
+        chatResizing.addListener(
+          () => frame.style.pointerEvents = chatResizing.value ? 'none' : '',
+        );
         _frames[type] = frame;
         return frame;
       });

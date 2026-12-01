@@ -1,6 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// True while the chat divider is being dragged. The web chat is an iframe,
+/// which takes every pointer event over it from Flutter, so a fast drag that
+/// outruns the handle onto the chat stalls; the web panel listens and turns its
+/// frame's pointer events off for the duration.
+final chatResizing = ValueNotifier<bool>(false);
+
 /// The channel page under the top bar: the stage, [header], [stats], optional
 /// [videos], [about] and the chat — beside the stage from 1024 px wide, below
 /// it otherwise. Both builds draw it, so a layout change cannot reach only one
@@ -123,6 +129,7 @@ class _KickChannelBodyState extends State<KickChannelBody> {
                 // from where the drag began, so hitting a limit and coming
                 // back does not leave the handle out of step with the cursor.
                 onHorizontalDragStart: (d) {
+                  chatResizing.value = true;
                   // From what is drawn: a stored width beyond today's limit
                   // would otherwise swallow the first stretch of a drag.
                   _dragStartX = d.globalPosition.dx;
@@ -133,7 +140,11 @@ class _KickChannelBodyState extends State<KickChannelBody> {
                       (_dragStartWidth - (d.globalPosition.dx - _dragStartX))
                           .clamp(_minChat, maxChat),
                 ),
-                onHorizontalDragEnd: (_) => _store.setDouble(_key, _chatWidth),
+                onHorizontalDragCancel: () => chatResizing.value = false,
+                onHorizontalDragEnd: (_) {
+                  chatResizing.value = false;
+                  _store.setDouble(_key, _chatWidth);
+                },
                 child: SizedBox(
                   width: 10,
                   child: Center(
