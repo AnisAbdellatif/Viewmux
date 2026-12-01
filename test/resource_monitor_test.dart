@@ -83,15 +83,50 @@ Inter-|   Receive                                                |  Transmit
       expect(g.deviceUtilizationPercent, 50);
     });
 
-    test('windows rows', () {
-      final (p, n) = parseWindows(
-        'P,10,4,2048,20000000,Viewmux.exe\nP,11,10,100,10000,a,b.exe\nP,0,0,,0,Idle\nN,100,50\n',
+    test('windows rows, with GPU engines', () {
+      final w = parseWindows(
+        'P,10,4,2048,20000000,Viewmux.exe\nP,11,10,100,10000,a,b.exe\nP,0,0,,0,Idle\nN,100,50\n'
+        'GS\nG,pid_10_luid_0x0_0x1_phys_0_eng_0_engtype_3D,12.5\n'
+        'G,pid_10_luid_0x0_0x1_phys_0_eng_3_engtype_VideoDecode,30\n',
       );
-      expect(p.map((e) => e.pid), [10, 11]);
-      expect(p[0].cpuTime, const Duration(seconds: 2));
-      expect(p[1].name, 'a,b.exe');
-      expect(n!.systemWide, isTrue);
-      expect(n.bytes[0], (received: 100, sent: 50));
+      expect(w.processes.map((e) => e.pid), [10, 11]);
+      expect(w.processes[0].cpuTime, const Duration(seconds: 2));
+      expect(w.processes[1].name, 'a,b.exe');
+      expect(w.network!.systemWide, isTrue);
+      expect(w.network!.bytes[0], (received: 100, sent: 50));
+      expect(w.gpu, [
+        (pid: 10, engine: '3D', percent: 12.5),
+        (pid: 10, engine: 'VideoDecode', percent: 30.0),
+      ]);
+      // Without the marker there are no GPU counters; with it and no rows,
+      // the GPU is idle.
+      expect(parseWindows('P,10,4,1,1,x\n').gpu, isNull);
+      expect(parseWindows('GS\n').gpu, isEmpty);
+    });
+
+    test('drm fdinfo: decode apart from graphics, one client once', () {
+      const i915 = '''
+pos:\t0
+drm-driver:\ti915
+drm-pdev:\t0000:00:02.0
+drm-client-id:\t42
+drm-engine-render:\t2000000 ns
+drm-engine-copy:\t1000000 ns
+drm-engine-video:\t5000000 ns
+drm-engine-capacity-video:\t2
+drm-engine-video-enhance:\t1000000 ns
+''';
+      final c = parseDrmFdInfo(i915)!;
+      expect(c.key, '0000:00:02.0/42');
+      expect(c.decode, const Duration(milliseconds: 5));
+      expect(c.busy, const Duration(milliseconds: 4));
+      expect(
+        parseDrmFdInfo('drm-driver: amdgpu\ndrm-client-id: 1\ndrm-engine-gfx: 3000 ns\ndrm-engine-dec: 4000 ns')!
+            .decode,
+        const Duration(microseconds: 4),
+      );
+      expect(parseDrmFdInfo('pos:\t0\nflags:\t02\n'), isNull);
+      expect(parseDrmFdInfo(null), isNull);
     });
 
     test('tree: descendants only', () {
@@ -137,7 +172,11 @@ Inter-|   Receive                                                |  Transmit
       ResourceSample g(int s, Map<int, Duration> t) => ResourceSample(
         at: Duration(seconds: s),
         processes: [proc(1, 0, 0), proc(2, 1, 0)],
-        gpu: GpuCounters(busyTime: t, deviceUtilizationPercent: 40),
+        gpu: GpuCounters(
+          busyTime: t,
+          decodeTime: {1: Duration(milliseconds: 500 * s)},
+          deviceUtilizationPercent: 40,
+        ),
       );
       final u = ResourceUsage.between(
         g(0, {1: const Duration(seconds: 1)}),
@@ -149,6 +188,9 @@ Inter-|   Receive                                                |  Transmit
       expect(u.processes[1].gpuPercent, 0);
       expect(u.gpuPercent, closeTo(50, 0.01));
       expect(u.gpuDevicePercent, 40);
+      expect(u.hasDecode, isTrue);
+      expect(u.processes[0].decodePercent, closeTo(50, 0.01));
+      expect(u.processes[1].decodePercent, 0);
       final first = ResourceUsage.between(null, g(0, {}), appPid: 1);
       expect(first.hasGpu, isTrue);
       expect(first.gpuPercent, isNull);

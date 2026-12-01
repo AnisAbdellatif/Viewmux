@@ -10,7 +10,7 @@ Future<void> showResourceMonitorDialog(BuildContext context) =>
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Resource monitor'),
-        content: const SizedBox(width: 560, child: ResourceMonitorPanel()),
+        content: const SizedBox(width: 680, child: ResourceMonitorPanel()),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
@@ -52,6 +52,7 @@ class _Content extends StatelessWidget {
     // means the OS gave none.
     final measuring = usage.cpuPercent == null;
     final net = usage.network;
+    final columns = 4 + (usage.hasGpu ? 1 : 0) + (usage.hasDecode ? 1 : 0);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -75,6 +76,14 @@ class _Content extends StatelessWidget {
                     ? null
                     : 'Whole GPU ${usage.gpuDevicePercent}%',
               ),
+            if (usage.hasDecode)
+              _Stat(
+                label: 'Video decode',
+                value: usage.decodePercent == null
+                    ? 'Measuring…'
+                    : formatPercent(usage.decodePercent!),
+                caption: 'Hardware decoder',
+              ),
             _Stat(label: 'Memory', value: formatBytes(usage.rssBytes)),
             _Stat(
               label: 'Network',
@@ -95,11 +104,8 @@ class _Content extends StatelessWidget {
           child: SingleChildScrollView(
             child: Table(
               columnWidths: {
-                1: const FixedColumnWidth(70),
-                2: const FixedColumnWidth(70),
-                if (usage.hasGpu) 3: const FixedColumnWidth(70),
-                if (usage.hasGpu) 4: const FixedColumnWidth(90),
-                if (!usage.hasGpu) 3: const FixedColumnWidth(100),
+                for (var i = 1; i < columns; i++)
+                  i: FixedColumnWidth(i == columns - 1 ? 90 : 66),
               },
               children: [
                 TableRow(
@@ -108,6 +114,8 @@ class _Content extends StatelessWidget {
                     const _Cell('PID', header: true, end: true),
                     const _Cell('CPU', header: true, end: true),
                     if (usage.hasGpu) const _Cell('GPU', header: true, end: true),
+                    if (usage.hasDecode)
+                      const _Cell('Decode', header: true, end: true),
                     const _Cell('Memory', header: true, end: true),
                   ],
                 ),
@@ -125,6 +133,13 @@ class _Content extends StatelessWidget {
                           p.gpuPercent == null ? '—' : formatPercent(p.gpuPercent!),
                           end: true,
                         ),
+                      if (usage.hasDecode)
+                        _Cell(
+                          p.decodePercent == null
+                              ? '—'
+                              : formatPercent(p.decodePercent!),
+                          end: true,
+                        ),
                       _Cell(formatBytes(p.rssBytes), end: true),
                     ],
                   ),
@@ -135,7 +150,9 @@ class _Content extends StatelessWidget {
         const SizedBox(height: 12),
         Text(
           'This app and the programs it started. Memory is resident size. '
-          'GPU counts graphics work; hardware video decode may not show in it.',
+          '${usage.hasDecode
+              ? 'GPU is graphics work; Decode is the video decoder, counted apart.'
+              : 'GPU is graphics work. This OS reports no hardware decoder load.'}',
           style: Theme.of(context).textTheme.bodySmall,
         ),
       ],

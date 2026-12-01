@@ -36,13 +36,24 @@ final class NetworkCounters {
   final Map<int, ({int received, int sent})> bytes;
 }
 
-/// GPU time per process, cumulative, where the OS exposes it (macOS, from the
-/// graphics driver's per-client counters). Time summed over a process's
-/// clients, so like CPU it is read as a difference between two samples.
+/// GPU time per process, cumulative, where the OS exposes it (macOS, Linux and
+/// Windows, each from its own driver counters). Time is summed over a
+/// process's clients, so like CPU it is read as a difference between samples.
 final class GpuCounters {
-  const GpuCounters({required this.busyTime, this.deviceUtilizationPercent});
+  const GpuCounters({
+    required this.busyTime,
+    this.decodeTime,
+    this.deviceUtilizationPercent,
+  });
 
+  /// Graphics and compute engines.
   final Map<int, Duration> busyTime;
+
+  /// The fixed-function video decoder, counted apart from [busyTime] because a
+  /// hardware-decoded stream barely touches the engines above. Null where the
+  /// OS has no such counter (macOS), so the view shows no column rather than
+  /// a zero that would claim the decoder is idle.
+  final Map<int, Duration>? decodeTime;
 
   /// The whole GPU's load, every process included; null if not reported.
   final int? deviceUtilizationPercent;
@@ -72,6 +83,7 @@ final class ProcessUsage {
     required this.rssBytes,
     this.cpuPercent,
     this.gpuPercent,
+    this.decodePercent,
   });
 
   final int pid;
@@ -82,6 +94,9 @@ final class ProcessUsage {
   /// Share of one second of GPU time per second, like [cpuPercent]. Null when
   /// the OS reports no GPU time or there is no earlier sample.
   final double? gpuPercent;
+
+  /// The same for the video decode engine.
+  final double? decodePercent;
 
   /// 100 is one core fully busy, so a multi-threaded process can pass it.
   /// Null until a second sample exists, and never a guess.
@@ -109,6 +124,8 @@ final class ResourceUsage {
     this.hasGpu = false,
     this.gpuPercent,
     this.gpuDevicePercent,
+    this.hasDecode = false,
+    this.decodePercent,
   });
 
   /// The app first, then its children by memory, largest first.
@@ -124,6 +141,9 @@ final class ResourceUsage {
 
   /// The whole GPU's load as the driver states it, other apps included.
   final int? gpuDevicePercent;
+
+  final bool hasDecode;
+  final double? decodePercent;
 
   /// Rates are differences, so this needs the sample before [current]; with
   /// none, CPU and network come out null rather than zero.
@@ -149,12 +169,14 @@ final class ResourceUsage {
           elapsed.inMicroseconds;
     }
 
-    double? gpuOf(ProcessSample p) {
-      final a = previous?.gpu?.busyTime;
-      final b = current.gpu?.busyTime;
+    double? busyOf(
+      Map<int, Duration>? a,
+      Map<int, Duration>? b,
+      ProcessSample p,
+    ) {
       if (!measurable || a == null || b == null) return null;
       final now = b[p.pid];
-      // No client at all: the process is not using the GPU.
+      // No client at all: the process is not using it.
       if (now == null) return 0;
       final old = a[p.pid];
       if (old == null || now < old) return null;
@@ -169,7 +191,16 @@ final class ResourceUsage {
           isApp: p.pid == appPid,
           rssBytes: p.rssBytes,
           cpuPercent: cpuOf(p),
-          gpuPercent: gpuOf(p),
+          gpuPercent: busyOf(
+            previous?.gpu?.busyTime,
+            current.gpu?.busyTime,
+            p,
+          ),
+          decodePercent: busyOf(
+            previous?.gpu?.decodeTime,
+            current.gpu?.decodeTime,
+            p,
+          ),
         ),
     ]..sort((a, b) {
         if (a.isApp != b.isApp) return a.isApp ? -1 : 1;
@@ -178,6 +209,7 @@ final class ResourceUsage {
 
     final measured = [for (final r in rows) ?r.cpuPercent];
     final gpuMeasured = [for (final r in rows) ?r.gpuPercent];
+    final decodeMeasured = [for (final r in rows) ?r.decodePercent];
     return ResourceUsage(
       processes: rows,
       rssBytes: rows.fold(0, (sum, r) => sum + r.rssBytes),
@@ -188,6 +220,10 @@ final class ResourceUsage {
           ? null
           : gpuMeasured.reduce((a, b) => a + b),
       gpuDevicePercent: current.gpu?.deviceUtilizationPercent,
+      hasDecode: current.gpu?.decodeTime != null,
+      decodePercent: decodeMeasured.isEmpty
+          ? null
+          : decodeMeasured.reduce((a, b) => a + b),
     );
   }
 

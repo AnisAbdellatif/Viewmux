@@ -229,6 +229,8 @@ final class LinuxProcessSampler implements ProcessSampler {
         ),
     ]);
 
+    final gpu = await _readGpu([for (final p in withRss) p.pid]);
+
     NetworkCounters? net;
     final dev = await _read('/proc/net/dev');
     if (dev != null) {
@@ -237,7 +239,40 @@ final class LinuxProcessSampler implements ProcessSampler {
         bytes: {NetworkCounters.systemKey: parseProcNetDev(dev)},
       );
     }
-    return ResourceSample(at: at, processes: withRss, network: net);
+    return ResourceSample(at: at, processes: withRss, network: net, gpu: gpu);
+  }
+
+  /// Per-process GPU time from DRM fdinfo (kernel 5.19+: amdgpu, i915, xe and
+  /// others). Null when none of the tree's processes holds a DRM client, which
+  /// is also what NVIDIA's proprietary driver looks like: it exposes nothing
+  /// here, and a zero would claim an idle GPU.
+  Future<GpuCounters?> _readGpu(List<int> pids) async {
+    final busy = <int, Duration>{};
+    final decode = <int, Duration>{};
+    var seen = false;
+    await Future.wait([
+      for (final pid in pids)
+        () async {
+          final List<FileSystemEntity> fds;
+          try {
+            fds = await Directory('/proc/$pid/fdinfo').list().toList();
+          } on FileSystemException {
+            return;
+          }
+          final infos = await Future.wait([
+            for (final fd in fds) _read(fd.path).then(parseDrmFdInfo),
+          ]);
+          // One client reached through several fds (dup, fork) is one client.
+          final keys = <String>{};
+          for (final c in infos) {
+            if (c == null || !keys.add(c.key)) continue;
+            seen = true;
+            busy.update(pid, (d) => d + c.busy, ifAbsent: () => c.busy);
+            decode.update(pid, (d) => d + c.decode, ifAbsent: () => c.decode);
+          }
+        }(),
+    ]);
+    return seen ? GpuCounters(busyTime: busy, decodeTime: decode) : null;
   }
 
   Future<String?> _read(String path) =>
@@ -270,6 +305,43 @@ ProcessSample? parseProcStat(String? stat) {
     name: stat.substring(open + 1, close),
     rssBytes: 0,
     cpuTime: Duration(microseconds: (utime + stime) * 10000),
+  );
+}
+
+/// One DRM client's accumulated engine time, from a `fdinfo` file.
+typedef DrmClient = ({String key, Duration busy, Duration decode});
+
+final _drmEngine = RegExp(r'^drm-engine-(?!capacity-)([\w-]+):\s*(\d+)\s*ns');
+
+/// A `/proc/<pid>/fdinfo/<fd>` file that belongs to a DRM client, else null.
+/// `drm-engine-<name>: <n> ns` is cumulative. Which engine is the decoder
+/// depends on the driver: `video` on i915/xe, `dec` and `vcn*` on amdgpu.
+/// Every other engine, including encode and `video-enhance`, counts as graphics.
+DrmClient? parseDrmFdInfo(String? info) {
+  if (info == null || !info.contains('drm-driver:')) return null;
+  String? value(String key) => RegExp(
+    '^$key:\\s*(.+?)\\s*\$',
+    multiLine: true,
+  ).firstMatch(info)?[1];
+  final id = value('drm-client-id');
+  if (id == null) return null;
+  var busy = 0;
+  var decode = 0;
+  for (final line in const LineSplitter().convert(info)) {
+    final m = _drmEngine.firstMatch(line);
+    if (m == null) continue;
+    final ns = int.parse(m[2]!);
+    final name = m[1]!;
+    if (name == 'video' || name == 'dec' || name.startsWith('vcn')) {
+      decode += ns;
+    } else {
+      busy += ns;
+    }
+  }
+  return (
+    key: '${value('drm-pdev') ?? value('drm-driver')}/$id',
+    busy: Duration(microseconds: busy ~/ 1000),
+    decode: Duration(microseconds: decode ~/ 1000),
   );
 }
 
@@ -309,8 +381,22 @@ Get-CimInstance Win32_Process | ForEach-Object {
 $r = 0; $t = 0
 Get-NetAdapterStatistics | ForEach-Object { $r += $_.ReceivedBytes; $t += $_.SentBytes }
 'N,{0},{1}' -f $r, $t
+# The WMI class, not Get-Counter: counter paths are translated on non-English
+# Windows, class names are not. No rows at all means no WDDM 2 GPU counters.
+$g = Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine
+if ($g) {
+  'GS'
+  $g | Where-Object { $_.UtilizationPercentage -gt 0 } | ForEach-Object { 'G,{0},{1}' -f $_.Name, $_.UtilizationPercentage }
+}
 '''),
   );
+
+  // Windows reports GPU load as a percentage over the last second, not as
+  // time spent, so it is integrated here into the cumulative counters the
+  // other platforms give, and the one derivation in ResourceUsage serves all.
+  final _gpuBusy = <int, Duration>{};
+  final _gpuDecode = <int, Duration>{};
+  Duration? _gpuAt;
 
   @override
   Future<ResourceSample> sample(int rootPid) async {
@@ -322,25 +408,63 @@ Get-NetAdapterStatistics | ForEach-Object { $r += $_.ReceivedBytes; $t += $_.Sen
     ]);
     if (r.exitCode != 0) throw ProcessException('powershell', [], '${r.stderr}');
     final at = _clock.elapsed;
-    final (all, net) = parseWindows('${r.stdout}');
+    final parsed = parseWindows('${r.stdout}');
+    final tree = descendantsOf(rootPid, parsed.processes);
     return ResourceSample(
       at: at,
-      processes: descendantsOf(rootPid, all),
-      network: net,
+      processes: tree,
+      network: parsed.network,
+      gpu: _integrate(parsed.gpu, {for (final p in tree) p.pid}, at),
+    );
+  }
+
+  GpuCounters? _integrate(List<GpuEngineLoad>? loads, Set<int> pids, Duration at) {
+    if (loads == null) return null;
+    final dt = at - (_gpuAt ?? at);
+    _gpuAt = at;
+    for (final l in loads) {
+      if (!pids.contains(l.pid)) continue;
+      final spent = Duration(
+        microseconds: (l.percent / 100 * dt.inMicroseconds).round(),
+      );
+      // The encoder is not what this app does; leave it out of graphics too.
+      final target = switch (l.engine) {
+        'VideoDecode' => _gpuDecode,
+        'VideoEncode' => null,
+        _ => _gpuBusy,
+      };
+      target?.update(l.pid, (d) => d + spent, ifAbsent: () => spent);
+    }
+    return GpuCounters(
+      busyTime: Map.of(_gpuBusy),
+      decodeTime: Map.of(_gpuDecode),
     );
   }
 }
+
+/// One GPU engine instance's load for one process, as Windows words it:
+/// `pid_4568_luid_0x00000000_0x0000B4D8_phys_0_eng_0_engtype_3D`.
+typedef GpuEngineLoad = ({int pid, String engine, double percent});
 
 List<int> _utf16le(String s) => [
   for (final unit in s.codeUnits) ...[unit & 0xff, unit >> 8],
 ];
 
-/// `P,pid,ppid,workingSet,cpu100ns,name` rows and one `N,received,sent` row.
+/// `P,pid,ppid,workingSet,cpu100ns,name` rows, one `N,received,sent` row, and
+/// `G,<engine instance>,<percent>` rows after a `GS` marker (the marker is how
+/// "no GPU counters" differs from "GPU idle", when no G row is printed).
 /// Adapter counters are every application's traffic: Windows keeps none per
 /// process without ETW, so the reading is system-wide, and says so.
-(List<ProcessSample>, NetworkCounters?) parseWindows(String out) {
+({
+  List<ProcessSample> processes,
+  NetworkCounters? network,
+  List<GpuEngineLoad>? gpu,
+})
+parseWindows(String out) {
   final processes = <ProcessSample>[];
   NetworkCounters? net;
+  List<GpuEngineLoad>? gpu;
+  final engine = RegExp(r'^pid_(\d+)_.*_engtype_(\w+)$');
   for (final line in const LineSplitter().convert(out)) {
     // The name is last because it is the only field that could hold a comma.
     final f = line.trim().split(',');
@@ -368,7 +492,15 @@ List<int> _utf16le(String s) => [
           bytes: {NetworkCounters.systemKey: (received: rx, sent: tx)},
         );
       }
+    } else if (f.length == 1 && f[0] == 'GS') {
+      gpu = [];
+    } else if (f.length == 3 && f[0] == 'G' && gpu != null) {
+      final m = engine.firstMatch(f[1]);
+      final percent = double.tryParse(f[2]);
+      if (m != null && percent != null) {
+        gpu.add((pid: int.parse(m[1]!), engine: m[2]!, percent: percent));
+      }
     }
   }
-  return (processes, net);
+  return (processes: processes, network: net, gpu: gpu);
 }
