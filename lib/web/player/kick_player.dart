@@ -68,7 +68,7 @@ class _Player extends ConsumerStatefulWidget {
 class _PlayerState extends ConsumerState<_Player> {
   late final KickPlayerController _c;
   late final String _viewType = 'kick-player-${_instances++}';
-  bool _routeOpen = false;
+  final _surfaceKey = GlobalKey();
 
   @override
   void initState() {
@@ -82,28 +82,18 @@ class _PlayerState extends ConsumerState<_Player> {
     _c.start();
   }
 
-  // A platform view cannot be overlaid on another element, so fullscreen
-  // fullscreens the document and moves the player into a full-window route.
+  final _portal = OverlayPortalController();
+
+  // Moving the <video> between two DOM homes (the old pushed route) made the
+  // browser pause it and the player reload. The surface now keeps one element
+  // and one GlobalKey, and only its place in the tree changes: inline, or in
+  // the root overlay for fullscreen.
   void _onChange() {
     if (!mounted) return;
-    if (_c.fullscreen && !_routeOpen) {
-      _routeOpen = true;
-      Navigator.of(context, rootNavigator: true)
-          .push<void>(
-            PageRouteBuilder(
-              opaque: true,
-              pageBuilder: (_, _, _) => Scaffold(
-                backgroundColor: Colors.black,
-                body: KickPlayerSurface(controller: _c, viewType: _viewType),
-              ),
-            ),
-          )
-          .then((_) {
-            _routeOpen = false;
-            if (_c.fullscreen) _c.toggleFullscreen();
-          });
-    } else if (!_c.fullscreen && _routeOpen) {
-      Navigator.of(context, rootNavigator: true).maybePop();
+    if (_c.fullscreen) {
+      _portal.show();
+    } else {
+      _portal.hide();
     }
   }
 
@@ -118,9 +108,20 @@ class _PlayerState extends ConsumerState<_Player> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _c,
-    // One HtmlElementView at a time: the element is shared across both homes.
-    builder: (_, _) => _c.fullscreen
-        ? const SizedBox.expand()
-        : KickPlayerSurface(controller: _c, viewType: _viewType),
+    builder: (_, _) {
+      final surface = KickPlayerSurface(
+        key: _surfaceKey,
+        controller: _c,
+        viewType: _viewType,
+      );
+      return OverlayPortal(
+        overlayLocation: OverlayChildLocation.rootOverlay,
+        controller: _portal,
+        overlayChildBuilder: (_) => Positioned.fill(
+          child: ColoredBox(color: Colors.black, child: surface),
+        ),
+        child: _c.fullscreen ? const SizedBox.expand() : surface,
+      );
+    },
   );
 }
