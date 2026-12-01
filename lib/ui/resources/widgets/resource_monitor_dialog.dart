@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5,20 +7,121 @@ import '../../../domain/models/resource_usage.dart';
 import '../controllers/resource_monitor_controller.dart';
 import '../format.dart';
 
-Future<void> showResourceMonitorDialog(BuildContext context) =>
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Resource monitor'),
-        content: const SizedBox(width: 680, child: ResourceMonitorPanel()),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
+OverlayEntry? _open;
+
+/// Opens the monitor as a floating window over the app, or closes it if it is
+/// already open. Not a dialog: a dialog would block the player, and the point
+/// is to watch the figures move while a video plays. Being an overlay entry it
+/// lives under the app's ProviderScope, and removing it unmounts the panel,
+/// which is what stops the sampling.
+void toggleResourceMonitor(BuildContext context) {
+  final open = _open;
+  if (open != null) {
+    open.remove();
+    open.dispose();
+    _open = null;
+    return;
+  }
+  final entry = OverlayEntry(
+    builder: (context) => _FloatingMonitor(
+      onClose: () {
+        _open?.remove();
+        _open?.dispose();
+        _open = null;
+      },
+    ),
+  );
+  _open = entry;
+  Overlay.of(context, rootOverlay: true).insert(entry);
+}
+
+class _FloatingMonitor extends StatefulWidget {
+  const _FloatingMonitor({required this.onClose});
+
+  final VoidCallback onClose;
+
+  @override
+  State<_FloatingMonitor> createState() => _FloatingMonitorState();
+}
+
+class _FloatingMonitorState extends State<_FloatingMonitor> {
+  static const _width = 680.0;
+  Offset _offset = const Offset(24, 64);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final screen = MediaQuery.sizeOf(context);
+    return Positioned(
+      left: _offset.dx,
+      top: _offset.dy,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: _width,
+          maxHeight: screen.height * 0.8,
+        ),
+        child: SizedBox(
+          width: _width,
+          child: Material(
+            elevation: 8,
+            borderRadius: BorderRadius.circular(12),
+            clipBehavior: Clip.antiAlias,
+            color: theme.colorScheme.surfaceContainerHigh,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onPanUpdate: (d) => setState(() {
+                    // Kept on screen, so the title bar can always be grabbed.
+                    _offset = Offset(
+                      (_offset.dx + d.delta.dx).clamp(
+                        0,
+                        math.max(0, screen.width - 120),
+                      ),
+                      (_offset.dy + d.delta.dy).clamp(
+                        0,
+                        math.max(0, screen.height - 48),
+                      ),
+                    );
+                  }),
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.move,
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 16, right: 4),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Resource monitor',
+                              style: theme.textTheme.titleMedium,
+                            ),
+                          ),
+                          IconButton(
+                            iconSize: 18,
+                            tooltip: 'Close',
+                            icon: const Icon(Icons.close),
+                            onPressed: widget.onClose,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const Flexible(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    child: ResourceMonitorPanel(),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ],
+        ),
       ),
     );
+  }
+}
 
 class ResourceMonitorPanel extends ConsumerWidget {
   const ResourceMonitorPanel({super.key});
@@ -157,7 +260,7 @@ class _Content extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         Text(
-          'This app and the programs it started. Memory is resident size. '
+          'This app and the programs it started. Memory is physical footprint on macOS, resident size elsewhere. '
           '${usage.hasDecode
               ? 'GPU is graphics work; Decode is the video decoder, counted apart.'
               : 'GPU is graphics work. This OS reports no hardware decoder load.'}',

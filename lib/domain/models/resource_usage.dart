@@ -26,7 +26,11 @@ final class ProcessSample {
 /// Bytes moved since start, as cumulative counters. Keyed by pid for a
 /// per-process reading, by [systemKey] for a whole-machine one.
 final class NetworkCounters {
-  const NetworkCounters({required this.systemWide, required this.bytes});
+  const NetworkCounters({
+    required this.systemWide,
+    required this.bytes,
+    this.perSocket = false,
+  });
 
   static const systemKey = 0;
 
@@ -34,6 +38,11 @@ final class NetworkCounters {
   /// application's traffic on the machine.
   final bool systemWide;
   final Map<int, ({int received, int sent})> bytes;
+
+  /// Keys are connections, not processes: a connection starts at zero, so one
+  /// absent from the earlier sample is all new traffic, not a missing baseline.
+  /// One that closed simply leaves the map, its last interval unseen.
+  final bool perSocket;
 }
 
 /// GPU time per process, cumulative, where the OS exposes it (macOS, Linux and
@@ -265,11 +274,11 @@ final class ResourceUsage {
     Duration elapsed,
   ) {
     if (a == null || b == null || elapsed <= Duration.zero) return null;
-    if (a.systemWide != b.systemWide) return null;
+    if (a.systemWide != b.systemWide || a.perSocket != b.perSocket) return null;
     var received = 0;
     var sent = 0;
     for (final MapEntry(:key, :value) in b.bytes.entries) {
-      final old = a.bytes[key];
+      final old = a.bytes[key] ?? (b.perSocket ? (received: 0, sent: 0) : null);
       // A key we have not seen has no baseline; counting its lifetime total
       // would be a spike, not a rate. A smaller counter is a restarted one.
       if (old == null) continue;

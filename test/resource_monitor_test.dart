@@ -129,6 +129,20 @@ drm-engine-video-enhance:\t1000000 ns
       expect(parseDrmFdInfo(null), isNull);
     });
 
+    test('ss: own sockets only, per connection, acked bytes as sent', () {
+      const out = '''
+ESTAB 0 0 10.0.0.2:5000 1.2.3.4:443 users:(("viewmux",pid=7,fd=9))
+\t cubic wscale:7,7 bytes_sent:900 bytes_acked:800 bytes_received:5000 segs_out:3
+ESTAB 0 0 10.0.0.2:5001 1.2.3.4:443 users:(("other",pid=99,fd=3))
+\t cubic bytes_acked:1 bytes_received:2
+ESTAB 0 0 10.0.0.2:5002 1.2.3.4:443
+\t cubic bytes_acked:1 bytes_received:2
+''';
+      final m = parseSs(out, {7});
+      expect(m.length, 1);
+      expect(m.values.single, (received: 5000, sent: 800));
+    });
+
     test('tree: descendants only', () {
       final t = descendantsOf(10, [proc(10, 1, 0), proc(11, 10, 0), proc(12, 11, 0), proc(13, 1, 0)]);
       expect(t.map((e) => e.pid).toSet(), {10, 11, 12});

@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
 import '../../domain/models/resource_usage.dart';
 import 'media_engine_reader.dart';
+import 'phys_footprint.dart';
 
 /// Reads CPU time, memory and network counters for this app's process tree.
 ///
@@ -22,6 +24,10 @@ abstract interface class ProcessSampler {
 
   /// [rootPid] and everything below it. Throws if the OS tool is unusable.
   Future<ResourceSample> sample(int rootPid);
+
+  /// Frees whatever a sampler keeps between calls (Windows: a PowerShell
+  /// process). A later [sample] starts it again.
+  Future<void> close();
 }
 
 /// [rootPid] with all its descendants, however deep. A process whose parent
@@ -58,6 +64,12 @@ final class MacProcessSampler implements ProcessSampler {
   /// Null on a Mac where IOReport does not have the decoder channel.
   final _media = MediaEngineReader.open();
 
+  /// Null if libproc does not answer; memory then falls back to `ps`'s RSS.
+  final _footprint = PhysFootprintReader.open();
+
+  @override
+  Future<void> close() async {}
+
   @override
   Future<ResourceSample> sample(int rootPid) async {
     // `nettop` without -p lists every process, which is what lets the two
@@ -82,7 +94,16 @@ final class MacProcessSampler implements ProcessSampler {
     final ps = await Process.run('ps', ['-axo', 'pid=,ppid=,rss=,time=,comm=']);
     if (ps.exitCode != 0) throw ProcessException('ps', [], '${ps.stderr}');
     final at = _clock.elapsed;
-    final tree = descendantsOf(rootPid, parsePs('${ps.stdout}'));
+    final tree = [
+      for (final p in descendantsOf(rootPid, parsePs('${ps.stdout}')))
+        ProcessSample(
+          pid: p.pid,
+          parentPid: p.parentPid,
+          name: p.name,
+          rssBytes: _footprint?.read(p.pid) ?? p.rssBytes,
+          cpuTime: p.cpuTime,
+        ),
+    ];
 
     final netResult = await net;
     NetworkCounters? counters;
@@ -208,6 +229,9 @@ final class LinuxProcessSampler implements ProcessSampler {
   final _clock = Stopwatch()..start();
 
   @override
+  Future<void> close() async {}
+
+  @override
   Future<ResourceSample> sample(int rootPid) async {
     final pids = <int>[];
     await for (final e in Directory('/proc').list(followLinks: false)) {
@@ -236,15 +260,34 @@ final class LinuxProcessSampler implements ProcessSampler {
 
     final gpu = await _readGpu([for (final p in withRss) p.pid]);
 
-    NetworkCounters? net;
-    final dev = await _read('/proc/net/dev');
-    if (dev != null) {
-      net = NetworkCounters(
-        systemWide: true,
-        bytes: {NetworkCounters.systemKey: parseProcNetDev(dev)},
-      );
-    }
+    final net = await _readNetwork({for (final p in withRss) p.pid});
     return ResourceSample(at: at, processes: withRss, network: net, gpu: gpu);
+  }
+
+  /// Per-app traffic from `ss`, else the whole machine's from `/proc/net/dev`.
+  /// The kernel keeps byte counters per TCP socket only, so this is per
+  /// connection, TCP only (no QUIC), and a connection that opens and closes
+  /// between two samples is not seen. `ss -p` shows only our own sockets
+  /// without root, which is all that is asked for.
+  Future<NetworkCounters?> _readNetwork(Set<int> pids) async {
+    try {
+      final r = await Process.run('ss', ['-tinpH']);
+      if (r.exitCode == 0) {
+        return NetworkCounters(
+          systemWide: false,
+          perSocket: true,
+          bytes: parseSs('${r.stdout}', pids),
+        );
+      }
+    } on ProcessException {
+      // No iproute2: fall through to the whole-machine reading.
+    }
+    final dev = await _read('/proc/net/dev');
+    if (dev == null) return null;
+    return NetworkCounters(
+      systemWide: true,
+      bytes: {NetworkCounters.systemKey: parseProcNetDev(dev)},
+    );
   }
 
   /// Per-process GPU time from DRM fdinfo (kernel 5.19+: amdgpu, i915, xe and
@@ -313,6 +356,38 @@ ProcessSample? parseProcStat(String? stat) {
   );
 }
 
+final _ssPid = RegExp(r'pid=(\d+)');
+final _ssReceived = RegExp(r'\bbytes_received:(\d+)');
+final _ssSent = RegExp(r'\bbytes_acked:(\d+)');
+
+/// `ss -tinpH`: a socket line (`ESTAB 0 0 local peer users:((...,pid=N,...))`)
+/// followed by an indented line of TCP info. Keyed by a hash of pid and both
+/// endpoints, since the counters belong to the connection. Sent is
+/// `bytes_acked`, what the peer confirmed, not `bytes_sent`, which counts
+/// retransmits. Sockets of other pids, or with no counters, are left out.
+Map<int, ({int received, int sent})> parseSs(String out, Set<int> pids) {
+  final result = <int, ({int received, int sent})>{};
+  String? socket;
+  for (final line in const LineSplitter().convert(out)) {
+    if (line.isEmpty) continue;
+    if (line.startsWith(RegExp(r'\s'))) {
+      final head = socket;
+      socket = null;
+      if (head == null) continue;
+      final pid = int.tryParse(_ssPid.firstMatch(head)?[1] ?? '');
+      final rx = int.tryParse(_ssReceived.firstMatch(line)?[1] ?? '');
+      if (pid == null || !pids.contains(pid) || rx == null) continue;
+      final tx = int.tryParse(_ssSent.firstMatch(line)?[1] ?? '') ?? 0;
+      final f = head.trim().split(RegExp(r'\s+'));
+      if (f.length < 5) continue;
+      result[Object.hash(pid, f[3], f[4])] = (received: rx, sent: tx);
+    } else {
+      socket = line;
+    }
+  }
+  return result;
+}
+
 /// One DRM client's accumulated engine time, from a `fdinfo` file.
 typedef DrmClient = ({String key, Duration busy, Duration decode});
 
@@ -376,25 +451,82 @@ int? parseVmRss(String status) {
 final class WindowsProcessSampler implements ProcessSampler {
   final _clock = Stopwatch()..start();
 
-  // Sent as -EncodedCommand (UTF-16LE base64) so no quoting can mangle it.
+  // Sent as -EncodedCommand (UTF-16LE base64) so no quoting can mangle it. It
+  // is a loop: one line on stdin asks for one reading, which ends with `END`.
+  // Starting PowerShell costs far more CPU than the reading itself, so it is
+  // started once and kept for as long as the monitor is open.
   static final _script = base64.encode(
     _utf16le(r'''
 $ErrorActionPreference = 'SilentlyContinue'
-Get-CimInstance Win32_Process | ForEach-Object {
-  'P,{0},{1},{2},{3},{4}' -f $_.ProcessId, $_.ParentProcessId, $_.WorkingSetSize, ([int64]$_.KernelModeTime + [int64]$_.UserModeTime), $_.Name
-}
-$r = 0; $t = 0
-Get-NetAdapterStatistics | ForEach-Object { $r += $_.ReceivedBytes; $t += $_.SentBytes }
-'N,{0},{1}' -f $r, $t
-# The WMI class, not Get-Counter: counter paths are translated on non-English
-# Windows, class names are not. No rows at all means no WDDM 2 GPU counters.
-$g = Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine
-if ($g) {
-  'GS'
-  $g | Where-Object { $_.UtilizationPercentage -gt 0 } | ForEach-Object { 'G,{0},{1}' -f $_.Name, $_.UtilizationPercentage }
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+while ($null -ne [Console]::In.ReadLine()) {
+  Get-CimInstance Win32_Process | ForEach-Object {
+    'P,{0},{1},{2},{3},{4}' -f $_.ProcessId, $_.ParentProcessId, $_.WorkingSetSize, ([int64]$_.KernelModeTime + [int64]$_.UserModeTime), $_.Name
+  }
+  $r = 0; $t = 0
+  Get-NetAdapterStatistics | ForEach-Object { $r += $_.ReceivedBytes; $t += $_.SentBytes }
+  'N,{0},{1}' -f $r, $t
+  # The WMI class, not Get-Counter: counter paths are translated on non-English
+  # Windows, class names are not. No rows at all means no WDDM 2 GPU counters.
+  $g = Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine
+  if ($g) {
+    'GS'
+    $g | Where-Object { $_.UtilizationPercentage -gt 0 } | ForEach-Object { 'G,{0},{1}' -f $_.Name, $_.UtilizationPercentage }
+  }
+  'END'
 }
 '''),
   );
+
+  static const _readTimeout = Duration(seconds: 20);
+
+  Process? _shell;
+  StreamIterator<String>? _lines;
+
+  @override
+  Future<void> close() async {
+    final shell = _shell;
+    _shell = null;
+    _lines = null;
+    _gpuBusy.clear();
+    _gpuDecode.clear();
+    _gpuAt = null;
+    // Closing stdin ends the loop; the kill is for one stuck mid-reading.
+    shell?.kill();
+  }
+
+  Future<String> _read() async {
+    var shell = _shell;
+    if (shell == null) {
+      shell = await Process.start('powershell.exe', [
+        '-NoProfile',
+        '-NonInteractive',
+        '-EncodedCommand',
+        _script,
+      ]);
+      // Nobody reads stderr; an unread pipe would eventually block the child.
+      shell.stderr.drain<void>();
+      _shell = shell;
+      _lines = StreamIterator(
+        shell.stdout.transform(utf8.decoder).transform(const LineSplitter()),
+      );
+    }
+    final lines = _lines!;
+    final out = StringBuffer();
+    try {
+      shell.stdin.writeln();
+      await shell.stdin.flush();
+      while (await lines.moveNext().timeout(_readTimeout)) {
+        if (lines.current == 'END') return '$out';
+        out.writeln(lines.current);
+      }
+      throw const ProcessException('powershell', [], 'exited unexpectedly');
+    } on Object {
+      // A dead or wedged shell is replaced on the next sample.
+      await close();
+      rethrow;
+    }
+  }
 
   // Windows reports GPU load as a percentage over the last second, not as
   // time spent, so it is integrated here into the cumulative counters the
@@ -405,15 +537,9 @@ if ($g) {
 
   @override
   Future<ResourceSample> sample(int rootPid) async {
-    final r = await Process.run('powershell.exe', [
-      '-NoProfile',
-      '-NonInteractive',
-      '-EncodedCommand',
-      _script,
-    ]);
-    if (r.exitCode != 0) throw ProcessException('powershell', [], '${r.stderr}');
+    final out = await _read();
     final at = _clock.elapsed;
-    final parsed = parseWindows('${r.stdout}');
+    final parsed = parseWindows(out);
     final tree = descendantsOf(rootPid, parsed.processes);
     return ResourceSample(
       at: at,

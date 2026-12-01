@@ -115,7 +115,7 @@ class TabStrip extends ConsumerWidget {
               iconSize: 18,
               tooltip: 'Resource monitor',
               icon: const Icon(Icons.speed_outlined),
-              onPressed: () => showResourceMonitorDialog(context),
+              onPressed: () => toggleResourceMonitor(context),
             ),
             IconButton(
               iconSize: 18,

@@ -6,13 +6,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../config/providers.dart';
 import '../../../domain/models/resource_usage.dart';
 
-/// How often the dialog re-reads the OS. Two seconds because the Windows
-/// sampler starts PowerShell each time; CPU is a difference between reads, so
-/// a shorter gap would also make it noisier.
+/// How often the panel re-reads the OS. CPU is a difference between reads, so
+/// a shorter gap would make it noisier, and each Windows reading is a WMI
+/// query of the whole process table.
 const resourceSampleInterval = Duration(seconds: 2);
 
 /// CPU, memory and network of this app and its child processes. Watched only
-/// by the open dialog, so autoDispose is what stops the polling: closing it
+/// by the open panel, so autoDispose is what stops the polling: closing it
 /// drops the last watcher. No automatic retry, so a missing OS tool is
 /// reported once instead of spawning a process every backoff.
 final resourceMonitorProvider =
@@ -28,7 +28,11 @@ final class ResourceMonitorController extends AsyncNotifier<ResourceUsage> {
   @override
   Future<ResourceUsage> build() {
     final timer = Timer.periodic(resourceSampleInterval, (_) => _tick());
-    ref.onDispose(timer.cancel);
+    final sampler = ref.read(processSamplerProvider);
+    ref.onDispose(() {
+      timer.cancel();
+      sampler.close();
+    });
     return _measure();
   }
 
