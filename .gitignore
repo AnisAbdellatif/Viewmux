@@ -87,3 +87,4 @@ graphify-out/*.html
 
 # deploy-kit: personal overrides
 .kamal/kit.local.env
+test/golden/failures/

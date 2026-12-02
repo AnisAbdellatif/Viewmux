@@ -85,9 +85,9 @@ class _KickChannelBodyState extends State<KickChannelBody> {
               // A lazy list disposes the stage once it scrolls out of the
               // cache, which stopped the stream and reloaded it on the way
               // back. The page is a handful of widgets; build them all.
-              scrollCacheExtent: const ScrollCacheExtent.pixels(
-                double.infinity,
-              ),
+              // Finite on purpose: Flutter 3.50's viewport semantics asserts
+              // on a non-finite rect, and this is far taller than any page.
+              scrollCacheExtent: const ScrollCacheExtent.pixels(100000),
               children: [
                 Stack(
                   children: [
