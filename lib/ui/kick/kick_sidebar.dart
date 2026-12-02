@@ -283,7 +283,7 @@ class _ChannelRow extends StatelessWidget {
                 backgroundColor: kickSurface,
                 backgroundImage: channel.avatarUrl == null
                     ? null
-                    : NetworkImage(channel.avatarUrl!),
+                    : ResizeImage(NetworkImage(channel.avatarUrl!), width: 96),
                 child: channel.avatarUrl == null
                     ? Text(name.characters.first.toUpperCase())
                     : null,

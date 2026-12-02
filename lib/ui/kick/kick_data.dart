@@ -4,6 +4,7 @@
 library;
 
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -52,22 +53,55 @@ final kickChannelVideosProvider = FutureProvider.autoDispose
       (ref, slug) => ref.watch(kickChannelSourceProvider).channelVideos(slug),
     );
 
+/// Caps concurrent requests, like the follows poll's four workers: a hundred
+/// offline follows must not open a hundred connections at once.
+final class _Gate {
+  _Gate(this.max);
+  final int max;
+  int _running = 0;
+  final _waiting = Queue<Completer<void>>();
+
+  Future<T> run<T>(Future<T> Function() task) async {
+    if (_running >= max) {
+      final turn = Completer<void>();
+      _waiting.add(turn);
+      await turn.future; // the finishing task hands its slot over
+    } else {
+      _running++;
+    }
+    try {
+      return await task();
+    } finally {
+      if (_waiting.isNotEmpty) {
+        _waiting.removeFirst().complete();
+      } else {
+        _running--;
+      }
+    }
+  }
+}
+
+final _lastLiveGate = _Gate(4);
+
 /// When a channel last streamed: its newest past broadcast. Null when it has
 /// none saved or the lookup failed. The sidebar watches it only for offline
 /// channels, so a channel that was live drops out and is fetched afresh when it
 /// goes offline; the one-minute keep-alive (the follows poll's period) spares
 /// the refetch on channel jumps that rebuild the sidebar.
-// shortcut: one request per offline followed channel, unthrottled; batch or
-// persist if follows lists get long.
+// shortcut: one request per offline followed channel, four at a time through
+// [_lastLiveGate]; batch or persist if follows lists get very long.
 final kickLastLiveProvider = FutureProvider.autoDispose
     .family<DateTime?, String>((ref, slug) async {
       final link = ref.keepAlive();
       final timer = Timer(const Duration(minutes: 1), link.close);
       ref.onDispose(timer.cancel);
       try {
-        final videos = await ref
-            .watch(kickChannelSourceProvider)
-            .channelVideos(slug);
+        final source = ref.watch(kickChannelSourceProvider);
+        final videos = await _lastLiveGate.run(
+          // A row that left the sidebar while queued costs nothing.
+          () async => ref.mounted ? source.channelVideos(slug) : null,
+        );
+        if (videos == null) return null;
         final times = [for (final v in videos) ?v.startedAt];
         return times.isEmpty
             ? null

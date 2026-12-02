@@ -228,7 +228,7 @@ class KickHomeView extends ConsumerWidget {
                       backgroundColor: kickSurface,
                       foregroundImage: c.avatarUrl == null
                           ? null
-                          : NetworkImage(c.avatarUrl!),
+                          : ResizeImage(NetworkImage(c.avatarUrl!), width: 96),
                       child: Text(
                         (c.name ?? c.slug).characters.first.toUpperCase(),
                       ),
