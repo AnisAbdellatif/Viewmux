@@ -106,6 +106,14 @@ List<Override> _settingsOverrides({
   sharedPreferencesProvider.overrideWithValue(FakePreferencesStore(prefs)),
   // Any executable file will do; the row shows its path.
   ytDlpServiceProvider.overrideWithValue(YtDlpService(executable: '/bin/sh')),
+  // Injected so the view never asks GitHub for the latest release.
+  ytDlpUpdateProvider.overrideWithBuild(
+    (ref, n) => const YtDlpUpdateState(
+      phase: YtDlpUpdatePhase.upToDate,
+      installed: '2026.11.23',
+      latest: '2026.11.23',
+    ),
+  ),
   authConfiguredProvider.overrideWithValue(configured),
   authProvider.overrideWithBuild((ref, n) => (auth ?? () async => null)()),
   kickAuthProvider.overrideWithBuild(
