@@ -18,7 +18,9 @@ abstract final class PreferenceKeys {
   static const kickLatencyTargetMs = 'playback.kickLatencyTargetMs';
   static const kickLowLatency = 'playback.kickLowLatency';
   static const hardwareDecoding = 'playback.hardwareDecoding';
-  static const kickMaxMbps = 'playback.kickMaxMbps';
+  // The stored name is from when only Kick had a cap; kept so a saved cap
+  // survives the rename.
+  static const maxMbps = 'playback.kickMaxMbps';
   static const kickFollows = 'kick.follows';
   static const kickTrackerStats = 'kick.trackerStats';
 
@@ -33,7 +35,7 @@ abstract final class PreferenceKeys {
     kickLatencyTargetMs,
     kickLowLatency,
     hardwareDecoding,
-    kickMaxMbps,
+    maxMbps,
     kickFollows,
     kickTrackerStats,
   };
@@ -83,7 +85,7 @@ final class PreferencesController extends Notifier<Preferences> {
       },
       kickLowLatency: store.getBool(PreferenceKeys.kickLowLatency) ?? true,
       hardwareDecoding: store.getBool(PreferenceKeys.hardwareDecoding) ?? true,
-      kickMaxMbps: store.getInt(PreferenceKeys.kickMaxMbps),
+      maxMbps: store.getInt(PreferenceKeys.maxMbps),
       kickFollows: KickFollow.decodeList(
         store.getString(PreferenceKeys.kickFollows),
       ),
@@ -182,15 +184,16 @@ final class PreferencesController extends Notifier<Preferences> {
         .setBool(PreferenceKeys.hardwareDecoding, value);
   }
 
-  /// Null means no cap. The proxy reads it per playlist reload, so a change
-  /// reaches a channel that is already playing within a couple of seconds.
-  void setKickMaxMbps(int? value) {
-    state = state.copyWith(kickMaxMbps: value);
+  /// Null means no cap. The proxy reads it on every chunk, so a change reaches
+  /// a stream that is already routed through it within a moment; a stream that
+  /// was opened without a cap is routed only when it is next opened.
+  void setMaxMbps(int? value) {
+    state = state.copyWith(maxMbps: value);
     final store = ref.read(sharedPreferencesProvider);
     if (value == null) {
-      store.remove(PreferenceKeys.kickMaxMbps);
+      store.remove(PreferenceKeys.maxMbps);
     } else {
-      store.setInt(PreferenceKeys.kickMaxMbps, value);
+      store.setInt(PreferenceKeys.maxMbps, value);
     }
   }
 

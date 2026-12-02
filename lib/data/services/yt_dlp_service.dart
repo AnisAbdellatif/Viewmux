@@ -399,6 +399,7 @@ final class YtDlpService {
         // yt-dlp marks the published track with a preference of 10 and
         // every dub with -1, which beats matching "original" in prose.
         isOriginal: ((f['language_preference'] as num?)?.toInt() ?? 0) > 0,
+        isAdaptive: _isHls(f),
         note: f['format_note'] as String?,
       ),
     );

@@ -227,7 +227,7 @@ final lowLatencyHlsProxyProvider = Provider<LowLatencyHlsProxy>((ref) {
   // not tear down the server a playing channel is reading from.
   final proxy = LowLatencyHlsProxy(
     maxBytesPerSecond: () {
-      final mbps = ref.read(preferencesProvider).kickMaxMbps;
+      final mbps = ref.read(preferencesProvider).maxMbps;
       return mbps == null ? null : mbps * 125000;
     },
   );
@@ -246,7 +246,7 @@ final videoRepositoryProvider = Provider<VideoRepository>(
     useLowLatency: ref.watch(
       preferencesProvider.select((p) => p.kickLowLatency),
     ),
-    capped: ref.watch(preferencesProvider.select((p) => p.kickMaxMbps != null)),
+    capped: ref.watch(preferencesProvider.select((p) => p.maxMbps != null)),
   ),
 );
 

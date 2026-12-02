@@ -734,6 +734,35 @@ plain path, which was reading backlog. Things that must stay true:
   after the last finished one, which is what they are numbered once finished,
   so FFmpeg's reload bookkeeping lines up.
 
+**The bandwidth cap covers every site, and its pacing is one shared line.**
+`Preferences.maxMbps` (stored as `playback.kickMaxMbps`, the name from when only
+Kick had it — keep the key, saved caps depend on it). When it is set at resolve
+time `VideoRepository` routes every stream through `LowLatencyHlsProxy`: HLS
+playlists via `wrap` (YouTube with `prefetch: false, honestAgent: false`), plain
+progressive YouTube files via `wrapFile`, which forwards `Range` and copies the
+range headers back, and Kick recordings too. The repository is rebuilt when the
+cap is switched on or off, so its cache never mixes wrapped and direct URLs; a
+change of the number alone applies at once (read per chunk), but a stream opened
+uncapped is only routed on its next open. Pacing is one clock shared by all
+requests (`_paced`), not a stopwatch per request: video and audio, the
+`http_multiple` prefetch connection and other tabs would otherwise each get the
+full cap. Things that must stay true: a playlist's `#EXT-X-MAP` URI is mapped
+too (fragmented MP4 would 404 otherwise); segment tokens keep the playlist's
+file extension, files get none; `_maxSegments` is large because a recording's
+playlist lists every segment and the viewer can seek to any; googlevideo gets
+the player's own User-Agent, Kick the honest `Viewmux/1.0`. Unverified: that
+YouTube plays correctly through the proxy on every format — test HLS and
+progressive, VOD and live, before relying on it.
+
+**yt-dlp ships in the macOS app and can be updated in-app.** The Xcode phase
+"Bundle yt-dlp" copies `tool/yt-dlp_macos` (fetched and checksummed by
+`tool/fetch_ytdlp.sh`, git-ignored) to `Contents/MacOS/yt-dlp`. `YtDlpUpdater`
+puts newer releases in `<home>/yt-dlp/` (beside the managed browser, outside the
+app) and `YtDlpService` prefers that copy; it is not version-compared with the
+bundled one. `YtDlpUpdateController` checks once per launch and on demand, never
+on a timer. Unverified: that the hardened-runtime signature `sign-macos.sh` puts
+on the bundled binary lets its PyInstaller payload load.
+
 **Adding a site** (Twitch, most likely): add a `MediaSite` value, teach
 `MediaLink` its links and `MediaRef.pageUrl` its pages, and add a branch in
 `VideoRepository.resolve`. yt-dlp already resolves Twitch, so it may need no

@@ -20,7 +20,7 @@ final class Preferences {
     this.kickLatencyTarget = defaultKickLatencyTarget,
     this.kickLowLatency = true,
     this.hardwareDecoding = true,
-    this.kickMaxMbps,
+    this.maxMbps,
     this.kickFollows = const [],
     this.kickTrackerStats = true,
   });
@@ -87,16 +87,17 @@ final class Preferences {
   /// Applies live, to tabs already playing a Kick broadcast.
   final Duration kickLatencyTarget;
 
-  /// Hard ceiling on Kick's download rate in Mbps, or null for none. Kick
-  /// sends 2-second segments that arrive in bursts far above the stream's own
-  /// bitrate (about 8.4 Mbps nominal); with a cap, segments are paced through
-  /// the local proxy. Set it below the stream's bitrate and the picture will
-  /// stall — that is what a hard cap means.
-  final int? kickMaxMbps;
+  /// Hard ceiling on the video download rate in Mbps, or null for none, for
+  /// Kick and YouTube alike and shared by everything playing. Kick sends
+  /// 2-second segments that arrive in bursts far above the stream's own
+  /// bitrate (about 8.4 Mbps nominal); with a cap, segments and files are
+  /// paced through the local proxy. Set it below the stream's bitrate and the
+  /// picture will stall — that is what a hard cap means.
+  final int? maxMbps;
 
-  static const offeredKickMaxMbps = <int?>[null, 10, 12, 15, 20, 30];
+  static const offeredMaxMbps = <int?>[null, 5, 8, 10, 12, 15, 20, 30];
 
-  static String kickMaxMbpsLabel(int? value) =>
+  static String maxMbpsLabel(int? value) =>
       value == null ? 'Unlimited' : '$value Mbps';
 
   /// Play Kick broadcasts a few seconds behind the streamer instead of ten or
@@ -213,7 +214,7 @@ final class Preferences {
     Duration? kickLatencyTarget,
     bool? kickLowLatency,
     bool? hardwareDecoding,
-    Object? kickMaxMbps = _keep,
+    Object? maxMbps = _keep,
     List<KickFollow>? kickFollows,
     bool? kickTrackerStats,
   }) => Preferences(
@@ -235,9 +236,7 @@ final class Preferences {
     kickLatencyTarget: kickLatencyTarget ?? this.kickLatencyTarget,
     kickLowLatency: kickLowLatency ?? this.kickLowLatency,
     hardwareDecoding: hardwareDecoding ?? this.hardwareDecoding,
-    kickMaxMbps: identical(kickMaxMbps, _keep)
-        ? this.kickMaxMbps
-        : kickMaxMbps as int?,
+    maxMbps: identical(maxMbps, _keep) ? this.maxMbps : maxMbps as int?,
     kickFollows: kickFollows ?? this.kickFollows,
     kickTrackerStats: kickTrackerStats ?? this.kickTrackerStats,
   );
@@ -267,7 +266,7 @@ final class Preferences {
           kickLatencyTarget == other.kickLatencyTarget &&
           kickLowLatency == other.kickLowLatency &&
           hardwareDecoding == other.hardwareDecoding &&
-          kickMaxMbps == other.kickMaxMbps &&
+          maxMbps == other.maxMbps &&
           _listEquals(kickFollows, other.kickFollows) &&
           kickTrackerStats == other.kickTrackerStats;
 
@@ -283,7 +282,7 @@ final class Preferences {
     kickLatencyTarget,
     kickLowLatency,
     hardwareDecoding,
-    kickMaxMbps,
+    maxMbps,
     Object.hashAll(kickFollows),
     kickTrackerStats,
   );
