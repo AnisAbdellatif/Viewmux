@@ -18,7 +18,12 @@ class YtDlpUpdateListener extends ConsumerWidget {
       if (prev?.phase == next.phase) return;
       final messenger = ScaffoldMessenger.maybeOf(context);
       if (messenger == null) return;
-      void say(String text, {SnackBarAction? action, Duration? duration}) {
+      void say(
+        String text, {
+        Widget? content,
+        SnackBarAction? action,
+        Duration? duration,
+      }) {
         messenger
           ..hideCurrentSnackBar()
           ..showSnackBar(
@@ -26,7 +31,7 @@ class YtDlpUpdateListener extends ConsumerWidget {
               behavior: SnackBarBehavior.floating,
               width: 460,
               duration: duration ?? const Duration(seconds: 6),
-              content: Text(text),
+              content: content ?? Text(text),
               action: action,
             ),
           );
@@ -43,8 +48,20 @@ class YtDlpUpdateListener extends ConsumerWidget {
             duration: const Duration(seconds: 30),
             action: SnackBarAction(
               label: 'Update',
-              onPressed: ref.read(ytDlpUpdateProvider.notifier).install,
+              // After this returns the action hides its own snackbar, which
+              // would take the progress one down with it if install() showed
+              // it synchronously.
+              onPressed: () => Future.microtask(
+                ref.read(ytDlpUpdateProvider.notifier).install,
+              ),
             ),
+          );
+        case YtDlpUpdatePhase.installing:
+          // Stays up until the result replaces it.
+          say(
+            '',
+            content: const _InstallProgress(),
+            duration: const Duration(minutes: 10),
           );
         case YtDlpUpdatePhase.upToDate
             when prev?.phase == YtDlpUpdatePhase.installing:
@@ -81,34 +98,66 @@ class YtDlpUpdateRow extends ConsumerWidget {
         state.installed == null
             ? 'Not installed, ${state.latest} is available'
             : '${state.installed}, ${state.latest} is available',
-      YtDlpUpdatePhase.installing =>
-        'Downloading ${state.latest}'
-            '${state.progress == null ? '…' : ' ${(state.progress! * 100).round()}%'}',
+      YtDlpUpdatePhase.installing => _downloading(state),
       YtDlpUpdatePhase.failed => state.error ?? 'The check failed',
     };
 
-    return Row(
+    return Column(
       children: [
-        Expanded(
-          child: SettingsRow(
-            label: 'Version',
-            value: status,
-            tone: state.phase == YtDlpUpdatePhase.failed
-                ? theme.colorScheme.error
-                : null,
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: SettingsRow(
+                label: 'Version',
+                value: status,
+                tone: state.phase == YtDlpUpdatePhase.failed
+                    ? theme.colorScheme.error
+                    : null,
+              ),
+            ),
+            if (state.phase == YtDlpUpdatePhase.available ||
+                (state.phase == YtDlpUpdatePhase.failed &&
+                    state.latest != null))
+              FilledButton(
+                onPressed: controller.install,
+                child: const Text('Update'),
+              )
+            else
+              TextButton(
+                onPressed: busy ? null : controller.check,
+                child: const Text('Check now'),
+              ),
+          ],
         ),
-        if (state.phase == YtDlpUpdatePhase.available ||
-            (state.phase == YtDlpUpdatePhase.failed && state.latest != null))
-          FilledButton(
-            onPressed: controller.install,
-            child: const Text('Update'),
-          )
-        else
-          TextButton(
-            onPressed: busy ? null : controller.check,
-            child: const Text('Check now'),
+        if (state.phase == YtDlpUpdatePhase.installing)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: LinearProgressIndicator(value: state.progress),
           ),
+      ],
+    );
+  }
+}
+
+String _downloading(YtDlpUpdateState state) =>
+    'Downloading yt-dlp ${state.latest}'
+    '${state.progress == null ? '…' : ' ${(state.progress! * 100).round()}%'}';
+
+/// The snackbar body while downloading. Its own consumer, because a snackbar's
+/// content is built once and would not follow the state otherwise.
+class _InstallProgress extends ConsumerWidget {
+  const _InstallProgress();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(ytDlpUpdateProvider);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(_downloading(state)),
+        const SizedBox(height: 8),
+        LinearProgressIndicator(value: state.progress),
       ],
     );
   }
