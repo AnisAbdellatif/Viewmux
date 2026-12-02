@@ -81,10 +81,44 @@ jobs:
         if: steps.has.outputs.yes == 'true' && env.PRERELEASE == 'true'
         shell: bash
         run: scripts/brand-beta.sh
+      - name: Import macOS signing certificate
+        id: sign
+        if: steps.has.outputs.yes == 'true' && matrix.platform == 'macos'
+        shell: bash
+        env:
+          CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        # Without the secrets (forks, PRs) a dry run still builds, unsigned; a pushed tag must not ship that.
+        run: |
+          if [ -z "$CERT_P12" ]; then
+            [ "$GITHUB_REF_TYPE" = tag ] && { echo "::error::MACOS_CERT_P12 is not set; a tag must ship a signed, notarized macOS build"; exit 1; }
+            echo "::warning::no signing secrets, macOS build will be unsigned"
+            exit 0
+          fi
+          kc="$RUNNER_TEMP/signing.keychain-db"
+          kcpass="$(uuidgen)"
+          security create-keychain -p "$kcpass" "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p "$kcpass" "$kc"
+          base64 --decode <<< "$CERT_P12" > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -k "$kcpass" "$kc" > /dev/null
+          security list-keychains -d user -s "$kc"
+          rm "$RUNNER_TEMP/cert.p12"
+          # The chain to Apple's root; codesign will not sign without it.
+          curl -fsSL https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$RUNNER_TEMP/g2.cer"
+          security import "$RUNNER_TEMP/g2.cer" -k "$kc"
+          cat > "$RUNNER_TEMP/asc_key.p8" <<< "$ASC_KEY_P8"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
       - if: steps.has.outputs.yes == 'true'
         shell: bash
         env:
           KICKTRACKER_KEY: ${{ secrets.KICKTRACKER_KEY }}
+          SIGNED: ${{ steps.sign.outputs.signed }}
+          ASC_KEY_PATH: ${{ runner.temp }}/asc_key.p8
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         # The pre-release part cannot go in --build-name: Windows splits it into numeric RC fields.
         # An absent secret expands to an empty define, which builds fine and shows "KickTracker is not configured".
         run: |
@@ -96,7 +130,12 @@ jobs:
               tar -czf "dist/viewmux-$VERSION-linux-x64.tar.gz" -C build/linux/x64/release/bundle .
               scripts/package-linux.sh "$VERSION" build/linux/x64/release/bundle dist ;;
             windows) 7z a "dist/viewmux-$VERSION-windows-x64.zip" ./build/windows/x64/runner/Release/* ;;
-            macos) scripts/package-macos.sh "$VERSION" build/macos/Build/Products/Release/viewmux.app dist ;;
+            macos)
+              app=build/macos/Build/Products/Release/viewmux.app
+              # Sign and staple the app before it goes into the dmg and zip, then do the dmg itself.
+              if [ "$SIGNED" = true ]; then scripts/sign-macos.sh app "$app"; fi
+              scripts/package-macos.sh "$VERSION" "$app" dist
+              if [ "$SIGNED" = true ]; then scripts/sign-macos.sh dmg "dist/viewmux-$VERSION-macos-universal.dmg"; fi ;;
           esac
       - name: Windows installer
         if: steps.has.outputs.yes == 'true' && matrix.platform == 'windows'
@@ -111,6 +150,12 @@ jobs:
             "/DSourceDir=$PWD\build\windows\x64\runner\Release" "/DOutputDir=$PWD\dist" `
             "/DOutputName=viewmux-$env:VERSION-windows-x64-setup" packaging\windows\installer.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Remove signing material
+        if: always() && steps.sign.outputs.signed == 'true'
+        shell: bash
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+          rm -f "$RUNNER_TEMP/asc_key.p8"
       - if: steps.has.outputs.yes == 'true'
         uses: actions/upload-artifact@v7
         with:
@@ -188,12 +233,6 @@ jobs:
             depends_on :macos
 
             app "viewmux.app"
-
-            # The release build is not notarized, so Gatekeeper would refuse it. Drop this once it is.
-            postflight do
-              system_command "/usr/bin/xattr",
-                             args: ["-dr", "com.apple.quarantine", "#{appdir}/viewmux.app"]
-            end
 
             zap trash: [
               "~/Library/Application Support/io.github.anisabdellatif.Viewmux",
