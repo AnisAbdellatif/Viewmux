@@ -10,9 +10,10 @@ import 'package:window_manager/window_manager.dart';
 /// — the title bar, a window manager shortcut, another app taking over — and
 /// a private bool would drift out of sync, leaving the chrome hidden over a
 /// windowed video.
-final class WindowService with WindowListener {
+final class WindowService {
   final _fullscreen = ValueNotifier<bool>(false);
-  bool _initialized = false;
+  Window? _window;
+  ListenerId? _listener;
 
   /// Whether a real OS window exists to make fullscreen. Elsewhere the app
   /// still hides its chrome, it just cannot resize the window.
@@ -21,36 +22,42 @@ final class WindowService with WindowListener {
 
   ValueListenable<bool> get fullscreen => _fullscreen;
 
-  /// Must run before `runApp`; window_manager sets up its method channel here.
+  /// Run in `main` before `runApp`. window_manager 0.7 has no setup step of its
+  /// own (it is built on nativeapi), so this only finds the app's window and
+  /// starts listening to it.
   Future<void> initialize() async {
-    if (_initialized || !isSupported) return;
-    await windowManager.ensureInitialized();
-    windowManager.addListener(this);
-    _fullscreen.value = await windowManager.isFullScreen();
-    _initialized = true;
+    if (_window != null || !isSupported) return;
+    final window = WindowManager.instance.getCurrent();
+    if (window == null) return;
+    _window = window;
+    _fullscreen.value = window.isFullScreen;
+    _listener = window.addListener((event) {
+      switch (event) {
+        case WindowEnteredFullScreenEvent():
+          _fullscreen.value = true;
+        case WindowExitedFullScreenEvent():
+          _fullscreen.value = false;
+        default:
+      }
+    });
   }
 
   Future<void> setFullscreen(bool value) async {
-    if (!isSupported) {
+    final window = _window;
+    if (window == null) {
       _fullscreen.value = value;
       return;
     }
-    await windowManager.setFullScreen(value);
-    // The listener callbacks below normally publish this, but they are not
-    // guaranteed on every platform, so settle the value here too.
+    window.isFullScreen = value;
+    // The listener normally publishes this, but events are not guaranteed on
+    // every platform, so settle the value here too.
     _fullscreen.value = value;
   }
 
   Future<void> toggle() => setFullscreen(!_fullscreen.value);
 
-  @override
-  void onWindowEnterFullScreen() => _fullscreen.value = true;
-
-  @override
-  void onWindowLeaveFullScreen() => _fullscreen.value = false;
-
   void dispose() {
-    if (_initialized) windowManager.removeListener(this);
+    if (_listener case final id?) _window?.removeListener(id);
     _fullscreen.dispose();
   }
 }

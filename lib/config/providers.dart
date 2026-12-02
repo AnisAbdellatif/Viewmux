@@ -34,8 +34,8 @@ import '../playback/fvp_player.dart';
 import '../ui/auth/controllers/kick_auth_controller.dart';
 import 'preferences.dart';
 
-/// The window is created and initialised in `main` — window_manager needs its
-/// method channel up before `runApp` — so this provider exists only to be
+/// The window service is created and initialised in `main`, before `runApp`,
+/// so this provider exists only to be
 /// overridden and throws if that is ever forgotten.
 final windowServiceProvider = Provider<WindowService>(
   (ref) => throw UnimplementedError(

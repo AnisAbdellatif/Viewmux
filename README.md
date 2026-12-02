@@ -130,7 +130,7 @@ Linux needs four things, and the first two will stop the build outright:
 Install the [Flutter SDK](https://docs.flutter.dev/install) first, then:
 
 ```bash
-sudo apt update && sudo apt install -y curl git unzip xz-utils zip libglu1-mesa clang cmake ninja-build pkg-config libgtk-3-dev libstdc++-12-dev libsecret-1-dev gnome-keyring libpulse0 liblz4-1 libgbm1 libgl1
+sudo apt update && sudo apt install -y curl git unzip xz-utils zip libglu1-mesa clang cmake ninja-build pkg-config libgtk-3-dev libx11-dev libxi-dev libstdc++-12-dev libsecret-1-dev gnome-keyring libpulse0 liblz4-1 libgbm1 libgl1
 ```
 
 What each group is for:
@@ -139,6 +139,7 @@ What each group is for:
 | --- | --- |
 | `curl git unzip xz-utils zip libglu1-mesa` | What the Flutter SDK itself needs on Linux. |
 | `clang cmake ninja-build pkg-config libgtk-3-dev libstdc++-12-dev` | Flutter's Linux desktop toolchain, exactly as [Flutter's Linux setup](https://docs.flutter.dev/platform-integration/linux/setup) lists it. |
+| `libx11-dev libxi-dev` | Build-time: `window_manager` 0.7 builds nativeapi's C++ core, which needs the X11 and XInput headers. |
 | `libsecret-1-dev` | Build-time: `flutter_secure_storage` links against libsecret. Without it CMake stops with `libsecret-1>=0.18.4` not found. |
 | `gnome-keyring` | Run-time: the secret service libsecret talks to. KWallet works too on KDE. |
 | `libpulse0 liblz4-1 libgbm1 libgl1` | Run-time libraries libmdk links against. Any desktop install already has them; they are listed so a minimal one does too. libmdk's own FFmpeg and `libc++` ship inside the bundle. |

@@ -30,7 +30,7 @@ Future<void> main() async {
 
   // Two things have to exist before the first frame, so both are built here and
   // injected as overrides rather than created lazily by their providers:
-  // window_manager needs its method channel up, and the preference cache has to
+  // the window service must exist, and the preference cache has to
   // be warm so settings can be read synchronously.
   // Before the preference cache is created, since on Windows it moves the
   // file that cache is about to read.
