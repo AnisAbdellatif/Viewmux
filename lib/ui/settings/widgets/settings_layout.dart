@@ -4,7 +4,7 @@
 // Kept apart from the sections that use them so a new section is a new
 // file rather than another hundred lines in one.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class SettingsSection extends StatelessWidget {
   const SettingsSection({

@@ -73,7 +73,10 @@ final class GpuCounters {
 /// only their ratio between two samples means anything. System-wide, and an
 /// activity signal, not a utilization. See `MediaEngineReader`.
 final class MediaEngineCounters {
-  const MediaEngineCounters({required this.busyTicks, required this.totalTicks});
+  const MediaEngineCounters({
+    required this.busyTicks,
+    required this.totalTicks,
+  });
 
   final int busyTicks;
   final int totalTicks;
@@ -182,9 +185,7 @@ final class ResourceUsage {
     ResourceSample current, {
     required int appPid,
   }) {
-    final elapsed = previous == null
-        ? Duration.zero
-        : current.at - previous.at;
+    final elapsed = previous == null ? Duration.zero : current.at - previous.at;
     final measurable = elapsed > Duration.zero;
     final before = {
       for (final p in previous?.processes ?? const <ProcessSample>[]) p.pid: p,
@@ -222,29 +223,30 @@ final class ResourceUsage {
       return total <= 0 || busy < 0 ? null : busy * 100 / total;
     }
 
-    final rows = [
-      for (final p in current.processes)
-        ProcessUsage(
-          pid: p.pid,
-          name: p.name,
-          isApp: p.pid == appPid,
-          rssBytes: p.rssBytes,
-          cpuPercent: cpuOf(p),
-          gpuPercent: busyOf(
-            previous?.gpu?.busyTime,
-            current.gpu?.busyTime,
-            p,
-          ),
-          decodePercent: busyOf(
-            previous?.gpu?.decodeTime,
-            current.gpu?.decodeTime,
-            p,
-          ),
-        ),
-    ]..sort((a, b) {
-        if (a.isApp != b.isApp) return a.isApp ? -1 : 1;
-        return b.rssBytes.compareTo(a.rssBytes);
-      });
+    final rows =
+        [
+          for (final p in current.processes)
+            ProcessUsage(
+              pid: p.pid,
+              name: p.name,
+              isApp: p.pid == appPid,
+              rssBytes: p.rssBytes,
+              cpuPercent: cpuOf(p),
+              gpuPercent: busyOf(
+                previous?.gpu?.busyTime,
+                current.gpu?.busyTime,
+                p,
+              ),
+              decodePercent: busyOf(
+                previous?.gpu?.decodeTime,
+                current.gpu?.decodeTime,
+                p,
+              ),
+            ),
+        ]..sort((a, b) {
+          if (a.isApp != b.isApp) return a.isApp ? -1 : 1;
+          return b.rssBytes.compareTo(a.rssBytes);
+        });
 
     final measured = [for (final r in rows) ?r.cpuPercent];
     final gpuMeasured = [for (final r in rows) ?r.gpuPercent];

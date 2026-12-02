@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../config/preferences.dart';
@@ -86,7 +86,8 @@ class _KickChannelViewState extends ConsumerState<KickChannelView> {
       child: LayoutBuilder(
         builder: (context, box) {
           final desktop = box.maxWidth >= 1024;
-          final expanded = ref.watch(sidebarExpandedProvider) ?? box.maxWidth >= 1280;
+          final expanded =
+              ref.watch(sidebarExpandedProvider) ?? box.maxWidth >= 1280;
           final chat = widget._page == _Page.video
               ? null
               : KickChatPanel(
@@ -110,7 +111,9 @@ class _KickChannelViewState extends ConsumerState<KickChannelView> {
                             ? 'Collapse navigation'
                             : 'Expand navigation',
                         icon: const Icon(Icons.menu),
-                        onPressed: () => ref.read(sidebarExpandedProvider.notifier).set(!expanded),
+                        onPressed: () => ref
+                            .read(sidebarExpandedProvider.notifier)
+                            .set(!expanded),
                       ),
                     KickLogo(compact: box.maxWidth < 768),
                     Expanded(

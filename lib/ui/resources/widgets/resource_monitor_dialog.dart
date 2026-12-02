@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/models/resource_usage.dart';
@@ -224,7 +224,8 @@ class _Content extends StatelessWidget {
                     const _Cell('Process', header: true),
                     const _Cell('PID', header: true, end: true),
                     const _Cell('CPU', header: true, end: true),
-                    if (usage.hasGpu) const _Cell('GPU', header: true, end: true),
+                    if (usage.hasGpu)
+                      const _Cell('GPU', header: true, end: true),
                     if (usage.hasDecode)
                       const _Cell('Decode', header: true, end: true),
                     const _Cell('Memory', header: true, end: true),
@@ -236,12 +237,16 @@ class _Content extends StatelessWidget {
                       _Cell(p.isApp ? '${p.name} (this app)' : p.name),
                       _Cell('${p.pid}', end: true),
                       _Cell(
-                        p.cpuPercent == null ? '—' : formatPercent(p.cpuPercent!),
+                        p.cpuPercent == null
+                            ? '—'
+                            : formatPercent(p.cpuPercent!),
                         end: true,
                       ),
                       if (usage.hasGpu)
                         _Cell(
-                          p.gpuPercent == null ? '—' : formatPercent(p.gpuPercent!),
+                          p.gpuPercent == null
+                              ? '—'
+                              : formatPercent(p.gpuPercent!),
                           end: true,
                         ),
                       if (usage.hasDecode)
@@ -261,9 +266,7 @@ class _Content extends StatelessWidget {
         const SizedBox(height: 12),
         Text(
           'This app and the programs it started. Memory is physical footprint on macOS, resident size elsewhere. '
-          '${usage.hasDecode
-              ? 'GPU is graphics work; Decode is the video decoder, counted apart.'
-              : 'GPU is graphics work. This OS reports no hardware decoder load.'}',
+          '${usage.hasDecode ? 'GPU is graphics work; Decode is the video decoder, counted apart.' : 'GPU is graphics work. This OS reports no hardware decoder load.'}',
           style: Theme.of(context).textTheme.bodySmall,
         ),
       ],
@@ -295,7 +298,8 @@ class _Stat extends StatelessWidget {
           children: [
             Text(label, style: theme.textTheme.labelMedium),
             Text(value, style: theme.textTheme.titleMedium),
-            if (second != null) Text(second!, style: theme.textTheme.titleMedium),
+            if (second != null)
+              Text(second!, style: theme.textTheme.titleMedium),
             if (caption != null)
               Text(caption!, style: theme.textTheme.bodySmall),
           ],

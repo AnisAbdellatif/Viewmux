@@ -2,7 +2,7 @@
 /// builds so the two cannot drift. Web-safe: nothing here may import dart:io.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 const kickPage = Color(0xff090b0f);
 const kickSurface = Color(0xff181b1f);

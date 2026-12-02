@@ -22,8 +22,7 @@ const _port = String.fromEnvironment('VIEWMUX_CONTROL_PORT');
 /// known. Without one a random value is printed at startup.
 const _fixedAuth = String.fromEnvironment('VIEWMUX_CONTROL_AUTH');
 
-/// Starts [ControlServer] around [child] when `--dart-define=
-/// VIEWMUX_CONTROL_PORT=<n>` is set, in debug and profile builds only. It is
+/// Starts [ControlServer] around [child] when `--dart-define=VIEWMUX_CONTROL_PORT=<n>` is set, in debug and profile builds only. It is
 /// how an automated tester or an LLM drives and measures the app without
 /// touching its UI. Never started in a release build.
 class ControlHost extends StatefulWidget {
@@ -62,7 +61,7 @@ class _ControlHostState extends State<ControlHost> {
 /// alone is not enough, because any web page the user visits can make their
 /// browser send requests to 127.0.0.1.
 ///
-///   GET  /state?tab=<id>   tabs, and the tab's playback and stats
+///   GET  /state?tab=&lt;id&gt;   tabs, and the tab's playback and stats
 ///   GET  /resources        CPU, memory, network, GPU of the app's process tree
 ///   POST /open             {url, tab?}        a link, as typed in the URL field
 ///   POST /play | /pause    {tab?}
@@ -199,7 +198,8 @@ final class ControlServer {
   Future<Map<String, Object?>> _quality(int tab, int height) async {
     final video = _container.read(playbackProvider(tab)).video;
     final tracks = [
-      for (final t in video?.videoTracks ?? const []) if (t.height == height) t,
+      for (final t in video?.videoTracks ?? const [])
+        if (t.height == height) t,
     ];
     if (tracks.isEmpty) throw ArgumentError('no ${height}p track');
     await _container

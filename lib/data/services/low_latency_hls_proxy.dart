@@ -206,8 +206,9 @@ final class LowLatencyHlsProxy {
         sent += chunk.length;
         if (rate <= 0) continue;
         final due = Duration(microseconds: sent * 1000000 ~/ rate);
-        if (due > clock.elapsed)
+        if (due > clock.elapsed) {
           await Future<void>.delayed(due - clock.elapsed);
+        }
       }
     } on Exception {
       // The player moved on (closed tab, quality switch) or the CDN dropped

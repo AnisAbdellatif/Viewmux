@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Latency target picker for a Kick broadcast: how close to the live edge
 /// playback is kept by speeding up a little. Hidden on anything else.

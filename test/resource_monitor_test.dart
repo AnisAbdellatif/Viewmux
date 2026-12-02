@@ -27,13 +27,21 @@ void main() {
       expect(p[1].name, 'librewolf');
       expect(p[1].parentPid, 100);
       expect(p[0].rssBytes, 18464 * 1024);
-      expect(p[0].cpuTime, const Duration(minutes: 10, seconds: 59, milliseconds: 380));
-      expect(p[1].cpuTime, const Duration(hours: 1, minutes: 2, seconds: 3, milliseconds: 500));
+      expect(
+        p[0].cpuTime,
+        const Duration(minutes: 10, seconds: 59, milliseconds: 380),
+      );
+      expect(
+        p[1].cpuTime,
+        const Duration(hours: 1, minutes: 2, seconds: 3, milliseconds: 500),
+      );
       expect(p[2].cpuTime, const Duration(days: 2, hours: 1));
     });
 
     test('nettop: header skipped, dotted names split at the last dot', () {
-      final m = parseNettop(',bytes_in,bytes_out,\ncurl.16992,840345,520,\nMy.App.7,1,2,\n');
+      final m = parseNettop(
+        ',bytes_in,bytes_out,\ncurl.16992,840345,520,\nMy.App.7,1,2,\n',
+      );
       expect(m[16992], (received: 840345, sent: 520));
       expect(m[7], (received: 1, sent: 2));
       expect(m.length, 2);
@@ -121,8 +129,9 @@ drm-engine-video-enhance:\t1000000 ns
       expect(c.decode, const Duration(milliseconds: 5));
       expect(c.busy, const Duration(milliseconds: 4));
       expect(
-        parseDrmFdInfo('drm-driver: amdgpu\ndrm-client-id: 1\ndrm-engine-gfx: 3000 ns\ndrm-engine-dec: 4000 ns')!
-            .decode,
+        parseDrmFdInfo(
+          'drm-driver: amdgpu\ndrm-client-id: 1\ndrm-engine-gfx: 3000 ns\ndrm-engine-dec: 4000 ns',
+        )!.decode,
         const Duration(microseconds: 4),
       );
       expect(parseDrmFdInfo('pos:\t0\nflags:\t02\n'), isNull);
@@ -144,7 +153,12 @@ ESTAB 0 0 10.0.0.2:5002 1.2.3.4:443
     });
 
     test('tree: descendants only', () {
-      final t = descendantsOf(10, [proc(10, 1, 0), proc(11, 10, 0), proc(12, 11, 0), proc(13, 1, 0)]);
+      final t = descendantsOf(10, [
+        proc(10, 1, 0),
+        proc(11, 10, 0),
+        proc(12, 11, 0),
+        proc(13, 1, 0),
+      ]);
       expect(t.map((e) => e.pid).toSet(), {10, 11, 12});
       expect(descendantsOf(99, [proc(10, 1, 0)]), isEmpty);
     });
@@ -152,10 +166,18 @@ ESTAB 0 0 10.0.0.2:5002 1.2.3.4:443
 
   group('ResourceUsage.between', () {
     ResourceSample at(int s, List<ProcessSample> p, [NetworkCounters? n]) =>
-        ResourceSample(at: Duration(seconds: s), processes: p, network: n);
+        ResourceSample(
+          at: Duration(seconds: s),
+          processes: p,
+          network: n,
+        );
 
     test('first sample: sizes known, rates unknown', () {
-      final u = ResourceUsage.between(null, at(0, [proc(1, 0, 0, rss: 5)]), appPid: 1);
+      final u = ResourceUsage.between(
+        null,
+        at(0, [proc(1, 0, 0, rss: 5)]),
+        appPid: 1,
+      );
       expect(u.rssBytes, 5);
       expect(u.cpuPercent, isNull);
       expect(u.network, isNull);
@@ -163,8 +185,16 @@ ESTAB 0 0 10.0.0.2:5002 1.2.3.4:443
 
     test('cpu is a percent of one core, sorted app first then by memory', () {
       final u = ResourceUsage.between(
-        at(0, [proc(1, 0, 0, rss: 1), proc(2, 1, 0, rss: 9), proc(3, 1, 0, rss: 5)]),
-        at(2, [proc(1, 0, 1000, rss: 1), proc(2, 1, 4000, rss: 9), proc(3, 1, 0, rss: 5)]),
+        at(0, [
+          proc(1, 0, 0, rss: 1),
+          proc(2, 1, 0, rss: 9),
+          proc(3, 1, 0, rss: 5),
+        ]),
+        at(2, [
+          proc(1, 0, 1000, rss: 1),
+          proc(2, 1, 4000, rss: 9),
+          proc(3, 1, 0, rss: 5),
+        ]),
         appPid: 1,
       );
       expect(u.processes.map((e) => e.pid), [1, 2, 3]);
@@ -216,20 +246,40 @@ ESTAB 0 0 10.0.0.2:5002 1.2.3.4:443
         processes: [proc(1, 0, 0)],
         mediaEngine: MediaEngineCounters(busyTicks: busy, totalTicks: total),
       );
-      final u = ResourceUsage.between(m(0, 100, 1000), m(2, 400, 2000), appPid: 1);
+      final u = ResourceUsage.between(
+        m(0, 100, 1000),
+        m(2, 400, 2000),
+        appPid: 1,
+      );
       expect(u.hasMediaEngine, isTrue);
       expect(u.mediaEnginePercent, closeTo(30, 0.01));
-      expect(ResourceUsage.between(null, m(0, 1, 2), appPid: 1).mediaEnginePercent, isNull);
+      expect(
+        ResourceUsage.between(null, m(0, 1, 2), appPid: 1).mediaEnginePercent,
+        isNull,
+      );
       // A counter that went backwards is a different boot of the channel.
-      expect(ResourceUsage.between(m(0, 500, 1000), m(2, 400, 2000), appPid: 1).mediaEnginePercent, isNull);
+      expect(
+        ResourceUsage.between(
+          m(0, 500, 1000),
+          m(2, 400, 2000),
+          appPid: 1,
+        ).mediaEnginePercent,
+        isNull,
+      );
     });
 
     test('network: bytes per second, exits and new keys never go negative', () {
       NetworkCounters c(Map<int, ({int received, int sent})> b) =>
           NetworkCounters(systemWide: false, bytes: b);
       final u = ResourceUsage.between(
-        at(0, [proc(1, 0, 0)], c({1: (received: 1000, sent: 100), 2: (received: 50, sent: 0)})),
-        at(2, [proc(1, 0, 0)], c({1: (received: 5000, sent: 300), 3: (received: 9999, sent: 9999)})),
+        at(0, [
+          proc(1, 0, 0),
+        ], c({1: (received: 1000, sent: 100), 2: (received: 50, sent: 0)})),
+        at(
+          2,
+          [proc(1, 0, 0)],
+          c({1: (received: 5000, sent: 300), 3: (received: 9999, sent: 9999)}),
+        ),
         appPid: 1,
       );
       expect(u.network!.downBytesPerSecond, 2000);

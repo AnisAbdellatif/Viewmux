@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../ui/kick/rewards/kick_rewards_widgets.dart';
 import 'pages/channel_page.dart';

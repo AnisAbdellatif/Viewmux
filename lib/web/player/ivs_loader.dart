@@ -35,7 +35,8 @@ Future<IvsApi> _load() async {
   web.document.head!.append(script);
   await loaded.future;
   final api = IvsApi.instance;
-  if (api == null)
+  if (api == null) {
     throw StateError('The IVS player script did not define IVSPlayer.');
+  }
   return api;
 }

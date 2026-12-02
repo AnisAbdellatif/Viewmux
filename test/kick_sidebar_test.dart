@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:viewmux/domain/models/kick_follow.dart';
@@ -11,30 +11,30 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         child: MaterialApp(
-        home: Scaffold(
-          body: KickSidebar(
-            expanded: true,
-            followed: const [
-              KickChannelStatus(
-                slug: 'liv',
-                name: 'Live Follow',
-                live: KickLiveSession(category: 'IRL'),
-              ),
-              KickChannelStatus(slug: 'off', name: 'Offline Follow'),
-            ],
-            recommended: const [
-              KickChannelStatus(
-                slug: 'other',
-                name: 'Suggested',
-                live: KickLiveSession(category: 'Music'),
-              ),
-            ],
-            followedHeading: 'Viewmux follows',
-            emptyFollowedLabel: 'No follows',
-            onSelect: (_) {},
+          home: Scaffold(
+            body: KickSidebar(
+              expanded: true,
+              followed: const [
+                KickChannelStatus(
+                  slug: 'liv',
+                  name: 'Live Follow',
+                  live: KickLiveSession(category: 'IRL'),
+                ),
+                KickChannelStatus(slug: 'off', name: 'Offline Follow'),
+              ],
+              recommended: const [
+                KickChannelStatus(
+                  slug: 'other',
+                  name: 'Suggested',
+                  live: KickLiveSession(category: 'Music'),
+                ),
+              ],
+              followedHeading: 'Viewmux follows',
+              emptyFollowedLabel: 'No follows',
+              onSelect: (_) {},
+            ),
           ),
         ),
-      ),
       ),
     );
     await tester.pumpAndSettle();

@@ -42,7 +42,13 @@ final class MediaEngineReader {
       if (wanted == nullptr) return null;
 
       final out = n.malloc(sizeOf<IntPtr>()).cast<_P>()..value = nullptr;
-      final subscription = n.createSubscription(nullptr, wanted, out, 0, nullptr);
+      final subscription = n.createSubscription(
+        nullptr,
+        wanted,
+        out,
+        0,
+        nullptr,
+      );
       final subscribed = out.value;
       n.free(out.cast());
       if (subscription == nullptr || subscribed == nullptr) return null;
@@ -85,7 +91,10 @@ final class MediaEngineReader {
           }
         }
         if (total <= 0) return null;
-        return MediaEngineCounters(busyTicks: total - lowest, totalTicks: total);
+        return MediaEngineCounters(
+          busyTicks: total - lowest,
+          totalTicks: total,
+        );
       }
       return null;
     } finally {
@@ -105,17 +114,22 @@ final class _Native {
     final io = DynamicLibrary.open('/usr/lib/libIOReport.dylib');
     final libc = DynamicLibrary.process();
 
-    malloc = libc.lookupFunction<_P Function(IntPtr), _P Function(int)>('malloc');
+    malloc = libc.lookupFunction<_P Function(IntPtr), _P Function(int)>(
+      'malloc',
+    );
     free = libc.lookupFunction<Void Function(_P), void Function(_P)>('free');
-    _create = cf.lookupFunction<
-      _P Function(_P, _P, Uint32),
-      _P Function(_P, _P, int)
-    >('CFStringCreateWithCString');
-    _getC = cf.lookupFunction<
-      Uint8 Function(_P, _P, Int64, Uint32),
-      int Function(_P, _P, int, int)
-    >('CFStringGetCString');
-    cfRelease = cf.lookupFunction<Void Function(_P), void Function(_P)>('CFRelease');
+    _create = cf
+        .lookupFunction<_P Function(_P, _P, Uint32), _P Function(_P, _P, int)>(
+          'CFStringCreateWithCString',
+        );
+    _getC = cf
+        .lookupFunction<
+          Uint8 Function(_P, _P, Int64, Uint32),
+          int Function(_P, _P, int, int)
+        >('CFStringGetCString');
+    cfRelease = cf.lookupFunction<Void Function(_P), void Function(_P)>(
+      'CFRelease',
+    );
     dictGetValue = cf.lookupFunction<_P Function(_P, _P), _P Function(_P, _P)>(
       'CFDictionaryGetValue',
     );
@@ -126,32 +140,33 @@ final class _Native {
       'CFArrayGetValueAtIndex',
     );
 
-    copyChannels = io.lookupFunction<
-      _P Function(_P, _P, Uint64, Uint64, Uint64),
-      _P Function(_P, _P, int, int, int)
-    >('IOReportCopyChannelsInGroup');
-    createSubscription = io.lookupFunction<
-      _P Function(_P, _P, Pointer<_P>, Uint64, _P),
-      _P Function(_P, _P, Pointer<_P>, int, _P)
-    >('IOReportCreateSubscription');
-    createSamples = io.lookupFunction<
-      _P Function(_P, _P, _P),
-      _P Function(_P, _P, _P)
-    >('IOReportCreateSamples');
+    copyChannels = io
+        .lookupFunction<
+          _P Function(_P, _P, Uint64, Uint64, Uint64),
+          _P Function(_P, _P, int, int, int)
+        >('IOReportCopyChannelsInGroup');
+    createSubscription = io
+        .lookupFunction<
+          _P Function(_P, _P, Pointer<_P>, Uint64, _P),
+          _P Function(_P, _P, Pointer<_P>, int, _P)
+        >('IOReportCreateSubscription');
+    createSamples = io
+        .lookupFunction<_P Function(_P, _P, _P), _P Function(_P, _P, _P)>(
+          'IOReportCreateSamples',
+        );
     channelName = io.lookupFunction<_P Function(_P), _P Function(_P)>(
       'IOReportChannelGetChannelName',
     );
     stateCount = io.lookupFunction<Int32 Function(_P), int Function(_P)>(
       'IOReportStateGetCount',
     );
-    residency = io.lookupFunction<
-      Int64 Function(_P, Int32),
-      int Function(_P, int)
-    >('IOReportStateGetResidency');
-    stateName = io.lookupFunction<
-      _P Function(_P, Int32),
-      _P Function(_P, int)
-    >('IOReportStateGetNameForIndex');
+    residency = io
+        .lookupFunction<Int64 Function(_P, Int32), int Function(_P, int)>(
+          'IOReportStateGetResidency',
+        );
+    stateName = io.lookupFunction<_P Function(_P, Int32), _P Function(_P, int)>(
+      'IOReportStateGetNameForIndex',
+    );
   }
 
   static const _utf8 = 0x08000100;

@@ -19,7 +19,9 @@ abstract interface class ProcessSampler {
     if (Platform.isMacOS) return MacProcessSampler();
     if (Platform.isLinux) return LinuxProcessSampler();
     if (Platform.isWindows) return WindowsProcessSampler();
-    throw UnsupportedError('No process sampler for ${Platform.operatingSystem}');
+    throw UnsupportedError(
+      'No process sampler for ${Platform.operatingSystem}',
+    );
   }
 
   /// [rootPid] and everything below it. Throws if the OS tool is unusable.
@@ -111,10 +113,7 @@ final class MacProcessSampler implements ProcessSampler {
       final all = parseNettop('${netResult.stdout}');
       counters = NetworkCounters(
         systemWide: false,
-        bytes: {
-          for (final p in tree)
-            p.pid: ?all[p.pid],
-        },
+        bytes: {for (final p in tree) p.pid: ?all[p.pid]},
       );
     }
     final gpuResult = await gpu;
@@ -217,10 +216,7 @@ final _nettopLine = RegExp(r'^(.*)\.(\d+),(\d+),(\d+),?\s*$');
 Map<int, ({int received, int sent})> parseNettop(String out) => {
   for (final line in const LineSplitter().convert(out))
     if (_nettopLine.firstMatch(line) case final m?)
-      int.parse(m[2]!): (
-        received: int.parse(m[3]!),
-        sent: int.parse(m[4]!),
-      ),
+      int.parse(m[2]!): (received: int.parse(m[3]!), sent: int.parse(m[4]!)),
 };
 
 // --- Linux ---------------------------------------------------------------
@@ -399,10 +395,8 @@ final _drmEngine = RegExp(r'^drm-engine-(?!capacity-)([\w-]+):\s*(\d+)\s*ns');
 /// Every other engine, including encode and `video-enhance`, counts as graphics.
 DrmClient? parseDrmFdInfo(String? info) {
   if (info == null || !info.contains('drm-driver:')) return null;
-  String? value(String key) => RegExp(
-    '^$key:\\s*(.+?)\\s*\$',
-    multiLine: true,
-  ).firstMatch(info)?[1];
+  String? value(String key) =>
+      RegExp('^$key:\\s*(.+?)\\s*\$', multiLine: true).firstMatch(info)?[1];
   final id = value('drm-client-id');
   if (id == null) return null;
   var busy = 0;
@@ -549,7 +543,11 @@ while ($null -ne [Console]::In.ReadLine()) {
     );
   }
 
-  GpuCounters? _integrate(List<GpuEngineLoad>? loads, Set<int> pids, Duration at) {
+  GpuCounters? _integrate(
+    List<GpuEngineLoad>? loads,
+    Set<int> pids,
+    Duration at,
+  ) {
     if (loads == null) return null;
     final dt = at - (_gpuAt ?? at);
     _gpuAt = at;
