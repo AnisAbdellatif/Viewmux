@@ -8,14 +8,14 @@ file in the same commit.
 
 ```sh
 flutter pub get
-flutter analyze --no-fatal-infos   # plain `flutter analyze` exits 1 on the existing infos
+dart format --output=none --set-exit-if-changed lib test server tool
+flutter analyze
 flutter test
 scripts/check-version.sh           # manifests agree
 ```
 
-There is deliberately no `dart format` gate: the tree is not formatted to the
-default width, so a gate would fail on code nobody touched. Never run
-`dart format .` over the repo to "fix" that; it rewrites dozens of files.
+Fix a format failure with `dart format lib test server tool`. Don't run `dart format .`:
+it also walks `build/` and prints package-resolution warnings.
 
 ## Scripts and workflows
 
