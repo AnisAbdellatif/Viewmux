@@ -12,7 +12,13 @@ dart format --output=none --set-exit-if-changed lib test server tool
 flutter analyze
 flutter test
 scripts/check-version.sh           # manifests agree
+scripts/check-linux-deps.sh        # CI installs the Linux headers the dependencies need
 ```
+
+`check-linux-deps.sh` lists the pkg-config modules the locked packages ask for (plugin CMake
+files) and fails when ci.yml lacks the apt package, or installs less than release.yml. It
+cannot see modules a native-assets hook names in Dart (cnativeapi's `x11`/`xi`), so after a
+dependency bump that adds native code, also read the Linux CI run before tagging.
 
 Fix a format failure with `dart format lib test server tool`. Don't run `dart format .`:
 it also walks `build/` and prints package-resolution warnings.
