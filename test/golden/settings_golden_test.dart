@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:viewmux/ui/settings/controllers/yt_dlp_update_controller.dart';
 import 'package:viewmux/config/preferences.dart';
 import 'package:viewmux/domain/models/kick_account.dart';
 import 'package:viewmux/domain/models/preferences.dart';
