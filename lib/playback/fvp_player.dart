@@ -10,6 +10,7 @@ import '../domain/models/media_track.dart';
 import '../domain/models/preferences.dart';
 import '../domain/models/resolved_video.dart';
 import 'playback_stats.dart';
+import 'screen_wake.dart';
 
 /// What the player is currently doing, for the UI to switch on.
 enum PlaybackPhase { idle, opening, buffering, playing, paused, ended, failed }
@@ -607,6 +608,7 @@ final class FvpPlayer extends ChangeNotifier {
     // opening must still publish, or listeners keep the replaced player's
     // texture notifier.
     _phase = PlaybackPhase.opening;
+    _syncScreenWake();
     notifyListeners();
 
     player.videoDecoders = videoDecoders(hardware: hardwareDecoding);
@@ -1363,12 +1365,26 @@ final class FvpPlayer extends ChangeNotifier {
       _resetCatchUp();
     }
     _phase = phase;
+    _syncScreenWake();
     notifyListeners();
+  }
+
+  /// Awake while the viewer is waiting on or watching a stream; a paused,
+  /// ended or failed one lets the OS idle as usual.
+  void _syncScreenWake() {
+    final awake =
+        _phase == PlaybackPhase.opening ||
+        _phase == PlaybackPhase.buffering ||
+        _phase == PlaybackPhase.playing;
+    awake
+        ? ScreenWake.instance.acquire(this)
+        : ScreenWake.instance.release(this);
   }
 
   @override
   void dispose() {
     _disposed = true;
+    ScreenWake.instance.release(this);
     _stopTicker();
     for (final subscription in _subscriptions) {
       subscription.cancel();
