@@ -1,4 +1,7 @@
 # Changelog
+## Unreleased
+- macOS builds are signed with Developer ID, notarized and stapled; the Homebrew cask no longer strips the quarantine flag.
+
 ## 0.1.0-beta.2
 - Kick: offline channel pages, past broadcasts with their own thumbnails, and a VOD watch page (desktop and web).
 - Kick: channel points, Daily Rewards (Drops & rewards), account menu with level and streak, session moderation log, KickTracker stat cards and a live viewers/chatters chart.

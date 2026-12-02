@@ -25,9 +25,23 @@ fails the run (`scripts/upload-release-assets.sh`).
 
 Build attestations are skipped while the repository is private (GitHub refuses them).
 
-Nothing is code-signed or notarized yet. Windows shows SmartScreen; macOS
-Gatekeeper blocks the app until Privacy & Security > Open Anyway; Linux has no
-OS-level signing (use `SHA256SUMS`). `AppId` in `installer.iss` is a GUID that must
+## macOS signing secrets
+Repository secrets, kept in Proton Pass (vault Personal: "Developer ID Application
+certificate (.p12, CI signing)" and "App Store Connect API key (NetWarden CI)", shared
+with NetWarden): `MACOS_CERT_P12` (base64 .p12), `MACOS_CERT_PASSWORD`, `ASC_KEY_P8`,
+`ASC_KEY_ID`, `ASC_ISSUER_ID`. Never print them; pipe from `pass-cli item view ... --output json`
+into `gh secret set`. The certificate expires 2027-12-28: renew it in the Apple developer
+portal and replace the Proton Pass item and `MACOS_CERT_*`. Notarization output (and the
+rejection log) is in the macOS build job. Local run: `NOTARY_PROFILE=<profile from
+xcrun notarytool store-credentials> scripts/sign-macos.sh app <viewmux.app>`.
+
+macOS is signed with the Developer ID Application certificate (team `N93HJMG7W4`),
+with the hardened runtime, notarized by Apple and stapled, so Gatekeeper opens it
+without a prompt (`scripts/sign-macos.sh`: the app is signed inside out, notarized and
+stapled before it goes into the dmg and zip, then the dmg gets the same). A tag run fails
+if the signing secrets are missing; a dry run without them builds an unsigned app and
+warns. Windows is not signed and shows SmartScreen; Linux has no OS-level signing (use
+`SHA256SUMS`). `AppId` in `installer.iss` is a GUID that must
 never change. The `.deb` version uses `~` for betas (`1.2.0~beta.1`) so a stable
 replaces it. Linux builds on `ubuntu-latest`, so the glibc floor is that image's.
 
