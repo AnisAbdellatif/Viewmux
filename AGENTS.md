@@ -362,8 +362,10 @@ reintroduce a private bool — it drifts, and the symptom is hidden chrome over 
 windowed video.
 
 **`WindowService.initialize()` runs in `main` before `runApp`**, not in the
-composition root, because window_manager needs its method channel up before the
-first frame.
+composition root, so the window's fullscreen state is known before the first
+frame. It uses window_manager 0.7's native API (`WindowManager.instance
+.getCurrent()`, `window.isFullScreen`, window events); the 0.5 `windowManager`
+singleton is gone, and `legacy.dart` is a deprecated bridge — do not go back to it.
 
 **The transport controls overlay the video and auto-hide.** `PlayerStage`
 shows them on pointer movement, fades them out three seconds after the pointer
