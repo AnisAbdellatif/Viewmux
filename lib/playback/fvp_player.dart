@@ -474,10 +474,19 @@ final class FvpPlayer extends ChangeNotifier {
     // installed — so without this `MDK_LOG=debug` was silent, and the one
     // place a refused stream explains itself never reached the console. fvp's
     // own `video_player` shim installs the same kind of handler.
-    mdk.setLogHandler(
-      (level, message) =>
-          debugPrint('mdk ${level.name}: ${message.trimRight()}'),
+    //
+    // The level is also enforced here: the native side was observed still
+    // delivering debug lines at the default `error`, so the option alone does
+    // not keep the console quiet. `mdk.LogLevel` runs from least to most
+    // verbose, so a message passes when it is no more verbose than the choice.
+    final limit = mdk.LogLevel.values.firstWhere(
+      (l) => l.name == _logLevelName,
+      orElse: () => mdk.LogLevel.error,
     );
+    mdk.setLogHandler((level, message) {
+      if (limit == mdk.LogLevel.off || level.index > limit.index) return;
+      debugPrint('mdk ${level.name}: ${message.trimRight()}');
+    });
     _globalsConfigured = true;
   }
 
