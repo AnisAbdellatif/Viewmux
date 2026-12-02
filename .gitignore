@@ -88,3 +88,7 @@ graphify-out/*.html
 # deploy-kit: personal overrides
 .kamal/kit.local.env
 test/golden/failures/
+
+# macOS yt-dlp is fetched by tool/fetch_ytdlp.sh and bundled by the Xcode build.
+tool/yt-dlp_macos
+tool/yt-dlp_macos.part

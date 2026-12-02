@@ -7,6 +7,7 @@ import '../../../config/preferences.dart';
 import '../../../config/providers.dart';
 import '../../../playback/fvp_player.dart';
 import 'account_section.dart';
+import 'yt_dlp_update_listener.dart';
 import 'playback_preferences_section.dart';
 import 'settings_layout.dart';
 
@@ -43,14 +44,8 @@ class SettingsView extends ConsumerWidget {
               tone: ytDlp.isAvailable ? null : theme.colorScheme.error,
             ),
             if (ytDlp.executable case final path?)
-              SettingsRow(label: 'Path', value: path, monospace: true)
-            else
-              SettingsRow(
-                label: 'Fix',
-                value:
-                    'Install yt-dlp and put it on your PATH, or place the '
-                    'binary next to the app, then restart Viewmux.',
-              ),
+              SettingsRow(label: 'Path', value: path, monospace: true),
+            const YtDlpUpdateRow(),
           ],
         ),
         SettingsSection(

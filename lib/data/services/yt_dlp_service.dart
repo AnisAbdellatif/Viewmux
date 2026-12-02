@@ -23,8 +23,18 @@ final class YtDlpException implements Exception {
 /// Resolves a YouTube page URL to playable stream URLs by shelling out to
 /// yt-dlp.
 final class YtDlpService {
-  YtDlpService({String? executable, this.cookieArguments = const []})
-    : _configuredExecutable = executable;
+  YtDlpService({
+    String? executable,
+    this.managedExecutable,
+    this.cookieArguments = const [],
+  }) : _configuredExecutable = executable;
+
+  /// The copy `YtDlpUpdater` keeps in the user's data directory. Tried before
+  /// the bundled one: it only exists once the viewer took an update, so it is
+  /// at least as new as what shipped (shortcut: not compared with the bundled
+  /// version, an app update that bundles newer is shadowed until the next
+  /// in-app update).
+  final String? managedExecutable;
 
   /// Command-line arguments that sign yt-dlp in, or empty to stay anonymous.
   /// Built by `cookieArgumentsProvider`, which knows the difference between a
@@ -68,6 +78,7 @@ final class YtDlpService {
     final candidates = [
       ?_configuredExecutable,
       if (_definedPath.isNotEmpty) _definedPath,
+      ?managedExecutable,
       // The copies checked in under tool/, which is what makes
       // `flutter run` work from the project root. Both platforms have
       // one, pinned to the same version — a distro package is not an
@@ -117,8 +128,8 @@ final class YtDlpService {
     final binary = executable;
     if (binary == null) {
       throw const YtDlpException(
-        'yt-dlp was not found. Install it and make sure it is on your PATH, '
-        'or put the binary next to the app.',
+        'yt-dlp was not found. Download it from Settings, or put the '
+        'binary next to the app or on your PATH.',
       );
     }
     final url = _normalise(input);
