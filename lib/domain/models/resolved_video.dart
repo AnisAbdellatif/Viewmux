@@ -1,3 +1,4 @@
+import 'live_wall_clock.dart';
 import 'media_ref.dart';
 import 'media_track.dart';
 
@@ -23,6 +24,7 @@ final class ResolvedVideo {
     this.duration,
     this.isLive = false,
     this.isLowLatency = false,
+    this.wallClock,
   });
 
   /// The site's own name for it: a YouTube video id, a Kick channel slug, or a Kick video's uuid.
@@ -83,6 +85,7 @@ final class ResolvedVideo {
   ResolvedVideo withVideoTracks(
     List<VideoTrack> tracks, {
     required bool isLowLatency,
+    LiveWallClock? wallClock,
   }) => ResolvedVideo(
     id: id,
     title: title,
@@ -98,7 +101,11 @@ final class ResolvedVideo {
     duration: duration,
     isLive: isLive,
     isLowLatency: isLowLatency,
+    wallClock: wallClock,
   );
+
+  /// Where the playhead is on the broadcaster's clock; Kick broadcasts only.
+  final LiveWallClock? wallClock;
 
   /// The page this was resolved from, for showing in the URL field the way a
   /// browser's address bar shows the current page.

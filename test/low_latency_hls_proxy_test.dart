@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:viewmux/data/services/low_latency_hls_proxy.dart';
+import 'package:viewmux/domain/models/live_wall_clock.dart';
 
 /// The shape of a Kick (AWS IVS) variant playlist, trimmed: two finished
 /// segments, then the two still being encoded as `#EXT-X-PREFETCH`.
@@ -22,6 +23,7 @@ https://cdn.example/v1/segment/b.ts?dna=2
 ''';
 
 void main() {
+  wallClockTests();
   final base = Uri.parse('https://playlist.example/v1/playlist/x.m3u8');
 
   group('rewritePrefetch', () {
@@ -172,6 +174,72 @@ https://cdn.example/1.ts
       );
       final (status, _) = await get(local.replace(path: '/not-a-token.m3u8'));
       expect(status, HttpStatus.notFound);
+    });
+  });
+}
+
+// A trimmed real Kick playlist (2026-12-01): PDT on every finished segment, the
+// server's clock in the playlist-creation DATERANGE, two prefetched segments.
+const _ivs = '''
+#EXTM3U
+#EXT-X-DATERANGE:ID="playlist-creation-1",CLASS="timestamp",START-DATE="2026-12-01T23:58:48.103Z",X-SERVER-TIME="1796169528.10"
+#EXT-X-PROGRAM-DATE-TIME:2026-12-01T23:58:41.945Z
+#EXTINF:2.000,live
+a.ts
+#EXT-X-PROGRAM-DATE-TIME:2026-12-01T23:58:43.945Z
+#EXTINF:2.000,live
+b.ts
+#EXT-X-PREFETCH:c.ts
+#EXT-X-PREFETCH:d.ts
+''';
+
+void wallClockTests() {
+  group('LiveWallClock', () {
+    final base = Uri.parse('https://cdn.example/p.m3u8');
+    test('prefetched entries continue from the last tagged segment', () {
+      final t = LowLatencyHlsProxy.parseTimeline(
+        LowLatencyHlsProxy.rewritePrefetch(_ivs, base: base),
+      );
+      expect(t.starts.length, 4);
+      expect(t.starts[2], DateTime.utc(2026, 12, 1, 23, 58, 45, 945));
+      expect(t.serverTime, DateTime.utc(2026, 12, 1, 23, 58, 48, 100));
+    });
+
+    test('latency is now minus the anchor plus position, skew removed', () {
+      final t = LowLatencyHlsProxy.parseTimeline(
+        LowLatencyHlsProxy.rewritePrefetch(_ivs, base: base),
+      );
+      final clock = LiveWallClock();
+      // The local clock runs 5 s fast; the server clock corrects it.
+      clock.observe(
+        starts: t.starts,
+        startIndex: -2,
+        serverTime: t.serverTime,
+        fetchedAt: DateTime.utc(2026, 12, 1, 23, 58, 53, 100),
+      );
+      // Origin is 23:58:45.945; 3 s of playback in, the local clock reads
+      // 23:58:56.945 (= 51.945 server time): 51.945 - 48.945 = 3 s behind.
+      final lag = clock.latency(
+        const Duration(seconds: 3),
+        now: DateTime.utc(2026, 12, 1, 23, 58, 56, 945),
+      );
+      expect(lag, const Duration(seconds: 3));
+      // The same stale server time on a later reload must not move the offset.
+      clock.observe(
+        starts: t.starts,
+        startIndex: -2,
+        serverTime: t.serverTime,
+        fetchedAt: DateTime.utc(2026, 12, 1, 23, 59, 3, 100),
+      );
+      expect(
+        clock.latency(
+          const Duration(seconds: 3),
+          now: DateTime.utc(2026, 12, 1, 23, 58, 56, 945),
+        ),
+        lag,
+      );
+      clock.restart();
+      expect(clock.latency(Duration.zero), isNull);
     });
   });
 }

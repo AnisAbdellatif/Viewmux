@@ -83,9 +83,11 @@ class _StatsPanelState extends ConsumerState<StatsPanel> {
       if (stats.container case final container?) ('Container', container),
       ('Bitrate', _bitrate(stats)),
       if (_audioFormat(stats) case final audio?) ('Audio format', audio),
-      if (stats.isLive)
-        ('Live latency', '${_seconds(stats.liveLag)} behind')
-      else ...[
+      if (stats.isLive) ...[
+        ('Live latency', '${_seconds(stats.liveLag)} behind'),
+        if (stats.wallClockLatency case final wall?)
+          ('Ingest latency', '${_seconds(wall)} (wall clock)'),
+      ] else ...[
         ('Buffer health', '${_seconds(stats.buffered)} forward'),
         ('Cache', _cache(stats)),
         // Shown even at zero: an empty list is the clearest possible signal

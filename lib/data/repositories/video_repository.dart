@@ -1,3 +1,4 @@
+import '../../domain/models/live_wall_clock.dart';
 import '../../domain/models/media_ref.dart';
 import '../../domain/models/resolved_video.dart';
 import '../services/kick_api_client.dart';
@@ -70,10 +71,17 @@ final class VideoRepository {
     final video = await _kick.resolve(slug);
     final proxy = _lowLatency;
     if (proxy == null) return video;
-    return video.withVideoTracks([
-      for (final track in video.videoTracks)
-        track.withUrl(await proxy.wrap(track.url, prefetch: _prefetch)),
-    ], isLowLatency: _prefetch);
+    final clock = LiveWallClock();
+    return video.withVideoTracks(
+      [
+        for (final track in video.videoTracks)
+          track.withUrl(
+            await proxy.wrap(track.url, prefetch: _prefetch, clock: clock),
+          ),
+      ],
+      isLowLatency: _prefetch,
+      wallClock: clock,
+    );
   }
 
   bool _isStale(ResolvedVideo video) =>

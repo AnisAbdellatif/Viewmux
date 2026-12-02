@@ -163,6 +163,11 @@ final class FvpPlayer extends ChangeNotifier {
   VideoTrack? _track;
   AudioTrack? _audio;
   Duration _position = Duration.zero;
+
+  /// The position when a broadcast first moved. libmdk may count from the
+  /// stream's own timestamps rather than from zero, so the wall-clock anchor
+  /// is taken relative to this, not assumed to be zero.
+  Duration? _wallBase;
   Duration _duration = Duration.zero;
   Duration _buffered = Duration.zero;
   List<CachedRange> _bufferedRanges = const [];
@@ -598,6 +603,10 @@ final class FvpPlayer extends ChangeNotifier {
     player.videoDecoders = videoDecoders(hardware: hardwareDecoding);
 
     if (video.isLive) {
+      // Position restarts at zero with every new player, so the wall-clock
+      // anchor must be learned again from the next playlist served.
+      video.wallClock?.restart();
+      _wallBase = null;
       // A broadcast is watched for hours, and a connection that drops halfway
       // through should not end it. These are the same two options fvp's own
       // player sets on every network source.
@@ -807,6 +816,10 @@ final class FvpPlayer extends ChangeNotifier {
       position: _position,
       duration: _duration,
       liveLag: liveLag,
+      wallClockLatency: switch (_wallBase) {
+        final base? when _isLive => video.wallClock?.latency(_position - base),
+        _ => null,
+      },
       volume: _volume,
       cacheWindow: _cacheWindow,
     );
@@ -1136,6 +1149,7 @@ final class FvpPlayer extends ChangeNotifier {
         // video reporting `end` while its position advances has not ended.
         _syncPhaseWithPlayerState();
       }
+      if (_isLive && advanced) _wallBase ??= position;
       _position = position;
       _buffered = buffered;
       _bufferedRanges = ranges;

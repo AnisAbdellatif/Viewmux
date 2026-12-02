@@ -42,6 +42,7 @@ final class PlaybackStats {
     this.position = Duration.zero,
     this.duration = Duration.zero,
     this.liveLag = Duration.zero,
+    this.wallClockLatency,
     this.volume = 1,
     this.cacheWindow,
   });
@@ -102,6 +103,10 @@ final class PlaybackStats {
   final Duration position;
   final Duration duration;
   final Duration liveLag;
+
+  /// Ingest-to-screen delay from the segments' program date times; null when
+  /// the stream carries none or the playlist has not been seen yet.
+  final Duration? wallClockLatency;
   final double volume;
 
   /// The configured cache, or null when it is unlimited.

@@ -5,6 +5,8 @@ import 'dart:math';
 
 import 'package:kicksdk/io.dart' as sdk;
 
+import '../../domain/models/live_wall_clock.dart';
+
 /// Serves live HLS playlists to libmdk with their prefetched segments made
 /// visible, which is what low latency on Kick (and Twitch) is made of.
 ///
@@ -57,7 +59,8 @@ final class LowLatencyHlsProxy {
   /// Never pruned. Entries are a URL each, and a variant that has not been
   /// requested for an hour is still the one a quality switch will ask for —
   /// dropping it would break that switch with a 404 deep inside FFmpeg.
-  final _upstreams = <String, ({Uri url, bool prefetch})>{};
+  final _upstreams =
+      <String, ({Uri url, bool prefetch, LiveWallClock? clock})>{};
 
   Future<HttpServer>? _server;
   final _random = Random.secure();
@@ -65,10 +68,17 @@ final class LowLatencyHlsProxy {
   /// A loopback URL that serves [upstream], with its prefetch segments listed
   /// when [prefetch] is true (low latency) and left alone otherwise — a cap
   /// alone must not change how far behind the broadcast plays.
-  Future<Uri> wrap(Uri upstream, {bool prefetch = true}) async {
+  ///
+  /// [clock], when given, learns from every playlist served where the playhead
+  /// is on the broadcaster's wall clock.
+  Future<Uri> wrap(
+    Uri upstream, {
+    bool prefetch = true,
+    LiveWallClock? clock,
+  }) async {
     final server = await (_server ??= _start());
     final token = _newToken();
-    _upstreams[token] = (url: upstream, prefetch: prefetch);
+    _upstreams[token] = (url: upstream, prefetch: prefetch, clock: clock);
     return _local(server, '/$token.m3u8');
   }
 
@@ -124,7 +134,9 @@ final class LowLatencyHlsProxy {
         return;
       }
       final upstream = entry.url;
+      final requestedAt = DateTime.now().toUtc();
       final playlist = await _fetch(upstream);
+      final fetchedAt = DateTime.now().toUtc();
       final capped = (maxBytesPerSecond?.call() ?? 0) > 0;
       final server = await _server!;
       response.headers.contentType = ContentType(
@@ -132,14 +144,24 @@ final class LowLatencyHlsProxy {
         'vnd.apple.mpegurl',
         charset: 'utf-8',
       );
-      response.write(
-        rewritePrefetch(
-          playlist,
-          base: upstream,
-          prefetch: entry.prefetch,
-          mapSegment: capped ? (u) => _segmentUri(server, u) : null,
-        ),
+      final rewritten = rewritePrefetch(
+        playlist,
+        base: upstream,
+        prefetch: entry.prefetch,
+        mapSegment: capped ? (u) => _segmentUri(server, u) : null,
       );
+      if (entry.clock case final clock?) {
+        final timeline = parseTimeline(rewritten);
+        clock.observe(
+          starts: timeline.starts,
+          // Kept in step with `live_start_index` in FvpPlayer.open.
+          startIndex: entry.prefetch ? -2 : -1,
+          serverTime: timeline.serverTime,
+          // The server stamped its time somewhere inside the round trip.
+          fetchedAt: requestedAt.add(fetchedAt.difference(requestedAt) ~/ 2),
+        );
+      }
+      response.write(rewritten);
     } on Exception {
       // FFmpeg treats a failed reload as transient and asks again; a gateway
       // error says what happened without inventing a playlist.
@@ -256,5 +278,42 @@ final class LowLatencyHlsProxy {
       final entry = line.trim();
       return entry.isEmpty || entry.startsWith('#') ? line : mapSegment(Uri.parse(entry)).toString();
     }).join('\n')}\n';
+  }
+
+  /// When each segment of [playlist] began, from its program date time, and the
+  /// server's own clock if the playlist carries one. A segment with no tag of
+  /// its own (a prefetched one, once rewritten) starts where the one before it
+  /// ended; a playlist with no tag at all yields no starts.
+  static ({List<DateTime> starts, DateTime? serverTime}) parseTimeline(
+    String playlist,
+  ) {
+    final starts = <DateTime>[];
+    DateTime? tagged, next, serverTime;
+    var duration = Duration.zero;
+    for (final raw in const LineSplitter().convert(playlist)) {
+      final line = raw.trim();
+      if (line.startsWith('#EXT-X-PROGRAM-DATE-TIME:')) {
+        tagged = DateTime.tryParse(line.substring(25));
+      } else if (line.startsWith('#EXTINF:')) {
+        final seconds = double.tryParse(line.substring(8).split(',').first);
+        duration = Duration(microseconds: ((seconds ?? 0) * 1e6).round());
+      } else if (line.startsWith('#EXT-X-DATERANGE:')) {
+        final epoch = RegExp(r'X-SERVER-TIME="([\d.]+)"').firstMatch(line);
+        final s = double.tryParse(epoch?.group(1) ?? '');
+        if (s != null) {
+          serverTime = DateTime.fromMicrosecondsSinceEpoch(
+            (s * 1e6).round(),
+            isUtc: true,
+          );
+        }
+      } else if (line.isNotEmpty && !line.startsWith('#')) {
+        final start = tagged ?? next;
+        if (start == null) return (starts: const [], serverTime: serverTime);
+        starts.add(start);
+        next = start.add(duration);
+        tagged = null;
+      }
+    }
+    return (starts: starts, serverTime: serverTime);
   }
 }
