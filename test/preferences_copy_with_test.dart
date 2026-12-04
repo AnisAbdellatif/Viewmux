@@ -5,6 +5,7 @@ import 'package:shared_preferences_platform_interface/in_memory_shared_preferenc
 // ignore: depend_on_referenced_packages
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 import 'package:viewmux/config/preferences.dart';
+import 'package:viewmux/domain/models/cache_limit.dart';
 import 'package:viewmux/domain/models/kick_follow.dart';
 import 'package:viewmux/domain/models/preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,7 +22,7 @@ void main() {
     audioLanguage: 'de',
     cookieSource: Preferences.managedBrowser,
     cookieFile: '/tmp/cookies.txt',
-    cacheWindow: const Duration(minutes: 2),
+    cacheLimit: const CacheLimit.time(Duration(minutes: 2)),
     startBuffer: const Duration(seconds: 3),
     kickLowLatency: false,
     hardwareDecoding: false,
@@ -45,8 +46,8 @@ void main() {
     expect(full.copyWith(kickLowLatency: true).kickMaxMbps, 12);
     expect(full.copyWith(cookieFile: '/other').cookieFile, '/other');
     expect(
-      full.copyWith(cacheWindow: const Duration(minutes: 5)).cacheWindow,
-      const Duration(minutes: 5),
+      full.copyWith(cacheLimit: const CacheLimit.size(100)).cacheLimit,
+      const CacheLimit.size(100),
     );
     expect(
       full.copyWith(startBuffer: Duration.zero).startBuffer,
@@ -61,13 +62,12 @@ void main() {
 
   test('null is a value, not an omission', () {
     // Each of these means something: no cap, original audio, anonymous, no
-    // cookies file, unlimited cache. Passing null must clear the field
+    // cookies file. Passing null must clear the field
     // rather than leave it alone.
     expect(full.copyWith(maxHeight: null).maxHeight, isNull);
     expect(full.copyWith(audioLanguage: null).audioLanguage, isNull);
     expect(full.copyWith(cookieSource: null).cookieSource, isNull);
     expect(full.copyWith(cookieFile: null).cookieFile, isNull);
-    expect(full.copyWith(cacheWindow: null).cacheWindow, isNull);
   });
 
   test('clearing one nullable leaves the rest alone', () {
@@ -76,7 +76,7 @@ void main() {
     expect(cleared.audioLanguage, 'de');
     expect(cleared.cookieSource, Preferences.managedBrowser);
     expect(cleared.cookieFile, '/tmp/cookies.txt');
-    expect(cleared.cacheWindow, const Duration(minutes: 2));
+    expect(cleared.cacheLimit, const CacheLimit.time(Duration(minutes: 2)));
     expect(cleared.defaultVolume, 0.5);
     expect(cleared.startBuffer, const Duration(seconds: 3));
     expect(cleared.kickLowLatency, isFalse);
@@ -92,7 +92,7 @@ void main() {
       full.copyWith(audioLanguage: null),
       full.copyWith(cookieSource: null),
       full.copyWith(cookieFile: null),
-      full.copyWith(cacheWindow: null),
+      full.copyWith(cacheLimit: const CacheLimit.unlimited()),
       full.copyWith(startBuffer: Duration.zero),
       full.copyWith(kickLowLatency: true),
       full.copyWith(hardwareDecoding: true),
@@ -114,6 +114,41 @@ void main() {
     );
     expect(a, b);
     expect(a.hashCode, b.hashCode);
+  });
+
+  test('cache choices round-trip and retain legacy time values', () async {
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+    final cache = await SharedPreferencesWithCache.create(
+      cacheOptions: const SharedPreferencesWithCacheOptions(
+        allowList: PreferenceKeys.all,
+      ),
+    );
+    final container = ProviderContainer(
+      overrides: [sharedPreferencesProvider.overrideWithValue(cache)],
+    );
+    addTearDown(container.dispose);
+    expect(
+      container.read(preferencesProvider).cacheLimit,
+      CacheLimit.defaultLimit,
+    );
+    await cache.setInt(PreferenceKeys.cacheSeconds, 120);
+    container.invalidate(preferencesProvider);
+    expect(
+      container.read(preferencesProvider).cacheLimit,
+      const CacheLimit.time(Duration(minutes: 2)),
+    );
+
+    for (final limit in const [
+      CacheLimit.size(100),
+      CacheLimit.unlimited(),
+      CacheLimit.time(Duration(minutes: 5)),
+    ]) {
+      await container.read(preferencesProvider.notifier).setCacheLimit(limit);
+      await cache.reloadCache();
+      container.invalidate(preferencesProvider);
+      expect(container.read(preferencesProvider).cacheLimit, limit);
+    }
   });
 
   group('PreferencesController kick follows', () {

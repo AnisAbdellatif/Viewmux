@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../config/preferences.dart';
+import '../../../domain/models/cache_limit.dart';
 import '../../../domain/models/preferences.dart';
 import 'cookie_file_field.dart';
 import 'managed_browser_panel.dart';
@@ -89,22 +90,25 @@ class PlaybackPreferencesSection extends ConsumerWidget {
         SettingsField(
           label: 'Cache',
           hint:
-              'How much of a video to read ahead of where you are, held in memory '
-              'at the bitrate of the stream: a minute of 4K is around 210 MB, '
-              'per tab. Video you have already watched is not kept, so going '
-              'back takes a moment to reload; Unlimited keeps all of it, with '
-              'no ceiling. Applies straight away. Live streams are not '
-              'cached; they are kept at the edge instead.',
-          child: DropdownMenu<Duration?>(
-            initialSelection: prefs.cacheWindow,
-            onSelected: controller.setCacheWindow,
+              'How much recorded video to read ahead per tab. MB presets use '
+              'the selected bitrate and do not cap total memory. If the video '
+              'bitrate is unknown, the default time applies. Only Unlimited '
+              'keeps video behind you, with no ceiling. Changes apply immediately; '
+              'live streams are unchanged.',
+          child: DropdownMenu<CacheLimit>(
+            initialSelection: prefs.cacheLimit,
+            onSelected: (value) {
+              if (value != null) controller.setCacheLimit(value);
+            },
             textStyle: theme.textTheme.bodySmall,
             dropdownMenuEntries: [
-              for (final window in Preferences.offeredCacheWindow)
+              if (!CacheLimit.offered.contains(prefs.cacheLimit))
                 DropdownMenuEntry(
-                  value: window,
-                  label: Preferences.cacheWindowLabel(window),
+                  value: prefs.cacheLimit,
+                  label: prefs.cacheLimit.label,
                 ),
+              for (final limit in CacheLimit.offered)
+                DropdownMenuEntry(value: limit, label: limit.label),
             ],
           ),
         ),

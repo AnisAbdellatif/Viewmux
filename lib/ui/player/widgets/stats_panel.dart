@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../domain/models/preferences.dart';
 import '../../../playback/playback_stats.dart';
 import '../controllers/playback_controller.dart';
 import '../controllers/stats_controller.dart';
@@ -248,12 +247,10 @@ class _StatsPanelState extends ConsumerState<StatsPanel> {
         '${_clock(stats.cachedTotal)} held';
   }
 
-  static String _cache(PlaybackStats stats) => switch (stats.cacheWindow) {
-    null => 'unlimited',
-    final window =>
-      '${Preferences.cacheWindowLabel(window)} '
-          '(${_seconds(window ~/ 2)} each way)',
-  };
+  static String _cache(PlaybackStats stats) => [
+    stats.cacheLimit.label,
+    if (stats.readAheadLimit case final ahead?) '${_seconds(ahead)} forward',
+  ].join(' · ');
 
   static String _mbps(double kbps) => kbps >= 1000
       ? '${(kbps / 1000).toStringAsFixed(1)} Mbps'

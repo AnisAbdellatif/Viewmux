@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:fvp/mdk.dart' as mdk;
 
+import '../domain/models/cache_limit.dart';
 import '../domain/models/media_ref.dart';
 import '../domain/models/media_track.dart';
 import '../domain/models/preferences.dart';
@@ -172,7 +173,9 @@ final class FvpPlayer extends ChangeNotifier {
   Duration _duration = Duration.zero;
   Duration _buffered = Duration.zero;
   List<CachedRange> _bufferedRanges = const [];
-  Duration? _cacheWindow = Preferences.defaultCacheWindow;
+  CacheLimit _cacheLimit = CacheLimit.defaultLimit;
+  int _readAheadMs = 0;
+  Duration _effectiveStartBuffer = Preferences.defaultStartBuffer;
   Duration _startBuffer = Preferences.defaultStartBuffer;
 
   /// Read by [open], so a change applies to the next video opened.
@@ -266,10 +269,8 @@ final class FvpPlayer extends ChangeNotifier {
 
   /// How much is buffered ahead of [position], for the scrubber to show.
   ///
-  /// This is the forward half of [cacheWindow] — libmdk's packet read-ahead,
-  /// not a download of the rest of the video, so it is measured in seconds
-  /// and not in "most of the way along the bar". What sits behind the
-  /// playhead is cached too but is not counted here. Always zero while live.
+  /// This is libmdk's forward read-ahead, excluding any retained ranges
+  /// behind the playhead. Always zero while live.
   Duration get buffered => _buffered;
 
   /// Every region libmdk is currently holding.
@@ -281,13 +282,10 @@ final class FvpPlayer extends ChangeNotifier {
   /// draw this as a single stretch.
   List<CachedRange> get bufferedRanges => _bufferedRanges;
 
-  /// How much of the video to keep cached around the playhead, or null for no
-  /// ceiling. Applies to what is playing now as well as to the next video.
-  Duration? get cacheWindow => _cacheWindow;
-
-  set cacheWindow(Duration? value) {
-    if (value == _cacheWindow) return;
-    _cacheWindow = value;
+  /// Applies to the current recording as well as to the next one.
+  set cacheLimit(CacheLimit value) {
+    if (value == _cacheLimit) return;
+    _cacheLimit = value;
     _applyCachePolicy();
   }
 
@@ -747,13 +745,11 @@ final class FvpPlayer extends ChangeNotifier {
       return;
     }
 
-    // Half the window ahead of the playhead as a hard bound, and the packet
-    // cache behind it holding what has already played. Together they mean a
-    // seek in either direction usually lands in data already held. A max of
-    // zero is libmdk's spelling of "no limit", which is what an unlimited
-    // cache asks for.
-    final window = _cacheWindow;
-    var maxMs = window == null ? 0 : window.inMilliseconds ~/ 2;
+    final readAhead = _cacheLimit.readAhead(
+      _track,
+      _track?.hasAudio == true ? null : _audio,
+    );
+    var maxMs = readAhead?.inMilliseconds ?? 0;
     if (_background) {
       final limit = _backgroundReadAhead.inMilliseconds;
       // Zero is "unlimited", so it is capped too, not kept.
@@ -767,6 +763,8 @@ final class FvpPlayer extends ChangeNotifier {
     // never be satisfied.
     final wanted = _startBuffer.inMilliseconds;
     final minMs = maxMs > 0 && wanted > maxMs ? maxMs : wanted;
+    _readAheadMs = maxMs;
+    _effectiveStartBuffer = Duration(milliseconds: minMs);
 
     _player
       // A finite window keeps no ranges behind the playhead. libmdk's range
@@ -778,7 +776,7 @@ final class FvpPlayer extends ChangeNotifier {
       // asks to keep what has played.
       ..setProperty(
         'demux.buffer.ranges',
-        window == null ? '$_cacheRanges' : '0',
+        readAhead == null ? '$_cacheRanges' : '0',
       )
       ..setBufferRange(min: minMs, max: maxMs);
   }
@@ -832,7 +830,10 @@ final class FvpPlayer extends ChangeNotifier {
         _ => null,
       },
       volume: _volume,
-      cacheWindow: _cacheWindow,
+      cacheLimit: _cacheLimit,
+      readAheadLimit: _readAheadMs == 0
+          ? null
+          : Duration(milliseconds: _readAheadMs),
     );
   }
 
@@ -958,11 +959,12 @@ final class FvpPlayer extends ChangeNotifier {
   /// Only when playback was actually running: seeking while paused already
   /// leaves the viewer in charge of when it starts.
   bool _shouldPrebufferFor(Duration target) {
-    if (_startBuffer <= Duration.zero) return false;
+    if (_effectiveStartBuffer <= Duration.zero) return false;
     if (!isPlaying && _phase != PlaybackPhase.buffering) return false;
     // Nothing to wait for near the end — the buffer can never reach the
     // threshold because there is not that much video left.
-    if (_duration > Duration.zero && _duration - target <= _startBuffer) {
+    if (_duration > Duration.zero &&
+        _duration - target <= _effectiveStartBuffer) {
       return false;
     }
     return !_isHeldAt(target);
@@ -972,7 +974,7 @@ final class FvpPlayer extends ChangeNotifier {
   /// from. A target one frame short of a region's end is cached in the
   /// bookkeeping sense and useless in every other.
   bool _isHeldAt(Duration at) => _bufferedRanges.any(
-    (range) => at >= range.start && range.end - at >= _startBuffer,
+    (range) => at >= range.start && range.end - at >= _effectiveStartBuffer,
   );
 
   /// Lets playback go once the pre-roll has what it asked for, or once it has
@@ -1112,12 +1114,12 @@ final class FvpPlayer extends ChangeNotifier {
         // `buffered` still describes the position we just left — comfortably
         // over the threshold. Releasing on that made the whole pre-roll a
         // no-op in the ordinary case, which is why it never masked anything.
-        if (buffered < _startBuffer) _prebufferDrained = true;
+        if (buffered < _effectiveStartBuffer) _prebufferDrained = true;
         _prebufferIdleTicks = buffered > _buffered
             ? 0
             : _prebufferIdleTicks + 1;
         final deadline = _prebufferDeadline;
-        if ((_prebufferDrained && buffered >= _startBuffer) ||
+        if ((_prebufferDrained && buffered >= _effectiveStartBuffer) ||
             // Not gated on the drain: a buffer that never empties is one this
             // cannot reason about, and two seconds of no movement at all is
             // long enough to stop guessing.

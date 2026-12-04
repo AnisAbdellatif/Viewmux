@@ -1,3 +1,4 @@
+import '../domain/models/cache_limit.dart';
 import '../domain/models/media_track.dart';
 
 /// One region of a video libmdk currently holds, as a span of its timeline.
@@ -44,7 +45,8 @@ final class PlaybackStats {
     this.liveLag = Duration.zero,
     this.wallClockLatency,
     this.volume = 1,
-    this.cacheWindow,
+    this.cacheLimit = CacheLimit.defaultLimit,
+    this.readAheadLimit,
   });
 
   final String videoId;
@@ -109,8 +111,10 @@ final class PlaybackStats {
   final Duration? wallClockLatency;
   final double volume;
 
-  /// The configured cache, or null when it is unlimited.
-  final Duration? cacheWindow;
+  final CacheLimit cacheLimit;
+
+  /// The duration passed to the player, or null when it is unbounded.
+  final Duration? readAheadLimit;
 
   /// Whether [decoder] names a hardware decoder rather than a software one.
   ///

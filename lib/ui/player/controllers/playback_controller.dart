@@ -178,8 +178,8 @@ final class PlaybackController extends Notifier<PlaybackState> {
     // Watched, not read: a cache size is a knob turned while watching
     // something stutter, so it has to reach the tab that is already playing.
     // Selected so the rest of the preferences do not rebuild this.
-    player.cacheWindow = ref.watch(
-      preferencesProvider.select((preferences) => preferences.cacheWindow),
+    player.cacheLimit = ref.watch(
+      preferencesProvider.select((preferences) => preferences.cacheLimit),
     );
     player.startBuffer = ref.watch(
       preferencesProvider.select((preferences) => preferences.startBuffer),

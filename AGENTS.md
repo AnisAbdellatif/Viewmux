@@ -149,9 +149,8 @@ always passes both. A buffer that will not grow is the symptom.
 appears — so `Preferences.startBuffer` maps straight onto it rather than being
 gated in Dart. It is not only a start delay: the same threshold applies again
 whenever playback runs dry, so raising it also means recovering from a stall
-with more in hand. It is capped to the forward bound (`cacheWindow ~/ 2`),
-because waiting for more than the player is allowed to hold would never be
-satisfied. Live keeps `min: 0` — a broadcast that waits is a broadcast falling
+with more in hand. It is capped to the effective read-ahead limit, because
+waiting for more than the player can hold would never be satisfied. Live keeps `min: 0` — a broadcast that waits is a broadcast falling
 behind.
 
 The policy is reapplied on every `open()`, because `_recreatePlayer()` hands
@@ -159,10 +158,13 @@ back a player on stock defaults. An earlier version of this project set
 `setBufferRange(max: 8000)` for no stated reason and it contributed to a seek
 bug; if you change these numbers, say why.
 
-**The cache window bounds read-ahead only; nothing behind is kept (unless
-unlimited).** `Preferences.cacheWindow` maps to `setBufferRange(max: window ~/ 2)`,
-a hard bound. libmdk's range cache behind the playhead (`demux.buffer.ranges`)
-has no size bound of its own and was measured never evicting: with it on, each
+**Cache limits bound read-ahead only; nothing behind is kept (unless
+unlimited).** Time presets keep their historical forward half. Size presets
+translate decimal MB into time using the selected video and attached audio
+bitrates; muxed formats already include audio. This is not a byte or RSS cap.
+Missing video bitrate uses the default time preset. libmdk's range cache
+behind the playhead (`demux.buffer.ranges`) has no size bound of its own and
+was measured never evicting: with it on, each
 4K tab held everything it had played (~110 s after 90 s, three tabs past 3 GB at
 100 s and 5 GB at the video's end); `setBufferRange(drop: true)` did not trim it
 and made playback run ~2.7x speed, so do not try it again. With it off
@@ -186,8 +188,8 @@ the bar degrades to what it showed before rather than to nothing.
 transitive dependencies. `FvpPlayer` maps it to the `CachedRange` record at the
 boundary — same reason the player does not use fvp's `video_player` shim.
 
-**A null `cacheWindow` means unbounded, and that is deliberate.** libmdk reads
-`max == 0` as `INT64_MAX`, so null maps to `max: 0` and caches without a
+**`CacheLimit.unlimited()` means unbounded, and that is deliberate.** libmdk reads
+`max == 0` as `INT64_MAX`, so Unlimited maps to `max: 0` and caches without a
 ceiling. With `drop: false` nothing is released, so the whole compressed stream
 can end up resident — tens of gigabytes for a long 4K one. The user asked for
 the option; it is not the default, the settings hint says what it costs, and it
