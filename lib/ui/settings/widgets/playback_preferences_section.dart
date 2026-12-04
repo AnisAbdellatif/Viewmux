@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../config/preferences.dart';
+import '../../../domain/models/cache_limit.dart';
 import '../../../domain/models/preferences.dart';
 import 'cookie_file_field.dart';
 import 'managed_browser_panel.dart';
@@ -87,23 +88,53 @@ class PlaybackPreferencesSection extends ConsumerWidget {
         if (prefs.cookieSource == Preferences.cookieFileSource)
           const CookieFileField(),
         SettingsField(
-          label: 'Cache',
+          label: 'Cache time per video',
           hint:
-              'How much of a video to read ahead of where you are, held in memory '
-              'at the bitrate of the stream: a minute of 4K is around 210 MB, '
-              'per tab. Video you have already watched is not kept, so going '
-              'back takes a moment to reload; Unlimited keeps all of it, with '
-              'no ceiling. Applies straight away. Live streams are not '
-              'cached; they are kept at the edge instead.',
-          child: DropdownMenu<Duration?>(
-            initialSelection: prefs.cacheWindow,
-            onSelected: controller.setCacheWindow,
+              'How far ahead each recorded video can buffer. The shared '
+              'size budget can shorten this. Live streams are unchanged.',
+          child: DropdownMenu<Duration>(
+            initialSelection: prefs.cacheLimit.window ?? Duration.zero,
+            onSelected: (value) {
+              if (value != null) {
+                controller.setCacheTime(value == Duration.zero ? null : value);
+              }
+            },
             textStyle: theme.textTheme.bodySmall,
             dropdownMenuEntries: [
-              for (final window in Preferences.offeredCacheWindow)
+              for (final window in {
+                ...CacheLimit.offeredWindows,
+                prefs.cacheLimit.window,
+              })
                 DropdownMenuEntry(
-                  value: window,
-                  label: Preferences.cacheWindowLabel(window),
+                  value: window ?? Duration.zero,
+                  label: CacheLimit.timeLabel(window),
+                ),
+            ],
+          ),
+        ),
+        SettingsField(
+          label: 'Cache size across tabs',
+          hint:
+              'Estimated read-ahead budget shared by tabs with recorded '
+              'videos, including paused tabs. This does not cap total app '
+              'memory. Only when both limits are Unlimited can the cache '
+              'retain video you already watched.',
+          child: DropdownMenu<int>(
+            initialSelection: prefs.cacheLimit.megabytes ?? 0,
+            onSelected: (value) {
+              if (value != null) {
+                controller.setCacheSize(value == 0 ? null : value);
+              }
+            },
+            textStyle: theme.textTheme.bodySmall,
+            dropdownMenuEntries: [
+              for (final mb in {
+                ...CacheLimit.offeredMegabytes,
+                prefs.cacheLimit.megabytes,
+              })
+                DropdownMenuEntry(
+                  value: mb ?? 0,
+                  label: CacheLimit.sizeLabel(mb),
                 ),
             ],
           ),

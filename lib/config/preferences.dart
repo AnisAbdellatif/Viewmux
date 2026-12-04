@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../domain/models/cache_limit.dart';
 import '../domain/models/kick_follow.dart';
 import '../domain/models/preferences.dart';
 
@@ -14,6 +15,7 @@ abstract final class PreferenceKeys {
   static const cookieSource = 'playback.cookieSource';
   static const cookieFile = 'playback.cookieFile';
   static const cacheSeconds = 'playback.cacheSeconds';
+  static const cacheMegabytes = 'playback.cacheMegabytes';
   static const startBufferMs = 'playback.startBufferMs';
   static const kickLatencyTargetMs = 'playback.kickLatencyTargetMs';
   static const kickLowLatency = 'playback.kickLowLatency';
@@ -31,6 +33,7 @@ abstract final class PreferenceKeys {
     cookieSource,
     cookieFile,
     cacheSeconds,
+    cacheMegabytes,
     startBufferMs,
     kickLatencyTargetMs,
     kickLowLatency,
@@ -64,13 +67,17 @@ final class PreferencesController extends Notifier<Preferences> {
       audioLanguage: store.getString(PreferenceKeys.audioLanguage),
       cookieSource: store.getString(PreferenceKeys.cookieSource),
       cookieFile: store.getString(PreferenceKeys.cookieFile),
-      // Absent means nobody has chosen, so it takes the default; zero is a
-      // deliberate "no ceiling", which is also how libmdk itself spells it.
-      cacheWindow: switch (store.getInt(PreferenceKeys.cacheSeconds)) {
-        0 => null,
-        final seconds? => Duration(seconds: seconds),
-        _ => Preferences.defaultCacheWindow,
-      },
+      cacheLimit: CacheLimit(
+        window: switch (store.getInt(PreferenceKeys.cacheSeconds)) {
+          0 => null,
+          final seconds? when seconds > 0 => Duration(seconds: seconds),
+          _ => CacheLimit.defaultWindow,
+        },
+        megabytes: switch (store.getInt(PreferenceKeys.cacheMegabytes)) {
+          final mb? when mb > 0 && mb <= 500 => mb,
+          _ => null,
+        },
+      ),
       // Zero is a real choice here, so absent is the only thing that means
       // "not set" — unlike cacheSeconds, where zero means unlimited.
       startBuffer: switch (store.getInt(PreferenceKeys.startBufferMs)) {
@@ -142,12 +149,30 @@ final class PreferencesController extends Notifier<Preferences> {
   /// Unlike the others this reaches into tabs that are already playing —
   /// `PlaybackController` watches it — because a cache size is a knob you turn
   /// while watching something stutter, not one you set and then reopen a video
-  /// to test. Null caches without a ceiling.
-  void setCacheWindow(Duration? value) {
-    state = state.copyWith(cacheWindow: value);
-    ref
+  /// to test.
+  Future<void> setCacheTime(Duration? window) async {
+    state = state.copyWith(
+      cacheLimit: CacheLimit(
+        window: window,
+        megabytes: state.cacheLimit.megabytes,
+      ),
+    );
+    await ref
         .read(sharedPreferencesProvider)
-        .setInt(PreferenceKeys.cacheSeconds, value?.inSeconds ?? 0);
+        .setInt(PreferenceKeys.cacheSeconds, window?.inSeconds ?? 0);
+  }
+
+  Future<void> setCacheSize(int? megabytes) async {
+    final window = state.cacheLimit.window;
+    state = state.copyWith(
+      cacheLimit: CacheLimit(window: window, megabytes: megabytes),
+    );
+    final store = ref.read(sharedPreferencesProvider);
+    if (megabytes == null) {
+      await store.remove(PreferenceKeys.cacheMegabytes);
+    } else {
+      await store.setInt(PreferenceKeys.cacheMegabytes, megabytes);
+    }
   }
 
   /// Like the cache, this reaches into tabs that are already playing.

@@ -1,3 +1,4 @@
+import 'cache_limit.dart';
 import 'kick_follow.dart';
 
 /// Marks a [Preferences.copyWith] argument as "leave this one alone".
@@ -15,7 +16,7 @@ final class Preferences {
     this.audioLanguage,
     this.cookieSource,
     this.cookieFile,
-    this.cacheWindow = defaultCacheWindow,
+    this.cacheLimit = const CacheLimit(),
     this.startBuffer = defaultStartBuffer,
     this.kickLatencyTarget = defaultKickLatencyTarget,
     this.kickLowLatency = true,
@@ -51,26 +52,7 @@ final class Preferences {
   /// [cookieFileSource].
   final String? cookieFile;
 
-  /// How much of a video to keep cached, centred on the playhead, or null for
-  /// as much as it takes.
-  ///
-  /// Half is read ahead of the picture, a hard bound. Nothing already played
-  /// is kept, unless this is null: libmdk's range cache behind the playhead
-  /// has no size bound and was measured growing without limit, so a finite
-  /// window turns it off and seeking back refetches.
-  ///
-  /// It is held in memory, not on disk, so it costs roughly this many seconds
-  /// times the stream's bitrate — a minute of 4K VP9 at 28 Mbps is about 210
-  /// MB, and tabs cache in parallel. Null is that arithmetic with no ceiling,
-  /// which is why it is offered rather than the default.
-  ///
-  /// Live streams ignore this entirely. A broadcast is kept at the live edge
-  /// instead; see `FvpPlayer.maxLiveLag`.
-  final Duration? cacheWindow;
-
-  /// Fifteen seconds each way — the same memory the read-ahead alone used to
-  /// take, so turning caching on does not quietly double anyone's footprint.
-  static const defaultCacheWindow = Duration(seconds: 30);
+  final CacheLimit cacheLimit;
 
   /// How much to hold before the picture starts.
   ///
@@ -151,24 +133,6 @@ final class Preferences {
     final d => '${d.inSeconds} seconds',
   };
 
-  /// The cache sizes offered in settings. Past a couple of minutes the memory
-  /// is real on a high-bitrate stream, and null has no ceiling at all.
-  static const offeredCacheWindow = <Duration?>[
-    Duration(seconds: 30),
-    Duration(minutes: 1),
-    Duration(minutes: 2),
-    Duration(minutes: 5),
-    Duration(minutes: 10),
-    null,
-  ];
-
-  static String cacheWindowLabel(Duration? value) => switch (value) {
-    null => 'Unlimited',
-    final d when d.inSeconds < 60 => '${d.inSeconds} seconds',
-    final d when d.inMinutes == 1 => '1 minute',
-    final d => '${d.inMinutes} minutes',
-  };
-
   /// The browser Viewmux downloads and manages itself.
   static const managedBrowser = 'viewmux-browser';
 
@@ -209,7 +173,7 @@ final class Preferences {
     Object? audioLanguage = _keep,
     Object? cookieSource = _keep,
     Object? cookieFile = _keep,
-    Object? cacheWindow = _keep,
+    CacheLimit? cacheLimit,
     Duration? startBuffer,
     Duration? kickLatencyTarget,
     bool? kickLowLatency,
@@ -229,9 +193,7 @@ final class Preferences {
     cookieFile: identical(cookieFile, _keep)
         ? this.cookieFile
         : cookieFile as String?,
-    cacheWindow: identical(cacheWindow, _keep)
-        ? this.cacheWindow
-        : cacheWindow as Duration?,
+    cacheLimit: cacheLimit ?? this.cacheLimit,
     startBuffer: startBuffer ?? this.startBuffer,
     kickLatencyTarget: kickLatencyTarget ?? this.kickLatencyTarget,
     kickLowLatency: kickLowLatency ?? this.kickLowLatency,
@@ -261,7 +223,7 @@ final class Preferences {
           audioLanguage == other.audioLanguage &&
           cookieSource == other.cookieSource &&
           cookieFile == other.cookieFile &&
-          cacheWindow == other.cacheWindow &&
+          cacheLimit == other.cacheLimit &&
           startBuffer == other.startBuffer &&
           kickLatencyTarget == other.kickLatencyTarget &&
           kickLowLatency == other.kickLowLatency &&
@@ -277,7 +239,7 @@ final class Preferences {
     audioLanguage,
     cookieSource,
     cookieFile,
-    cacheWindow,
+    cacheLimit,
     startBuffer,
     kickLatencyTarget,
     kickLowLatency,
