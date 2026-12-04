@@ -16,7 +16,7 @@ class KickAuthController extends AsyncNotifier<KickAccount?> {
 
     try {
       final follows = await service.fetchFollowedChannels(token);
-      await ref.read(preferencesProvider.notifier).setKickFollows(follows);
+      await ref.read(preferencesProvider.notifier).mergeKickFollows(follows);
       final profile = await service.fetchProfile(token);
       return KickAccount(
         sessionToken: token,
@@ -45,7 +45,7 @@ class KickAuthController extends AsyncNotifier<KickAccount?> {
       }
       final follows = await service.fetchFollowedChannels(token);
       await service.saveSession(token);
-      await ref.read(preferencesProvider.notifier).setKickFollows(follows);
+      await ref.read(preferencesProvider.notifier).mergeKickFollows(follows);
       final profile = await service.fetchProfile(token);
       final account = KickAccount(
         sessionToken: token,
@@ -69,7 +69,7 @@ class KickAuthController extends AsyncNotifier<KickAccount?> {
       final token = KickSessionService.normalizeToken(pasted);
       final follows = await service.fetchFollowedChannels(token);
       await service.saveSession(token);
-      await ref.read(preferencesProvider.notifier).setKickFollows(follows);
+      await ref.read(preferencesProvider.notifier).mergeKickFollows(follows);
       final profile = await service.fetchProfile(token);
       final account = KickAccount(
         sessionToken: token,
@@ -90,14 +90,7 @@ class KickAuthController extends AsyncNotifier<KickAccount?> {
     if (state.value case final account?) {
       final service = ref.read(kickSessionServiceProvider);
       final remote = await service.fetchFollowedChannels(account.sessionToken);
-      // Merged, not replaced: follows made locally before connecting (or
-      // that kick.com doesn't know about) must survive a sync.
-      final local = ref.read(preferencesProvider).kickFollows;
-      final known = {for (final f in local) f.slug};
-      await ref.read(preferencesProvider.notifier).setKickFollows([
-        ...local,
-        ...remote.where((f) => !known.contains(f.slug)),
-      ]);
+      await ref.read(preferencesProvider.notifier).mergeKickFollows(remote);
     }
   }
 

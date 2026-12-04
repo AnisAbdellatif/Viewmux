@@ -15,12 +15,13 @@ import 'package:viewmux/config/providers.dart';
 import 'package:viewmux/data/services/kick_session_service.dart';
 import 'package:viewmux/data/services/managed_browser_service.dart';
 import 'package:viewmux/data/services/secure_storage_service.dart';
+import 'package:viewmux/domain/models/kick_follow.dart';
 
 class FakeHttpClient extends Fake implements HttpClient {
   FakeHttpClient(this.responseStatus, this.responseBody);
 
   final int responseStatus;
-  final String responseBody;
+  String responseBody;
   String? capturedCookie;
   String? capturedAccept;
 
@@ -287,11 +288,20 @@ void main() {
 
   group('KickAuthController', () {
     late Directory tempProfileDir;
+    final local = KickFollow(
+      slug: 'local_streamer',
+      name: 'Local Name',
+      avatarUrl: 'https://example.com/local.jpg',
+    );
 
     setUp(() async {
       tempProfileDir = await Directory.systemTemp.createTemp('kick_auth_ctrl_');
       SharedPreferencesAsyncPlatform.instance =
           InMemorySharedPreferencesAsync.empty();
+      await SharedPreferencesAsync().setString(
+        PreferenceKeys.kickFollows,
+        KickFollow.encodeList([local]),
+      );
     });
 
     tearDown(() async {
@@ -316,7 +326,7 @@ void main() {
         200,
         jsonEncode({
           'channels': [
-            {'channel_slug': 'restored_streamer', 'name': 'RestoredStreamer'},
+            {'channel_slug': 'restored_streamer'},
           ],
         }),
       );
@@ -339,9 +349,10 @@ void main() {
       expect(account, isNotNull);
       expect(account!.sessionToken, 'stored_token_123');
 
-      final storedFollows = container.read(preferencesProvider).kickFollows;
-      expect(storedFollows.length, 1);
-      expect(storedFollows[0].slug, 'restored_streamer');
+      expect(container.read(preferencesProvider).kickFollows, [
+        local,
+        KickFollow(slug: 'restored_streamer'),
+      ]);
     });
 
     test(
@@ -434,9 +445,10 @@ void main() {
         final currentAccount = container.read(kickAuthProvider).value;
         expect(currentAccount?.sessionToken, 'new_token_456');
 
-        final follows = container.read(preferencesProvider).kickFollows;
-        expect(follows.length, 1);
-        expect(follows[0].slug, 'token_streamer');
+        expect(container.read(preferencesProvider).kickFollows, [
+          local,
+          KickFollow(slug: 'token_streamer', name: 'TokenStreamer'),
+        ]);
       },
     );
 
@@ -481,6 +493,7 @@ void main() {
         );
         addTearDown(container.dispose);
 
+        expect(await container.read(kickAuthProvider.future), isNull);
         final account = await container
             .read(kickAuthProvider.notifier)
             .connectWithBrowser();
@@ -494,71 +507,92 @@ void main() {
           container.read(kickAuthProvider).value?.sessionToken,
           browserToken,
         );
+        expect(container.read(preferencesProvider).kickFollows, [
+          local,
+          KickFollow(slug: 'browser_streamer'),
+        ]);
       },
     );
 
-    test('syncFollows updates followed channels in preferences', () async {
-      final prefs = await SharedPreferencesWithCache.create(
-        cacheOptions: const SharedPreferencesWithCacheOptions(
-          allowList: PreferenceKeys.all,
-        ),
-      );
-      final secureStorage = SecureStorageService();
-      await secureStorage.write(KickSessionService.sessionKey, 'sync_token');
+    test(
+      'syncFollows appends unseen channels without replacing local data',
+      () async {
+        final prefs = await SharedPreferencesWithCache.create(
+          cacheOptions: const SharedPreferencesWithCacheOptions(
+            allowList: PreferenceKeys.all,
+          ),
+        );
+        final secureStorage = SecureStorageService();
+        await secureStorage.write(KickSessionService.sessionKey, 'sync_token');
 
-      final fakeClient = FakeHttpClient(
-        200,
-        jsonEncode({
-          'channels': [
-            {'channel_slug': 'initial_streamer'},
+        final fakeClient = FakeHttpClient(
+          200,
+          jsonEncode({
+            'channels': [
+              {'channel_slug': 'initial_streamer'},
+            ],
+          }),
+        );
+
+        final service = KickSessionService(
+          managedBrowser: ManagedBrowserService(
+            profileDirectory: tempProfileDir,
+          ),
+          secureStorage: secureStorage,
+          client: fakeClient,
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            kickSessionServiceProvider.overrideWithValue(service),
           ],
-        }),
-      );
+        );
+        addTearDown(container.dispose);
 
-      final service = KickSessionService(
-        managedBrowser: ManagedBrowserService(profileDirectory: tempProfileDir),
-        secureStorage: secureStorage,
-        client: fakeClient,
-      );
+        await container.read(kickAuthProvider.future);
+        final initial = KickFollow(slug: 'initial_streamer');
+        expect(container.read(preferencesProvider).kickFollows, [
+          local,
+          initial,
+        ]);
 
-      final container = ProviderContainer(
-        overrides: [
-          sharedPreferencesProvider.overrideWithValue(prefs),
-          kickSessionServiceProvider.overrideWithValue(service),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      await container.read(kickAuthProvider.future);
-      expect(container.read(preferencesProvider).kickFollows.length, 1);
-
-      // Now sync with new channels returned
-      final updatedClient = FakeHttpClient(
-        200,
-        jsonEncode({
+        final auth = container.read(kickAuthProvider.notifier);
+        fakeClient.responseBody = jsonEncode({
           'channels': [
-            {'channel_slug': 's1'},
+            {'channel_slug': 'LOCAL_STREAMER', 'user_username': 'Remote Name'},
+            {'channel_slug': 'S1', 'user_username': 'First'},
+            {'channel_slug': 's1', 'user_username': 'Duplicate'},
             {'channel_slug': 's2'},
           ],
-        }),
-      );
-      final updatedService = KickSessionService(
-        managedBrowser: ManagedBrowserService(profileDirectory: tempProfileDir),
-        secureStorage: secureStorage,
-        client: updatedClient,
-      );
-      final updatedContainer = ProviderContainer(
-        overrides: [
-          sharedPreferencesProvider.overrideWithValue(prefs),
-          kickSessionServiceProvider.overrideWithValue(updatedService),
-        ],
-      );
-      addTearDown(updatedContainer.dispose);
+        });
+        final sync = auth.syncFollows();
+        final addedLocally = KickFollow(slug: 'added_while_fetching');
+        await container
+            .read(preferencesProvider.notifier)
+            .toggleKickFollow(addedLocally);
+        await sync;
 
-      await updatedContainer.read(kickAuthProvider.future);
-      await updatedContainer.read(kickAuthProvider.notifier).syncFollows();
-      expect(updatedContainer.read(preferencesProvider).kickFollows.length, 2);
-    });
+        final merged = container.read(preferencesProvider);
+        expect(merged.kickFollows, [
+          local,
+          initial,
+          addedLocally,
+          KickFollow(slug: 's1', name: 'First'),
+          KickFollow(slug: 's2'),
+        ]);
+        expect(
+          KickFollow.decodeList(prefs.getString(PreferenceKeys.kickFollows)),
+          merged.kickFollows,
+        );
+
+        await auth.syncFollows();
+        expect(container.read(preferencesProvider), same(merged));
+        fakeClient.responseBody = jsonEncode({'channels': []});
+        await auth.syncFollows();
+        expect(container.read(preferencesProvider), same(merged));
+      },
+    );
 
     test('signOut clears stored session and sets state to null', () async {
       final prefs = await SharedPreferencesWithCache.create(

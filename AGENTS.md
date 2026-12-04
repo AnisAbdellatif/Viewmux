@@ -1042,15 +1042,11 @@ fetched on opening the column, on opening the sheet, and after a redeem.
 
 ## Kick follows
 
-**Follows are local, and that was a decision, not a shortcut. Do not "upgrade"
-them to Kick's follows endpoint.** Kick's public OAuth API has no scope for a
-user's follows (KickDevDocs issue #426). The list exists only behind the
-site's private `/api/v2/channels/followed`, which wants the viewer's session
-cookie — a token for the whole account, able to chat, subscribe and spend —
-and reading it that way is against Kick's terms. The user chose a list kept on
-this machine over that, knowing it does not sync with kick.com. If Kick ever
-adds a follows scope to its public API, that is a new decision to put to the
-user, not a refactor.
+**The local follows list is the source of truth.** When a viewer signs in with
+a Kick session token (from the browser or pasted), restores that session, or
+chooses Sync, the desktop imports follows from Kick's private endpoint. Kick's
+public OAuth API has no follows scope. Each import only appends new channels;
+it preserves local order and metadata and never writes follows back to Kick.
 
 **Stored as one preference, `kick.follows`**: a JSON string holding the
 ordered list of lower-cased slugs, each with the last name and picture Kick
