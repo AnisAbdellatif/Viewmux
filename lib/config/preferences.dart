@@ -205,13 +205,22 @@ final class PreferencesController extends Notifier<Preferences> {
     }
   }
 
-  Future<void> setKickFollows(List<KickFollow> follows) async {
+  Future<void> mergeKickFollows(Iterable<KickFollow> remote) async {
+    final local = state.kickFollows;
+    final known = {for (final follow in local) follow.slug};
+    final added = [
+      for (final follow in remote)
+        if (known.add(follow.slug)) follow,
+    ];
+    if (added.isEmpty) return;
+
+    final merged = List<KickFollow>.unmodifiable([...local, ...added]);
+    state = state.copyWith(kickFollows: merged);
     final store = ref.read(sharedPreferencesProvider);
     await store.setString(
       PreferenceKeys.kickFollows,
-      KickFollow.encodeList(follows),
+      KickFollow.encodeList(merged),
     );
-    state = state.copyWith(kickFollows: follows);
   }
 
   Future<void> toggleKickFollow(KickFollow follow) async {
