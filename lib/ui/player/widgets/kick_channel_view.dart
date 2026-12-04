@@ -33,6 +33,7 @@ class KickChannelView extends ConsumerStatefulWidget {
     required this.tabId,
     required this.channel,
     required Widget this.stage,
+    this.theaterMode = false,
     super.key,
   }) : _page = _Page.live,
        currentVideo = null;
@@ -42,6 +43,7 @@ class KickChannelView extends ConsumerStatefulWidget {
     required this.channel,
     required Widget this.stage,
     required String this.currentVideo,
+    this.theaterMode = false,
     super.key,
   }) : _page = _Page.video;
 
@@ -51,12 +53,14 @@ class KickChannelView extends ConsumerStatefulWidget {
     super.key,
   }) : _page = _Page.offline,
        stage = null,
-       currentVideo = null;
+       currentVideo = null,
+       theaterMode = false;
 
   final int tabId;
   final String channel;
   final Widget? stage;
   final String? currentVideo;
+  final bool theaterMode;
   final _Page _page;
 
   @override
@@ -105,7 +109,7 @@ class _KickChannelViewState extends ConsumerState<KickChannelView> {
                 ),
                 child: Row(
                   children: [
-                    if (desktop)
+                    if (desktop && !widget.theaterMode)
                       IconButton(
                         tooltip: expanded
                             ? 'Collapse navigation'
@@ -181,6 +185,7 @@ class _KickChannelViewState extends ConsumerState<KickChannelView> {
                   chat: chat,
                   chatOpen: _chatOpen,
                   onOpenChat: () => setState(() => _chatOpen = true),
+                  theaterMode: widget.theaterMode,
                   nav: _Sidebar(
                     tabId: widget.tabId,
                     channel: widget.channel,

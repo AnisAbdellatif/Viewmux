@@ -19,9 +19,16 @@ import 'speed_menu.dart';
 /// Transport controls: play/pause, scrubber, elapsed time, quality, volume,
 /// fullscreen.
 class PlaybackBar extends ConsumerStatefulWidget {
-  const PlaybackBar({required this.tabId, super.key});
+  const PlaybackBar({
+    required this.tabId,
+    this.theaterMode = false,
+    this.onToggleTheaterMode,
+    super.key,
+  });
 
   final int tabId;
+  final bool theaterMode;
+  final VoidCallback? onToggleTheaterMode;
 
   @override
   ConsumerState<PlaybackBar> createState() => _PlaybackBarState();
@@ -64,7 +71,7 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
     // Expanded goes negative, so the optional ones drop out.
     return LayoutBuilder(
       builder: (context, box) {
-        final compact = box.maxWidth < 700;
+        final compact = box.maxWidth < 740;
         return Row(
           children: [
             IconButton.filledTonal(
@@ -226,6 +233,18 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
               onToggleMute: controller.toggleMute,
               compact: compact,
             ),
+            if (!fullscreen)
+              IconButton(
+                onPressed: widget.onToggleTheaterMode,
+                tooltip: widget.theaterMode
+                    ? 'Exit theater mode'
+                    : 'Theater mode',
+                icon: Icon(
+                  widget.theaterMode
+                      ? Icons.crop_landscape
+                      : Icons.crop_landscape_outlined,
+                ),
+              ),
             IconButton(
               onPressed: ref.read(fullscreenProvider.notifier).toggle,
               tooltip: fullscreen ? 'Exit fullscreen (Esc)' : 'Fullscreen (F)',

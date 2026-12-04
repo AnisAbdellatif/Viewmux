@@ -12,10 +12,14 @@ class KickPlayerSurface extends StatefulWidget {
   const KickPlayerSurface({
     required this.controller,
     required this.viewType,
+    required this.theaterMode,
+    required this.onToggleTheaterMode,
     super.key,
   });
   final KickPlayerController controller;
   final String viewType;
+  final bool theaterMode;
+  final VoidCallback onToggleTheaterMode;
 
   @override
   State<KickPlayerSurface> createState() => _KickPlayerSurfaceState();
@@ -103,7 +107,11 @@ class _KickPlayerSurfaceState extends State<KickPlayerSurface> {
                     child: AnimatedOpacity(
                       opacity: visible ? 1 : 0,
                       duration: const Duration(milliseconds: 200),
-                      child: _Controls(controller: _c),
+                      child: _Controls(
+                        controller: _c,
+                        theaterMode: widget.theaterMode,
+                        onToggleTheaterMode: widget.onToggleTheaterMode,
+                      ),
                     ),
                   ),
                 ),
@@ -160,8 +168,14 @@ class _Message extends StatelessWidget {
 }
 
 class _Controls extends StatelessWidget {
-  const _Controls({required this.controller});
+  const _Controls({
+    required this.controller,
+    required this.theaterMode,
+    required this.onToggleTheaterMode,
+  });
   final KickPlayerController controller;
+  final bool theaterMode;
+  final VoidCallback onToggleTheaterMode;
 
   @override
   Widget build(BuildContext context) {
@@ -199,54 +213,63 @@ class _Controls extends StatelessWidget {
                           : Icons.volume_up,
                     ),
                   ),
-                  SizedBox(
-                    width: 100,
-                    child: Slider(
-                      value: c.muted ? 0 : c.volume.clamp(0, 1),
-                      onChanged: c.setVolume,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  if (c.isVod)
-                    Text(
-                      '${KickPlayerController.clock(c.position)} / ${KickPlayerController.clock(c.duration)}',
-                      style: white,
-                    )
-                  else ...[
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.red,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        c.latency > 0
-                            ? 'LIVE · ${c.latency.toStringAsFixed(1)} s'
-                            : 'LIVE',
-                        style: white.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    if (c.catchingUp && c.catchRate > 1)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 8),
-                        child: Text(
-                          'Catching up ${c.catchRate}x',
-                          style: white.copyWith(
-                            color: Colors.amber,
-                            fontSize: 13,
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 100),
+                            child: Slider(
+                              value: c.muted ? 0 : c.volume.clamp(0, 1),
+                              onChanged: c.setVolume,
+                            ),
                           ),
                         ),
-                      ),
-                    if (c.behindLive)
-                      TextButton(
-                        onPressed: c.goLive,
-                        child: const Text('Go live'),
-                      ),
-                  ],
-                  const Spacer(),
+                        const SizedBox(width: 8),
+                        if (c.isVod)
+                          Text(
+                            '${KickPlayerController.clock(c.position)} / ${KickPlayerController.clock(c.duration)}',
+                            style: white,
+                          )
+                        else ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.red,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              c.latency > 0
+                                  ? 'LIVE · ${c.latency.toStringAsFixed(1)} s'
+                                  : 'LIVE',
+                              style: white.copyWith(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          if (c.catchingUp && c.catchRate > 1)
+                            Padding(
+                              padding: const EdgeInsets.only(left: 8),
+                              child: Text(
+                                'Catching up ${c.catchRate}x',
+                                style: white.copyWith(
+                                  color: Colors.amber,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                          if (c.behindLive)
+                            TextButton(
+                              onPressed: c.goLive,
+                              child: const Text('Go live'),
+                            ),
+                        ],
+                      ],
+                    ),
+                  ),
                   IconButton(
                     tooltip: 'Stats for nerds (i, or right-click)',
                     onPressed: c.toggleStats,
@@ -322,6 +345,18 @@ class _Controls extends StatelessWidget {
                         ),
                     ],
                   ),
+                  if (!c.fullscreen)
+                    IconButton(
+                      tooltip: theaterMode
+                          ? 'Exit theater mode'
+                          : 'Theater mode',
+                      onPressed: onToggleTheaterMode,
+                      icon: Icon(
+                        theaterMode
+                            ? Icons.crop_landscape
+                            : Icons.crop_landscape_outlined,
+                      ),
+                    ),
                   IconButton(
                     tooltip: 'Fullscreen (f)',
                     onPressed: c.toggleFullscreen,

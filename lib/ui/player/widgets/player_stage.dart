@@ -27,12 +27,16 @@ class PlayerStage extends ConsumerStatefulWidget {
     required this.tabId,
     required this.onTap,
     required this.onDoubleTap,
+    this.theaterMode = false,
+    this.onToggleTheaterMode,
     super.key,
   });
 
   final int tabId;
   final VoidCallback onTap;
   final VoidCallback onDoubleTap;
+  final bool theaterMode;
+  final VoidCallback? onToggleTheaterMode;
 
   @override
   ConsumerState<PlayerStage> createState() => _PlayerStageState();
@@ -175,7 +179,7 @@ class _PlayerStageState extends ConsumerState<PlayerStage> {
                         const Spacer()
                       else
                         Expanded(child: VideoTitleBar(tabId: widget.tabId)),
-                      if (canComment && !kick)
+                      if (canComment && !kick && !widget.theaterMode)
                         CommentsToggle(tabId: widget.tabId, label: 'Comments'),
                     ],
                   ),
@@ -199,7 +203,11 @@ class _PlayerStageState extends ConsumerState<PlayerStage> {
                 builder: (context, opacity, child) => opacity == 0
                     ? const SizedBox.shrink()
                     : Opacity(opacity: opacity, child: child),
-                child: _ControlsScrim(tabId: widget.tabId),
+                child: _ControlsScrim(
+                  tabId: widget.tabId,
+                  theaterMode: widget.theaterMode,
+                  onToggleTheaterMode: widget.onToggleTheaterMode,
+                ),
               ),
             ),
           ),
@@ -234,9 +242,15 @@ class _TopScrim extends StatelessWidget {
 /// Darkens the bottom of the frame so the controls stay readable over a bright
 /// shot, without a hard edge across the picture.
 class _ControlsScrim extends StatelessWidget {
-  const _ControlsScrim({required this.tabId});
+  const _ControlsScrim({
+    required this.tabId,
+    required this.theaterMode,
+    required this.onToggleTheaterMode,
+  });
 
   final int tabId;
+  final bool theaterMode;
+  final VoidCallback? onToggleTheaterMode;
 
   @override
   Widget build(BuildContext context) {
@@ -250,7 +264,11 @@ class _ControlsScrim extends StatelessWidget {
       ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(8, 28, 8, 6),
-        child: PlaybackBar(tabId: tabId),
+        child: PlaybackBar(
+          tabId: tabId,
+          theaterMode: theaterMode,
+          onToggleTheaterMode: onToggleTheaterMode,
+        ),
       ),
     );
   }
