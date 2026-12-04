@@ -16,6 +16,7 @@ import 'ui/kick/kick_data.dart';
 import 'ui/kick/kick_tracker_controller.dart';
 import 'ui/kick/rewards/kick_rewards_data.dart';
 import 'ui/kick/rewards/kick_rewards_widgets.dart';
+import 'ui/settings/widgets/yt_dlp_update_listener.dart';
 import 'ui/shell/widgets/app_shell.dart';
 
 Future<void> main() async {
@@ -103,7 +104,8 @@ class ViewmuxApp extends StatelessWidget {
         colorSchemeSeed: const Color(0xFFCC2B36),
         brightness: Brightness.dark,
       ),
-      builder: (context, child) => KickRewardsListener(child: child!),
+      builder: (context, child) =>
+          KickRewardsListener(child: YtDlpUpdateListener(child: child!)),
       home: const AppShell(),
     );
   }

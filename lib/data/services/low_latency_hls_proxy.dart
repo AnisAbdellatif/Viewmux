@@ -41,12 +41,20 @@ final class LowLatencyHlsProxy {
   /// while the demuxer reads one at a time (`http_multiple` is off for live).
   final int? Function()? maxBytesPerSecond;
 
-  /// Segment URLs handed out under a cap, and their tokens. Capped by
-  /// insertion order: a live playlist only ever lists the newest few, and an
-  /// unbounded map would grow for as long as a broadcast is watched.
-  static const _maxSegments = 256;
+  /// Segment and file URLs handed out under a cap, and their tokens. Capped by
+  /// insertion order so a broadcast watched for hours cannot grow the map for
+  /// ever. It has to be roomy: a recording's playlist lists every segment and
+  /// the viewer can seek to any of them, so a token evicted too soon is a 404
+  /// in the middle of a video (a few hours of 5 s segments, video and audio,
+  /// is under 6,000).
+  static const _maxSegments = 20000;
   final _segmentTokens = <Uri, String>{};
-  final _segments = <String, Uri>{};
+  final _segments = <String, _Target>{};
+
+  /// One line shared by every request, so video and audio, the prefetch
+  /// connection and several tabs add up to the cap instead of each getting it.
+  final _pace = Stopwatch()..start();
+  Duration _lineFree = Duration.zero;
 
   /// Same honest User-Agent as `KickApiClient`, for the same Cloudflare
   /// reason.
@@ -60,7 +68,10 @@ final class LowLatencyHlsProxy {
   /// requested for an hour is still the one a quality switch will ask for —
   /// dropping it would break that switch with a 404 deep inside FFmpeg.
   final _upstreams =
-      <String, ({Uri url, bool prefetch, LiveWallClock? clock})>{};
+      <
+        String,
+        ({Uri url, bool prefetch, LiveWallClock? clock, bool honestAgent})
+      >{};
 
   Future<HttpServer>? _server;
   final _random = Random.secure();
@@ -71,15 +82,34 @@ final class LowLatencyHlsProxy {
   ///
   /// [clock], when given, learns from every playlist served where the playhead
   /// is on the broadcaster's wall clock.
+  ///
+  /// [honestAgent] sends Kick the same `Viewmux/1.0` as everywhere else (see
+  /// [_userAgent]); false hands upstream the player's own User-Agent, which is
+  /// what googlevideo has always been asked with.
   Future<Uri> wrap(
     Uri upstream, {
     bool prefetch = true,
     LiveWallClock? clock,
+    bool honestAgent = true,
   }) async {
     final server = await (_server ??= _start());
     final token = _newToken();
-    _upstreams[token] = (url: upstream, prefetch: prefetch, clock: clock);
+    _upstreams[token] = (
+      url: upstream,
+      prefetch: prefetch,
+      clock: clock,
+      honestAgent: honestAgent,
+    );
     return _local(server, '/$token.m3u8');
+  }
+
+  /// A loopback URL for a plain media file (a progressive YouTube format),
+  /// served with the same pacing as a segment. No extension on the path: the
+  /// container is whatever the bytes say, and a wrong guess from the name
+  /// would only bias FFmpeg's probe.
+  Future<Uri> wrapFile(Uri upstream) async {
+    final server = await (_server ??= _start());
+    return _segmentUri(server, upstream, honestAgent: false, extension: '');
   }
 
   String _newToken() => List.generate(
@@ -94,17 +124,33 @@ final class LowLatencyHlsProxy {
     path: path,
   );
 
-  Uri _segmentUri(HttpServer server, Uri upstream) {
+  /// [extension] keeps what the playlist named — FFmpeg's HLS demuxer judges
+  /// a segment partly by it, and fragmented MP4 is not `.ts` — falling back to
+  /// `.ts`, which is all Kick ever serves.
+  Uri _segmentUri(
+    HttpServer server,
+    Uri upstream, {
+    bool honestAgent = true,
+    String? extension,
+  }) {
     final token = _segmentTokens.putIfAbsent(upstream, () {
       final token = _newToken();
-      _segments[token] = upstream;
+      _segments[token] = (url: upstream, honestAgent: honestAgent);
       if (_segments.length > _maxSegments) {
         final oldest = _segments.keys.first;
-        _segmentTokens.remove(_segments.remove(oldest));
+        _segmentTokens.remove(_segments.remove(oldest)?.url);
       }
       return token;
     });
-    return _local(server, '/s/$token.ts');
+    final ext = extension ?? _extensionOf(upstream) ?? '.ts';
+    return _local(server, '/s/$token$ext');
+  }
+
+  static String? _extensionOf(Uri url) {
+    final name = url.pathSegments.isEmpty ? '' : url.pathSegments.last;
+    final dot = name.lastIndexOf('.');
+    final ext = dot < 0 ? '' : name.substring(dot);
+    return RegExp(r'^\.[A-Za-z0-9]{1,5}$').hasMatch(ext) ? ext : null;
   }
 
   Future<void> close() async {
@@ -148,7 +194,9 @@ final class LowLatencyHlsProxy {
         playlist,
         base: upstream,
         prefetch: entry.prefetch,
-        mapSegment: capped ? (u) => _segmentUri(server, u) : null,
+        mapSegment: capped
+            ? (u) => _segmentUri(server, u, honestAgent: entry.honestAgent)
+            : null,
       );
       if (entry.clock case final clock?) {
         final timeline = parseTimeline(rewritten);
@@ -177,38 +225,50 @@ final class LowLatencyHlsProxy {
     }
   }
 
-  /// Streams one segment to libmdk at no more than the cap. Awaiting the
-  /// sleep between chunks also stops reading from the CDN, so TCP pushes the
-  /// limit upstream and it is the wire rate that is capped, not just ours.
+  /// Streams one segment, or a whole file, to libmdk at no more than the cap.
+  /// Awaiting the sleep between chunks also stops reading from upstream, so TCP
+  /// pushes the limit back and it is the wire rate that is capped, not just
+  /// ours. A `Range` is passed on and the answer's range headers copied back:
+  /// FFmpeg reads a plain file by range and seeks by asking again.
   Future<void> _serveSegment(HttpRequest request) async {
     final response = request.response;
-    final path = request.uri.path;
-    final upstream = request.method == 'GET' && path.endsWith('.ts')
-        ? _segments[path.substring('/s/'.length, path.length - '.ts'.length)]
+    final name = request.uri.path.substring('/s/'.length);
+    final target = request.method == 'GET'
+        ? _segments[name.split('.').first]
         : null;
     HttpClientRequest? out;
     try {
-      if (upstream == null) {
+      if (target == null) {
         response.statusCode = HttpStatus.notFound;
         return;
       }
-      out = await _client.getUrl(upstream);
-      out.headers.set(HttpHeaders.userAgentHeader, _userAgent);
+      out = await _client.getUrl(target.url);
+      out.headers.set(
+        HttpHeaders.userAgentHeader,
+        target.honestAgent
+            ? _userAgent
+            : request.headers.value(HttpHeaders.userAgentHeader) ?? _userAgent,
+      );
+      if (request.headers.value(HttpHeaders.rangeHeader) case final range?) {
+        out.headers.set(HttpHeaders.rangeHeader, range);
+      }
       final from = await out.close();
       response.statusCode = from.statusCode;
       final type = from.headers.contentType;
       if (type != null) response.headers.contentType = type;
-      final rate = maxBytesPerSecond?.call() ?? 0;
-      final clock = Stopwatch()..start();
-      var sent = 0;
+      for (final header in const [
+        HttpHeaders.contentRangeHeader,
+        HttpHeaders.acceptRangesHeader,
+      ]) {
+        if (from.headers.value(header) case final value?) {
+          response.headers.set(header, value);
+        }
+      }
+      // -1 when upstream did not say, which leaves the answer chunked.
+      response.contentLength = from.contentLength;
       await for (final chunk in from) {
         response.add(chunk);
-        sent += chunk.length;
-        if (rate <= 0) continue;
-        final due = Duration(microseconds: sent * 1000000 ~/ rate);
-        if (due > clock.elapsed) {
-          await Future<void>.delayed(due - clock.elapsed);
-        }
+        await _paced(chunk.length);
       }
     } on Exception {
       // The player moved on (closed tab, quality switch) or the CDN dropped
@@ -221,6 +281,18 @@ final class LowLatencyHlsProxy {
         // Nobody left to answer.
       }
     }
+  }
+
+  /// Waits until [bytes] fit under the cap. The cap is read each time, so a
+  /// change applies to the very next chunk of a transfer already running.
+  Future<void> _paced(int bytes) async {
+    final rate = maxBytesPerSecond?.call() ?? 0;
+    if (rate <= 0) return;
+    final now = _pace.elapsed;
+    if (_lineFree < now) _lineFree = now;
+    _lineFree += Duration(microseconds: bytes * 1000000 ~/ rate);
+    final wait = _lineFree - now;
+    if (wait > Duration.zero) await Future<void>.delayed(wait);
   }
 
   Future<String> _fetch(Uri upstream) async {
@@ -277,6 +349,11 @@ final class LowLatencyHlsProxy {
     if (mapSegment == null) return rewritten;
     return '${const LineSplitter().convert(rewritten).map((line) {
       final entry = line.trim();
+      // Fragmented MP4 names its init segment in a tag, not on a line of its
+      // own; left alone it would resolve against loopback and 404.
+      if (entry.startsWith('#EXT-X-MAP:')) {
+        return line.replaceFirstMapped(RegExp(r'URI="([^"]*)"'), (m) => 'URI="${mapSegment(base.resolve(m[1]!))}"');
+      }
       return entry.isEmpty || entry.startsWith('#') ? line : mapSegment(Uri.parse(entry)).toString();
     }).join('\n')}\n';
   }
@@ -318,3 +395,5 @@ final class LowLatencyHlsProxy {
     return (starts: starts, serverTime: serverTime);
   }
 }
+
+typedef _Target = ({Uri url, bool honestAgent});

@@ -130,6 +130,7 @@ final class AudioTrack {
     this.bitrateKbps,
     this.language,
     this.isOriginal = false,
+    this.isAdaptive = false,
     this.note,
   });
 
@@ -137,6 +138,21 @@ final class AudioTrack {
   final Uri url;
   final String? codec;
   final double? bitrateKbps;
+
+  /// Delivered as an HLS playlist rather than a single file; the bandwidth
+  /// cap has to route the two differently.
+  final bool isAdaptive;
+
+  AudioTrack withUrl(Uri url) => AudioTrack(
+    formatId: formatId,
+    url: url,
+    codec: codec,
+    bitrateKbps: bitrateKbps,
+    language: language,
+    isOriginal: isOriginal,
+    isAdaptive: isAdaptive,
+    note: note,
+  );
 
   /// BCP-47 tag as YouTube reports it, e.g. `en-US` or `es`. Null on a video
   /// that has only one audio track and therefore names no language.

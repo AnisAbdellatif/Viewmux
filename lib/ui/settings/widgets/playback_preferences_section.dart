@@ -180,14 +180,16 @@ class PlaybackPreferencesSection extends ConsumerWidget {
           ),
         ),
         SettingsField(
-          label: 'Max bandwidth (Kick)',
+          label: 'Max bandwidth',
           hint:
-              'A hard ceiling on how fast Kick video is downloaded. '
-              'Segments normally arrive in bursts far above the stream rate '
-              '(about 8.4 Mbps), which shows as spikes of 100 Mbps; with a '
-              'cap they are paced through a local proxy. Below the stream '
-              'rate the picture will stall. Applies within a few seconds.',
-          child: const _KickBandwidthField(),
+              'A hard ceiling on how fast video is downloaded, for Kick and '
+              'YouTube together. Streams normally arrive in bursts far above '
+              'their own rate, which shows as spikes of 100 Mbps; with a cap '
+              'they are paced through a local proxy. Below a stream\'s own '
+              'rate the picture will stall. Applies to the next video you '
+              'open (Kick channels already playing pick it up within a few '
+              'seconds).',
+          child: const _BandwidthField(),
         ),
         SettingsField(
           label: 'Show KickTracker stats',
@@ -231,15 +233,14 @@ class PlaybackPreferencesSection extends ConsumerWidget {
 /// A preset list plus a free-form Mbps value. View-local state because
 /// "Custom" is a mode of the field, not a value: typing 12 is the same
 /// preference as picking 12.
-class _KickBandwidthField extends ConsumerStatefulWidget {
-  const _KickBandwidthField();
+class _BandwidthField extends ConsumerStatefulWidget {
+  const _BandwidthField();
 
   @override
-  ConsumerState<_KickBandwidthField> createState() =>
-      _KickBandwidthFieldState();
+  ConsumerState<_BandwidthField> createState() => _BandwidthFieldState();
 }
 
-class _KickBandwidthFieldState extends ConsumerState<_KickBandwidthField> {
+class _BandwidthFieldState extends ConsumerState<_BandwidthField> {
   static const _custom = -1;
   static const _fallbackMbps = 12;
 
@@ -249,8 +250,8 @@ class _KickBandwidthFieldState extends ConsumerState<_KickBandwidthField> {
   @override
   void initState() {
     super.initState();
-    final mbps = ref.read(preferencesProvider).kickMaxMbps;
-    _isCustom = mbps != null && !Preferences.offeredKickMaxMbps.contains(mbps);
+    final mbps = ref.read(preferencesProvider).maxMbps;
+    _isCustom = mbps != null && !Preferences.offeredMaxMbps.contains(mbps);
     _text = TextEditingController(text: mbps?.toString() ?? '');
   }
 
@@ -263,19 +264,19 @@ class _KickBandwidthFieldState extends ConsumerState<_KickBandwidthField> {
   void _select(int? value) {
     final controller = ref.read(preferencesProvider.notifier);
     if (value == _custom) {
-      final current = ref.read(preferencesProvider).kickMaxMbps;
+      final current = ref.read(preferencesProvider).maxMbps;
       setState(() => _isCustom = true);
       _text.text = '${current ?? _fallbackMbps}';
-      controller.setKickMaxMbps(current ?? _fallbackMbps);
+      controller.setMaxMbps(current ?? _fallbackMbps);
     } else {
       setState(() => _isCustom = false);
-      controller.setKickMaxMbps(value);
+      controller.setMaxMbps(value);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final mbps = ref.watch(preferencesProvider).kickMaxMbps;
+    final mbps = ref.watch(preferencesProvider).maxMbps;
     final style = Theme.of(context).textTheme.bodySmall;
     return Row(
       children: [
@@ -284,10 +285,10 @@ class _KickBandwidthFieldState extends ConsumerState<_KickBandwidthField> {
           onSelected: _select,
           textStyle: style,
           dropdownMenuEntries: [
-            for (final preset in Preferences.offeredKickMaxMbps)
+            for (final preset in Preferences.offeredMaxMbps)
               DropdownMenuEntry(
                 value: preset,
-                label: Preferences.kickMaxMbpsLabel(preset),
+                label: Preferences.maxMbpsLabel(preset),
               ),
             const DropdownMenuEntry(value: _custom, label: 'Custom…'),
           ],
@@ -307,7 +308,7 @@ class _KickBandwidthFieldState extends ConsumerState<_KickBandwidthField> {
               onChanged: (text) {
                 final value = int.tryParse(text);
                 if (value != null && value > 0) {
-                  ref.read(preferencesProvider.notifier).setKickMaxMbps(value);
+                  ref.read(preferencesProvider.notifier).setMaxMbps(value);
                 }
               },
             ),

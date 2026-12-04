@@ -27,6 +27,7 @@ import '../data/services/secure_storage_service.dart';
 import '../data/services/window_service.dart';
 import '../data/services/youtube_api_client.dart';
 import '../data/services/yt_dlp_service.dart';
+import '../data/services/yt_dlp_updater.dart';
 import '../domain/models/kick_account.dart';
 import '../domain/models/kick_follow.dart';
 import '../domain/models/preferences.dart';
@@ -89,7 +90,14 @@ final cookieArgumentsProvider = Provider<List<String>>((ref) {
 /// rebuilds the service, which rebuilds VideoRepository and drops its cache —
 /// otherwise a video resolved anonymously would keep its old formats.
 final ytDlpServiceProvider = Provider<YtDlpService>(
-  (ref) => YtDlpService(cookieArguments: ref.watch(cookieArgumentsProvider)),
+  (ref) => YtDlpService(
+    managedExecutable: ref.watch(ytDlpUpdaterProvider).managedPath,
+    cookieArguments: ref.watch(cookieArgumentsProvider),
+  ),
+);
+
+final ytDlpUpdaterProvider = Provider<YtDlpUpdater>(
+  (ref) => YtDlpUpdater(home: ref.watch(managedBrowserServiceProvider).home),
 );
 
 /// Encrypted storage for anything that must not sit in plain-text
@@ -219,7 +227,7 @@ final lowLatencyHlsProxyProvider = Provider<LowLatencyHlsProxy>((ref) {
   // not tear down the server a playing channel is reading from.
   final proxy = LowLatencyHlsProxy(
     maxBytesPerSecond: () {
-      final mbps = ref.read(preferencesProvider).kickMaxMbps;
+      final mbps = ref.read(preferencesProvider).maxMbps;
       return mbps == null ? null : mbps * 125000;
     },
   );
@@ -238,7 +246,7 @@ final videoRepositoryProvider = Provider<VideoRepository>(
     useLowLatency: ref.watch(
       preferencesProvider.select((p) => p.kickLowLatency),
     ),
-    capped: ref.watch(preferencesProvider.select((p) => p.kickMaxMbps != null)),
+    capped: ref.watch(preferencesProvider.select((p) => p.maxMbps != null)),
   ),
 );
 

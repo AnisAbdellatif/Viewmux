@@ -27,7 +27,8 @@ final class VideoRepository {
   }) : _ytDlp = ytDlp,
        _kick = kick,
        _lowLatency = (useLowLatency || capped) ? lowLatency : null,
-       _prefetch = useLowLatency;
+       _prefetch = useLowLatency,
+       _capped = capped;
 
   /// Comfortably inside googlevideo's expiry window.
   static const _cacheLifetime = Duration(hours: 2);
@@ -42,6 +43,7 @@ final class VideoRepository {
   final KickApiClient _kick;
   final LowLatencyHlsProxy? _lowLatency;
   final bool _prefetch;
+  final bool _capped;
   final _cache = <MediaRef, ResolvedVideo>{};
 
   /// [fresh] skips the cache: a reconnect wants new URLs, since googlevideo
@@ -50,19 +52,60 @@ final class VideoRepository {
     if (media.site == MediaSite.kick) {
       return switch (media.kind) {
         MediaKind.channel => _resolveKick(media.id),
-        // A recording: no proxy (nothing is being encoded), no cache (one
-        // request, and a removed video should say so at once).
-        MediaKind.video => _kick.resolveVideo(media.id),
+        // A recording: no low latency (nothing is being encoded), no cache
+        // (one request, and a removed video should say so at once). Only a
+        // cap routes it through the proxy.
+        MediaKind.video =>
+          _kick
+              .resolveVideo(media.id)
+              .then(
+                (video) => switch (_lowLatency) {
+                  final proxy? when _capped => _viaProxy(video, proxy),
+                  _ => video,
+                },
+              ),
       };
     }
 
     final cached = _cache[media];
     if (!fresh && cached != null && !_isStale(cached)) return cached;
 
-    final resolved = await _ytDlp.resolve(media.pageUrl);
+    var resolved = await _ytDlp.resolve(media.pageUrl);
+    final proxy = _lowLatency;
+    if (_capped && proxy != null) {
+      resolved = await _viaProxy(resolved, proxy, honestAgent: false);
+    }
     _cache[media] = resolved;
     _prune();
     return resolved;
+  }
+
+  /// The bandwidth cap for YouTube: every stream is reached through the proxy,
+  /// which paces it. A playlist is wrapped like Kick's (without the prefetch,
+  /// which is Kick's), a plain file is passed through with its ranges. The
+  /// cache holds the wrapped video; the repository is rebuilt when the cap is
+  /// switched on or off, so it never holds the other kind.
+  /// shortcut: the proxy keeps a token per track for the session, about 50 a
+  /// video; prune them with the cache if long sessions ever make it matter.
+  Future<ResolvedVideo> _viaProxy(
+    ResolvedVideo video,
+    LowLatencyHlsProxy proxy, {
+    bool honestAgent = true,
+  }) async {
+    Future<Uri> route(Uri url, bool hls) => hls
+        ? proxy.wrap(url, prefetch: false, honestAgent: honestAgent)
+        : proxy.wrapFile(url);
+    return video.withVideoTracks(
+      [
+        for (final track in video.videoTracks)
+          track.withUrl(await route(track.url, track.isAdaptive)),
+      ],
+      isLowLatency: false,
+      audio: [
+        for (final track in video.audioTracks)
+          track.withUrl(await route(track.url, track.isAdaptive)),
+      ],
+    );
   }
 
   /// Every variant goes through the proxy, not only the one that opens, so a

@@ -26,6 +26,20 @@ void main() {
   wallClockTests();
   final base = Uri.parse('https://playlist.example/v1/playlist/x.m3u8');
 
+  test('routes an fMP4 init segment through the mapper too', () {
+    const playlist =
+        '#EXTM3U\n#EXT-X-MAP:URI="init.mp4"\n#EXTINF:5,\nhttps://cdn.example/a.m4s\n';
+    final out = LowLatencyHlsProxy.rewritePrefetch(
+      playlist,
+      base: Uri.parse('https://cdn.example/dir/p.m3u8'),
+      prefetch: false,
+      mapSegment: (u) =>
+          Uri.parse('http://127.0.0.1:1/s/${u.pathSegments.last}'),
+    );
+    expect(out, contains('#EXT-X-MAP:URI="http://127.0.0.1:1/s/init.mp4"'));
+    expect(out, contains('http://127.0.0.1:1/s/a.m4s'));
+  });
+
   group('rewritePrefetch', () {
     test('turns each prefetch into a segment after the finished ones', () {
       final lines = const LineSplitter().convert(
@@ -165,6 +179,60 @@ https://cdn.example/1.ts
         client.close(force: true);
         expect(bytes, 100000);
         expect(clock.elapsedMilliseconds, greaterThan(400));
+      },
+    );
+
+    test(
+      'passes a file through with its range, paced across requests',
+      () async {
+        final body = List.generate(100000, (i) => i % 251);
+        final cdn = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        cdn.listen((request) {
+          final range = request.headers.value(HttpHeaders.rangeHeader);
+          final start = range == null
+              ? 0
+              : int.parse(RegExp(r'bytes=(\d+)-').firstMatch(range)![1]!);
+          request.response
+            ..statusCode = range == null ? 200 : HttpStatus.partialContent
+            ..headers.set(
+              HttpHeaders.contentRangeHeader,
+              'bytes $start-99999/100000',
+            )
+            ..add(body.sublist(start))
+            ..close();
+        });
+        addTearDown(() => cdn.close(force: true));
+        // 200 KB/s shared: two 100 KB reads must take about a second together.
+        final capped = LowLatencyHlsProxy(maxBytesPerSecond: () => 200000);
+        addTearDown(capped.close);
+        final local = await capped.wrapFile(
+          Uri.parse('http://127.0.0.1:${cdn.port}/videoplayback'),
+        );
+        expect(local.path, isNot(contains('.')));
+
+        Future<(int, List<int>, String?)> read(String? range) async {
+          final client = HttpClient();
+          final req = await client.getUrl(local);
+          if (range != null) req.headers.set(HttpHeaders.rangeHeader, range);
+          final res = await req.close();
+          final bytes = await res.fold<List<int>>([], (a, c) => a..addAll(c));
+          client.close(force: true);
+          return (
+            res.statusCode,
+            bytes,
+            res.headers.value(HttpHeaders.contentRangeHeader),
+          );
+        }
+
+        final clock = Stopwatch()..start();
+        final both = await Future.wait([read(null), read(null)]);
+        expect(both.every((r) => r.$2.length == 100000), isTrue);
+        expect(clock.elapsedMilliseconds, greaterThan(850));
+
+        final (status, tail, contentRange) = await read('bytes=99000-');
+        expect(status, HttpStatus.partialContent);
+        expect(tail, body.sublist(99000));
+        expect(contentRange, 'bytes 99000-99999/100000');
       },
     );
 

@@ -86,12 +86,13 @@ final class ResolvedVideo {
     List<VideoTrack> tracks, {
     required bool isLowLatency,
     LiveWallClock? wallClock,
+    List<AudioTrack>? audio,
   }) => ResolvedVideo(
     id: id,
     title: title,
     videoTracks: tracks,
     resolvedAt: resolvedAt,
-    audioTracks: audioTracks,
+    audioTracks: audio ?? audioTracks,
     site: site,
     kind: kind,
     uploader: uploader,
