@@ -440,26 +440,65 @@ class _StatsPanelState extends State<_StatsPanel> {
     return Positioned(
       left: 12,
       top: 12,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.75),
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final (k, v) in rows)
-                Row(
+      right: 12,
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.75),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+            child: Stack(
+              children: [
+                Column(
                   mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SizedBox(width: 130, child: Text(k, style: label)),
-                    SelectableText(v, style: value),
+                    const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            'Stats for nerds',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        SizedBox(width: 48, height: 48),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    for (final (k, v) in rows)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(width: 130, child: Text(k, style: label)),
+                          Flexible(child: SelectableText(v, style: value)),
+                        ],
+                      ),
                   ],
                 ),
-            ],
+                Positioned(
+                  top: 0,
+                  right: 0,
+                  child: IconButton(
+                    tooltip: 'Close stats',
+                    iconSize: 13,
+                    style: IconButton.styleFrom(
+                      fixedSize: const Size(48, 48),
+                      padding: EdgeInsets.zero,
+                    ),
+                    onPressed: widget.controller.toggleStats,
+                    icon: const Icon(Icons.close, color: Colors.white70),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
