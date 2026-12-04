@@ -85,13 +85,8 @@ final class TabsController extends Notifier<TabsState> {
   void close(int id) {
     final index = state.tabs.indexWhere((tab) => tab.id == id);
     if (index < 0) return;
-    final closed = state.tabs[index];
     final wasActive = id == state.activeId;
     final remaining = [...state.tabs]..removeAt(index);
-
-    // Silence it now; its native resources are freed by [release] once the
-    // view has actually gone.
-    if (closed.isPlayer) _pause(id);
 
     if (remaining.isEmpty) {
       // A window with no tabs has nothing to show and no way back, so the last
@@ -128,13 +123,6 @@ final class TabsController extends Notifier<TabsState> {
 
   void _append(AppTab tab) {
     state = TabsState(tabs: [...state.tabs, tab], activeId: tab.id);
-  }
-
-  /// Stops a tab that is going away. Its native resources are freed later, by
-  /// [release], so without this its audio would outlive the close by a frame.
-  void _pause(int id) {
-    if (!ref.read(fvpPlayerProvider(id).exists)) return;
-    ref.read(fvpPlayerProvider(id)).pause();
   }
 
   /// Frees a closed player tab's state. libmdk holds native resources, so these

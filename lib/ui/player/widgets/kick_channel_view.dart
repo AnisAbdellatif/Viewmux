@@ -338,11 +338,8 @@ class _ChannelHeader extends ConsumerWidget {
         (p) => p.kickFollows.any((f) => f.slug == channel.toLowerCase()),
       ),
     );
-    void openOnKick() => unawaited(
-      ref
-          .read(managedBrowserServiceProvider)
-          .openUrl('https://kick.com/$channel'),
-    );
+    void openOnKick() =>
+        unawaited(openExternalUrl(Uri.https('kick.com', '/$channel')));
     Widget square(String tip, Widget icon, VoidCallback onTap) => Tooltip(
       message: tip,
       child: FilledButton(

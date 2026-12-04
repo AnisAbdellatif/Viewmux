@@ -57,6 +57,13 @@ class _AppShellState extends ConsumerState<AppShell> {
           .map((tab) => tab.id)
           .toList();
       if (closed.isEmpty) return;
+      // Silence now, from here: the controller reading a player provider that
+      // itself listens to the tabs is a circular dependency.
+      for (final id in closed) {
+        if (ref.read(fvpPlayerProvider(id).exists)) {
+          ref.read(fvpPlayerProvider(id)).pause();
+        }
+      }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final tabs = ref.read(tabsProvider.notifier);
         for (final id in closed) {
