@@ -68,6 +68,32 @@ final class KickApiClient implements KickChannelSource {
     );
   }
 
+  @override
+  Future<List<KickChannelStatus>> searchChannels(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.length < 3) return const [];
+    final req = sdk.Website.searchRequest(trimmed);
+    return _guard(() async {
+      final request = await _client
+          .openUrl(req.method, req.url)
+          .timeout(_timeout);
+      request.headers.set(HttpHeaders.userAgentHeader, _userAgent);
+      for (final (name, value) in req.headers) {
+        request.headers.set(name, value);
+      }
+      final response = await request.close().timeout(_timeout);
+      final body = await response
+          .transform(utf8.decoder)
+          .join()
+          .timeout(_timeout);
+      return [
+        for (final c in sdk.Website.parseSearch(response.statusCode, body))
+          if (c['is_banned'] != true && c['slug'] is String)
+            KickChannelStatus.fromSearch(c),
+      ];
+    }, notFound: 'No Kick channels found.');
+  }
+
   Future<ResolvedVideo> resolve(String slug) async {
     final channel = await _channel(slug);
     final name = channel['username'] as String? ?? slug;

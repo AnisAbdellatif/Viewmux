@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/media_link.dart';
 import '../../ui/kick/kick_find_channel.dart';
 import '../../ui/kick/kick_logo.dart';
 import '../../ui/kick/kick_theme.dart';
@@ -12,10 +13,10 @@ import 'web_sidebar.dart';
 class KickHeader extends ConsumerWidget {
   const KickHeader({super.key});
 
-  Future<void> _find(BuildContext context) async {
-    final slug = await showKickFindChannelDialog(context);
-    if (context.mounted && slug != null) {
-      await Navigator.pushNamed(context, '/$slug');
+  void _open(BuildContext context, String input) {
+    final slug = KickLink.channelOrNameOf(input);
+    if (slug != null) {
+      Navigator.pushNamed(context, '/$slug');
     }
   }
 
@@ -48,10 +49,8 @@ class KickHeader extends ConsumerWidget {
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 300),
-                child: OutlinedButton.icon(
-                  icon: const Icon(Icons.search, size: 18),
-                  label: const Text('Find channel'),
-                  onPressed: () => _find(context),
+                child: KickFindChannelField(
+                  onSubmit: (input) => _open(context, input),
                 ),
               ),
             ),

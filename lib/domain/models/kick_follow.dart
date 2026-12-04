@@ -124,6 +124,16 @@ final class KickChannelStatus {
     );
   }
 
+  /// From kicksdk's channel search answer (`Website.parseSearch`).
+  factory KickChannelStatus.fromSearch(Map<String, Object?> c) =>
+      KickChannelStatus(
+        slug: (c['slug'] as String).toLowerCase(),
+        name: c['username'] as String?,
+        avatarUrl: c['profile_pic'] as String?,
+        verified: c['verified'] == true,
+        live: c['live'] == true ? const KickLiveSession() : null,
+      );
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||

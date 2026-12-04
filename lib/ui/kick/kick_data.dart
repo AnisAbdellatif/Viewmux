@@ -16,6 +16,7 @@ abstract interface class KickChannelSource {
   Future<KickChannelStatus> channelStatus(String slug);
   Future<KickChannelAbout> channelAbout(String slug);
   Future<List<KickVideo>> channelVideos(String slug);
+  Future<List<KickChannelStatus>> searchChannels(String query);
 
   /// A past broadcast's own preview image, or null when Kick gives none. Only
   /// the single-video answer has it (a 300-second signed URL); the list's is

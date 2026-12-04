@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../auth/widgets/kick_account_button.dart';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../config/preferences.dart';
@@ -10,6 +9,7 @@ import '../../../config/providers.dart';
 import '../../../domain/media_link.dart';
 import '../../../domain/models/kick_follow.dart';
 import '../../../domain/models/media_ref.dart';
+import '../../kick/kick_find_channel.dart';
 import '../../kick/kick_live_card.dart';
 import '../../kick/kick_sidebar.dart';
 import '../../kick/kick_logo.dart';
@@ -27,48 +27,14 @@ class KickHomeView extends ConsumerWidget {
     final trimmed = input.trim();
     if (trimmed.isEmpty) return;
     final media =
-        MediaLink.parse(trimmed) ??
-        MediaRef.kick(
-          trimmed
-              .replaceAll(RegExp(r'^https?://(www\.)?kick\.com/'), '')
-              .split('/')[0]
-              .split('?')[0],
-        );
+        KickLink.videoOf(trimmed) ??
+        KickLink.videoOf('https://$trimmed') ??
+        switch (KickLink.channelOrNameOf(trimmed)) {
+          final slug? => MediaRef.kick(slug),
+          null => null,
+        };
+    if (media == null) return;
     ref.read(videoLoaderProvider(tabId).notifier).load(media);
-  }
-
-  Future<void> _showFindChannelDialog(
-    BuildContext context,
-    WidgetRef ref,
-  ) async {
-    final slug = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Open Kick channel'),
-        content: TextField(
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Channel name or URL',
-            hintText: 'e.g. xqc or kick.com/channel',
-          ),
-          inputFormatters: [
-            FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9_\-/:.]')),
-          ],
-          onSubmitted: (s) {
-            if (s.trim().isNotEmpty) Navigator.pop(ctx, s.trim());
-          },
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-        ],
-      ),
-    );
-    if (slug != null && slug.isNotEmpty) {
-      _openChannel(ref, slug);
-    }
   }
 
   @override
@@ -98,18 +64,8 @@ class KickHomeView extends ConsumerWidget {
                     child: Center(
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 320),
-                        child: OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            side: const BorderSide(color: kickLine),
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 12,
-                            ),
-                          ),
-                          icon: const Icon(Icons.search, size: 18),
-                          label: const Text('Find channel'),
-                          onPressed: () => _showFindChannelDialog(context, ref),
+                        child: KickFindChannelField(
+                          onSubmit: (input) => _openChannel(ref, input),
                         ),
                       ),
                     ),

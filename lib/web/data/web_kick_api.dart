@@ -76,6 +76,35 @@ final class WebKickApi implements KickChannelSource {
     );
   }
 
+  @override
+  Future<List<KickChannelStatus>> searchChannels(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.length < 3) return const [];
+    final json = await _getJson(
+      'https://kick.com/api/search?searched_word=${Uri.encodeQueryComponent(trimmed)}',
+      notFound: 'No Kick channels found.',
+    );
+    if (json is! Map || json['channels'] is! List) return const [];
+    return [
+      for (final item in json['channels'] as List)
+        if (item is Map<String, Object?> &&
+            item['is_banned'] != true &&
+            item['slug'] is String &&
+            (item['slug'] as String).isNotEmpty)
+          KickChannelStatus(
+            slug: (item['slug'] as String).toLowerCase(),
+            name: item['user'] is Map
+                ? (item['user'] as Map)['username'] as String?
+                : null,
+            avatarUrl: item['user'] is Map
+                ? (item['user'] as Map)['profile_pic'] as String?
+                : null,
+            verified: item['verified'] == true || item['verified'] is Map,
+            live: item['isLive'] == true ? const KickLiveSession() : null,
+          ),
+    ];
+  }
+
   /// Throws [WebKickOffline] when the channel is offline, [WebKickException]
   /// when unknown.
   Future<WebKickStream> resolve(String slug) async {

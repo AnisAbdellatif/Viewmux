@@ -6,8 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../config/preferences.dart';
 import '../../../config/providers.dart';
 import '../../../data/services/external_url.dart';
+import '../../../domain/media_link.dart';
 import '../../../domain/models/kick_follow.dart';
 import '../../../domain/models/media_ref.dart';
+import '../../../domain/models/tab_route.dart';
 import '../../auth/widgets/kick_account_button.dart';
 import '../../chat/widgets/kick_chat_panel.dart';
 import '../../kick/kick_about_section.dart';
@@ -21,6 +23,7 @@ import '../../kick/kick_sidebar.dart';
 import '../../kick/kick_theme.dart';
 import '../../kick/kick_tracker_section.dart';
 import '../../kick/kick_videos_section.dart';
+import '../../shell/controllers/navigation_controller.dart';
 import '../controllers/playback_controller.dart';
 import '../controllers/video_loader.dart';
 
@@ -66,13 +69,18 @@ class KickChannelView extends ConsumerStatefulWidget {
 class _KickChannelViewState extends ConsumerState<KickChannelView> {
   bool _chatOpen = true;
 
-  Future<void> _findChannel() async {
-    final slug = await showKickFindChannelDialog(context);
-    if (mounted && slug != null) {
-      await ref
-          .read(videoLoaderProvider(widget.tabId).notifier)
-          .load(MediaRef.kick(slug));
-    }
+  void _openChannel(String input) {
+    final trimmed = input.trim();
+    if (trimmed.isEmpty) return;
+    final media =
+        KickLink.videoOf(trimmed) ??
+        KickLink.videoOf('https://$trimmed') ??
+        switch (KickLink.channelOrNameOf(trimmed)) {
+          final slug? => MediaRef.kick(slug),
+          null => null,
+        };
+    if (media == null) return;
+    ref.read(videoLoaderProvider(widget.tabId).notifier).load(media);
   }
 
   @override
@@ -120,11 +128,7 @@ class _KickChannelViewState extends ConsumerState<KickChannelView> {
                       child: Center(
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 300),
-                          child: OutlinedButton.icon(
-                            icon: const Icon(Icons.search, size: 18),
-                            label: const Text('Find channel'),
-                            onPressed: _findChannel,
-                          ),
+                          child: KickFindChannelField(onSubmit: _openChannel),
                         ),
                       ),
                     ),
@@ -239,6 +243,9 @@ class _Sidebar extends ConsumerWidget {
           ? 'No followed channels'
           : 'Connect an account to see follows',
       recommended: ref.watch(recommendedChannelsProvider).value ?? const [],
+      onHome: () => ref
+          .read(navigationProvider(tabId).notifier)
+          .go(const ProviderHomeRoute(MediaSite.kick)),
       onSelect: (slug) => ref
           .read(videoLoaderProvider(tabId).notifier)
           .load(MediaRef.kick(slug)),
