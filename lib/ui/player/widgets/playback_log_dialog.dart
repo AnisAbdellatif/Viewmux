@@ -46,7 +46,8 @@ class _LogContent extends StatelessWidget {
           Text('App logs', style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 8),
           const Text(
-            'The last 200 app and playback events, kept on this device. Times are UTC.',
+            'The last 200 app and playback events, kept on this device. '
+            'New entries use local time. Older UTC timestamps end in Z.',
           ),
           if (log.storageFailed)
             const Text('Could not save the log to this device.'),

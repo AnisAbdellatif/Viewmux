@@ -44,7 +44,7 @@ final class PlaybackLog extends ChangeNotifier {
     if (_lines.length == capacity) _lines.removeAt(0);
     _lines.add(
       jsonEncode({
-        'time': DateTime.now().toUtc().toIso8601String(),
+        'time': DateTime.now().toIso8601String(),
         'tab': ?tab,
         'event': event.name,
         'site': ?site?.name,
