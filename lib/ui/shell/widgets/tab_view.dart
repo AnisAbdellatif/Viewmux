@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -48,6 +49,12 @@ class TabView extends ConsumerWidget {
             navigator.forward,
         const SingleActivator(LogicalKeyboardKey.f5): () =>
             _refresh(ref, navigation.current),
+        SingleActivator(
+          LogicalKeyboardKey.keyR,
+          meta: defaultTargetPlatform == TargetPlatform.macOS,
+          control: defaultTargetPlatform != TargetPlatform.macOS,
+        ): () =>
+            _refresh(ref, navigation.current),
       },
       child: Column(
         children: [
@@ -76,7 +83,8 @@ class TabView extends ConsumerWidget {
                     icon: const Icon(Icons.home_outlined),
                   ),
                   IconButton(
-                    tooltip: 'Refresh (F5)',
+                    tooltip:
+                        'Refresh (F5 / ${defaultTargetPlatform == TargetPlatform.macOS ? '⌘' : 'Ctrl+'}R)',
                     onPressed: () => _refresh(ref, navigation.current),
                     icon: const Icon(Icons.refresh),
                   ),

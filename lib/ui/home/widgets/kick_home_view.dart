@@ -15,6 +15,7 @@ import '../../kick/kick_sidebar.dart';
 import '../../kick/kick_logo.dart';
 import '../../kick/kick_theme.dart';
 import '../../player/controllers/video_loader.dart';
+import '../../shell/controllers/tabs_controller.dart';
 
 /// Kick provider home page: header, navigation sidebar, followed live streams,
 /// quick channel launcher, and streaming guidance.
@@ -39,9 +40,24 @@ class KickHomeView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final followed = ref.watch(followedChannelsProvider).value ?? const [];
+    final follows = ref.watch(preferencesProvider.select((p) => p.kickFollows));
+    final followedAsync = ref.watch(followedChannelsProvider);
     final featured = ref.watch(recommendedChannelsProvider);
     final kickAuth = ref.watch(kickAuthProvider);
+    // Show cached local follows immediately while live statuses are fetched so
+    // the Following section does not appear out of nowhere above Recommended.
+    final followed =
+        followedAsync.value ??
+        [
+          for (final f in follows)
+            KickChannelStatus(
+              slug: f.slug,
+              name: f.name,
+              avatarUrl: f.avatarUrl,
+            ),
+        ];
+    final loadingFollows =
+        followed.isNotEmpty && (followedAsync.isLoading || kickAuth.isLoading);
     void retry() => ref.invalidate(recommendedChannelsProvider);
     void open(String slug) => _openChannel(ref, slug);
 
@@ -99,10 +115,12 @@ class KickHomeView extends ConsumerWidget {
                     // Same layout as the web home: Following, then Recommended.
                     child: CustomScrollView(
                       slivers: [
-                        ..._following(followed, open),
+                        ..._following(followed, open, loading: loadingFollows),
                         ...featured.when(
-                          loading: () => const [
-                            SliverFillRemaining(
+                          loading: () => [
+                            if (followed.isNotEmpty)
+                              const _Title('Recommended'),
+                            const SliverFillRemaining(
                               hasScrollBody: false,
                               child: Center(child: CircularProgressIndicator()),
                             ),
@@ -156,8 +174,9 @@ class KickHomeView extends ConsumerWidget {
   /// Live follows as cards, the rest as chips, so the list is all of them.
   static List<Widget> _following(
     List<KickChannelStatus> followed,
-    ValueChanged<String> open,
-  ) {
+    ValueChanged<String> open, {
+    bool loading = false,
+  }) {
     if (followed.isEmpty) return const [];
     final live = [
       for (final c in followed)
@@ -168,7 +187,7 @@ class KickHomeView extends ConsumerWidget {
         if (!c.isLive) c,
     ];
     return [
-      const _Title('Following'),
+      _Title('Following', loading: loading),
       if (live.isNotEmpty) _grid(live, open),
       if (offline.isNotEmpty)
         SliverToBoxAdapter(
@@ -219,16 +238,29 @@ class KickHomeView extends ConsumerWidget {
 }
 
 class _Title extends StatelessWidget {
-  const _Title(this.text);
+  const _Title(this.text, {this.loading = false});
   final String text;
+  final bool loading;
 
   @override
   Widget build(BuildContext context) => SliverToBoxAdapter(
     child: Padding(
       padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
-      child: Text(
-        text,
-        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+      child: Row(
+        children: [
+          Text(
+            text,
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+          ),
+          if (loading) ...[
+            const SizedBox(width: 10),
+            const SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ],
+        ],
       ),
     ),
   );
@@ -287,6 +319,11 @@ class _Sidebar extends ConsumerWidget {
       emptyFollowedLabel: 'No followed channels',
       recommended: ref.watch(recommendedChannelsProvider).value ?? const [],
       onSelect: onSelectChannel,
+      onRefresh: ref.read(followedChannelsProvider.notifier).refresh,
+      onOpenInNewTab: (slug) {
+        final id = ref.read(tabsProvider.notifier).open();
+        ref.read(videoLoaderProvider(id).notifier).load(MediaRef.kick(slug));
+      },
     );
   }
 }

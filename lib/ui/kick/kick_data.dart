@@ -17,11 +17,6 @@ abstract interface class KickChannelSource {
   Future<KickChannelAbout> channelAbout(String slug);
   Future<List<KickVideo>> channelVideos(String slug);
   Future<List<KickChannelStatus>> searchChannels(String query);
-
-  /// A past broadcast's own preview image, or null when Kick gives none. Only
-  /// the single-video answer has it (a 300-second signed URL); the list's is
-  /// the channel's live preview on every item.
-  Future<String?> videoThumbnail(String uuid);
 }
 
 final kickChannelSourceProvider = Provider<KickChannelSource>(
@@ -111,16 +106,3 @@ final kickLastLiveProvider = FutureProvider.autoDispose
         return null;
       }
     });
-
-/// Fetched once per video for the session and never refetched: the signed URL
-/// expires, but the decoded image stays in Flutter's cache. Failure is null.
-final kickVideoThumbnailProvider = FutureProvider.family<String?, String>((
-  ref,
-  uuid,
-) async {
-  try {
-    return await ref.watch(kickChannelSourceProvider).videoThumbnail(uuid);
-  } catch (_) {
-    return null;
-  }
-});

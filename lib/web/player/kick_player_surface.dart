@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../ui/player/widgets/buffered_track_shape.dart';
+import '../../ui/player/widgets/volume_control.dart';
 import 'kick_player_controller.dart';
 
 /// The video plus every overlay. Thin: all state lives in the controller.
@@ -51,6 +52,10 @@ class _KickPlayerSurfaceState extends State<KickPlayerSurface> {
       _c.toggleStats();
     } else if (k == LogicalKeyboardKey.keyM) {
       _c.toggleMute();
+    } else if (k == LogicalKeyboardKey.arrowUp) {
+      _c.setVolume((_c.volume + 0.05).clamp(0, 1));
+    } else if (k == LogicalKeyboardKey.arrowDown) {
+      _c.setVolume((_c.volume - 0.05).clamp(0, 1));
     } else if (_c.isVod && k == LogicalKeyboardKey.arrowLeft) {
       _c.seek(_c.position - 10);
     } else if (_c.isVod && k == LogicalKeyboardKey.arrowRight) {
@@ -205,27 +210,15 @@ class _Controls extends StatelessWidget {
                     onPressed: c.togglePlay,
                     icon: Icon(c.paused ? Icons.play_arrow : Icons.pause),
                   ),
-                  IconButton(
-                    tooltip: 'Mute (m)',
-                    onPressed: c.toggleMute,
-                    icon: Icon(
-                      c.muted || c.volume == 0
-                          ? Icons.volume_off
-                          : Icons.volume_up,
-                    ),
+                  VolumeControl(
+                    volume: c.muted ? 0 : c.volume.clamp(0, 1),
+                    onChanged: c.setVolume,
+                    onToggleMute: c.toggleMute,
+                    onOpenChanged: c.setMenuOpen,
                   ),
                   Expanded(
                     child: Row(
                       children: [
-                        Flexible(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 100),
-                            child: Slider(
-                              value: c.muted ? 0 : c.volume.clamp(0, 1),
-                              onChanged: c.setVolume,
-                            ),
-                          ),
-                        ),
                         const SizedBox(width: 8),
                         if (c.isVod)
                           Text(

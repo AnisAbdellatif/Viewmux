@@ -12,19 +12,20 @@ import 'kick_player_surface.dart';
 /// IVS Player in a `<video>` element, with Flutter controls over it.
 class KickPlayer extends ConsumerWidget {
   const KickPlayer({
-    required String this.slug,
+    required this.slug,
     required this.onToggleTheaterMode,
     this.theaterMode = false,
     super.key,
   }) : uuid = null;
   const KickPlayer.video({
+    required this.slug,
     required String this.uuid,
     required this.onToggleTheaterMode,
     this.theaterMode = false,
     super.key,
-  }) : slug = null;
+  });
 
-  final String? slug;
+  final String slug;
   final String? uuid;
   final bool theaterMode;
   final VoidCallback onToggleTheaterMode;
@@ -32,8 +33,8 @@ class KickPlayer extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final FutureProvider<WebKickStream> provider = uuid != null
-        ? kickVodProvider(uuid!)
-        : kickStreamProvider(slug!);
+        ? kickVodProvider((channel: slug, uuid: uuid!))
+        : kickStreamProvider(slug);
     return ColoredBox(
       color: Colors.black,
       child: ref
@@ -57,8 +58,8 @@ class KickPlayer extends ConsumerWidget {
               key: ValueKey(uuid ?? slug),
               provider: provider,
               resolve: uuid != null
-                  ? () => ref.read(webKickApiProvider).resolveVideo(uuid!)
-                  : () => ref.read(webKickApiProvider).resolve(slug!),
+                  ? () => ref.read(webKickApiProvider).resolveVideo(slug, uuid!)
+                  : () => ref.read(webKickApiProvider).resolve(slug),
               theaterMode: theaterMode,
               onToggleTheaterMode: onToggleTheaterMode,
             ),

@@ -151,8 +151,9 @@ final class KickApiClient implements KickChannelSource {
   @override
   Future<List<KickVideo>> channelVideos(String slug) async {
     final lower = slug.toLowerCase();
+    final meta = await _channelMetaFor(lower);
     final list = await _guard(
-      () => sdk.fetchChannelVideos(lower, http: _client),
+      () => sdk.fetchChannelVideos(lower, channelId: meta.id, http: _client),
       notFound: 'There is no Kick channel by that name.',
     );
     return [
@@ -161,25 +162,26 @@ final class KickApiClient implements KickChannelSource {
     ];
   }
 
-  @override
-  Future<String?> videoThumbnail(String uuid) async {
-    final raw = await _guard(
-      () => sdk.fetchVideo(uuid, http: _client),
-      notFound: 'That Kick video does not exist or was removed.',
-    );
-    return KickVideo.fromJson(Map<String, Object?>.from(raw))?.thumbnailUrl;
-  }
-
   /// A past broadcast, as the player opens it: the recording's own variants,
   /// muxed like a live stream's, but a video — seekable, with an end.
-  Future<ResolvedVideo> resolveVideo(String uuid) async {
+  Future<ResolvedVideo> resolveVideo(String uuid, {String? channel}) async {
+    final slug = channel?.trim().toLowerCase();
+    if (slug == null || slug.isEmpty) {
+      throw const KickException(
+        'Kick video links must include the channel name.',
+      );
+    }
+    final meta = await _channelMetaFor(slug);
     final raw = await _guard(
-      () => sdk.fetchVideo(uuid, http: _client),
+      () => sdk.fetchVideo(meta.id, uuid, http: _client),
       notFound: 'That Kick video does not exist or was removed.',
     );
-    final video = KickVideo.fromJson(Map<String, Object?>.from(raw));
+    final video = KickVideo.fromJson(
+      Map<String, Object?>.from(raw),
+      channel: slug,
+    );
     final source = video?.source;
-    if (video == null || source == null || video.channel == null) {
+    if (video == null || source == null) {
       throw const KickException('That Kick video cannot be played.');
     }
     final variants = sdk.Website.parseHlsMaster(
@@ -196,9 +198,10 @@ final class KickApiClient implements KickChannelSource {
       site: MediaSite.kick,
       kind: MediaKind.video,
       title: video.title,
-      uploader: video.channelName ?? video.channel,
-      channelId: video.channel,
-      avatarUrl: video.avatarUrl,
+      uploader: video.channelName ?? meta.name ?? video.channel ?? slug,
+      channelId: video.channel ?? slug,
+      avatarUrl: video.avatarUrl ?? meta.avatarUrl,
+      bio: meta.bio,
       duration: video.duration,
       videoTracks: _tracks(variants),
       resolvedAt: DateTime.now(),
@@ -372,10 +375,34 @@ final class KickApiClient implements KickChannelSource {
     throw const KickException('That channel has no chat room.');
   }
 
-  Future<Map<String, Object?>> _channel(String slug) => _guard(
-    () => sdk.fetchChannel(slug, http: _client),
-    notFound: 'There is no Kick channel by that name.',
-  );
+  final _channelMeta =
+      <String, ({int id, String? name, String? avatarUrl, String? bio})>{};
+
+  Future<({int id, String? name, String? avatarUrl, String? bio})>
+  _channelMetaFor(String slug) async {
+    final lower = slug.toLowerCase();
+    if (_channelMeta[lower] case final cached?) return cached;
+    await _channel(lower);
+    if (_channelMeta[lower] case final cached?) return cached;
+    throw const KickException('There is no Kick channel by that name.');
+  }
+
+  Future<Map<String, Object?>> _channel(String slug) async {
+    final lower = slug.toLowerCase();
+    final channel = await _guard(
+      () => sdk.fetchChannel(lower, http: _client),
+      notFound: 'There is no Kick channel by that name.',
+    );
+    if (channel['id'] case final int id) {
+      _channelMeta[lower] = (
+        id: id,
+        name: channel['username'] as String?,
+        avatarUrl: channel['profile_pic'] as String?,
+        bio: channel['bio'] as String?,
+      );
+    }
+    return channel;
+  }
 
   /// kicksdk errors in the viewer's words, as [_channel] translates them.
   Future<T> _guard<T>(

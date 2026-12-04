@@ -35,7 +35,8 @@ class _VodPageState extends ConsumerState<VodPage> {
   Widget build(BuildContext context) {
     final channel = widget.channel;
     final uuid = widget.uuid;
-    final vod = ref.watch(kickVodProvider(uuid));
+    final vodKey = (channel: channel, uuid: uuid);
+    final vod = ref.watch(kickVodProvider(vodKey));
     final slug = vod.value?.slug ?? channel;
     final theaterMode = vod is! AsyncError && _theaterMode;
     web.document.title = '${vod.value?.title ?? channel} - Viewmux';
@@ -48,10 +49,11 @@ class _VodPageState extends ConsumerState<VodPage> {
             child: switch (vod) {
               AsyncError(:final error) => KickUnavailable(
                 message: '$error',
-                onRetry: () => ref.invalidate(kickVodProvider(uuid)),
+                onRetry: () => ref.invalidate(kickVodProvider(vodKey)),
               ),
               _ => KickChannelBody(
                 stage: KickPlayer.video(
+                  slug: channel,
                   uuid: uuid,
                   theaterMode: _theaterMode,
                   onToggleTheaterMode: () =>

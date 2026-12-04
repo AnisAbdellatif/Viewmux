@@ -14,6 +14,7 @@ COPY pubspec.yaml pubspec.lock ./
 RUN flutter pub get
 COPY . .
 RUN tool/fetch_ivs.sh \
+    && tool/fetch_kicksdk.sh \
     && flutter build web -t lib/web/main.dart --release --wasm
 
 FROM dart:stable AS relay

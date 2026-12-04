@@ -15,9 +15,11 @@ class KickAuthController extends AsyncNotifier<KickAccount?> {
     if (token == null) return null;
 
     try {
+      // Fetch profile alongside follows so startup auth finishes a round-trip sooner.
+      final profileFuture = service.fetchProfile(token);
       final follows = await service.fetchFollowedChannels(token);
       await ref.read(preferencesProvider.notifier).mergeKickFollows(follows);
-      final profile = await service.fetchProfile(token);
+      final profile = await profileFuture;
       return KickAccount(
         sessionToken: token,
         username: profile.username,

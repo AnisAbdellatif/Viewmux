@@ -24,6 +24,7 @@ import '../../kick/kick_theme.dart';
 import '../../kick/kick_tracker_section.dart';
 import '../../kick/kick_videos_section.dart';
 import '../../shell/controllers/navigation_controller.dart';
+import '../../shell/controllers/tabs_controller.dart';
 import '../controllers/playback_controller.dart';
 import '../controllers/video_loader.dart';
 
@@ -257,6 +258,12 @@ class _Sidebar extends ConsumerWidget {
       onSelect: (slug) => ref
           .read(videoLoaderProvider(tabId).notifier)
           .load(MediaRef.kick(slug)),
+
+      onRefresh: ref.read(followedChannelsProvider.notifier).refresh,
+      onOpenInNewTab: (slug) {
+        final id = ref.read(tabsProvider.notifier).open();
+        ref.read(videoLoaderProvider(id).notifier).load(MediaRef.kick(slug));
+      },
     );
   }
 }

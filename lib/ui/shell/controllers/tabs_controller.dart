@@ -48,7 +48,17 @@ final class TabsController extends Notifier<TabsState> {
     return TabsState(tabs: [first], activeId: first.id);
   }
 
-  void open() => _append(AppTab.player(_nextId++));
+  int open() {
+    final tab = AppTab.player(_nextId++);
+    _append(tab);
+    return tab.id;
+  }
+
+  /// Selects the next (or previous) tab, wrapping around like a browser.
+  void cycle(int step) {
+    final i = state.tabs.indexWhere((t) => t.id == state.activeId);
+    select(state.tabs[(i + step) % state.tabs.length].id);
+  }
 
   void openSettings() => _openUtility(TabKind.settings, AppTab.settings);
 

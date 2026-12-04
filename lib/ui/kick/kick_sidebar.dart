@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -44,6 +46,8 @@ class KickSidebar extends ConsumerWidget {
     required this.emptyFollowedLabel,
     required this.onSelect,
     this.onHome,
+    this.onRefresh,
+    this.onOpenInNewTab,
     this.currentSlug,
     this.loadingFollowed = false,
     super.key,
@@ -60,6 +64,13 @@ class KickSidebar extends ConsumerWidget {
   final String emptyFollowedLabel;
   final ValueChanged<String> onSelect;
   final VoidCallback? onHome;
+
+  /// Called once a minute while the rail is on screen (Kick's viewer counts
+  /// move about that often); null leaves the lists as they were fetched.
+  final VoidCallback? onRefresh;
+
+  /// Offered in a row's right-click menu; null leaves the menu out.
+  final ValueChanged<String>? onOpenInNewTab;
 
   /// Slug of the current channel page (live or offline), not the owner of a
   /// VOD; its row does nothing when tapped.
@@ -110,100 +121,136 @@ class KickSidebar extends ConsumerWidget {
     final visibleFollowed = hideOffline
         ? sorted.where((c) => c.isLive).toList()
         : sorted;
-    return Container(
-      width: expanded ? 256 : 56,
-      decoration: const BoxDecoration(
-        border: Border(right: BorderSide(color: kickLine)),
-      ),
-      child: CustomScrollView(
-        primary: false,
-        slivers: [
-          SliverList.list(
-            children: [
-              _NavRow(
-                icon: Icons.home_outlined,
-                label: 'Home',
-                expanded: expanded,
-                onTap: onHome,
-              ),
-              const Divider(color: kickLine),
-              if (expanded)
-                _Heading(
-                  followedHeading,
-                  folded: folded.contains('followed'),
-                  id: 'followed',
-                ),
-              if (expanded && sorted.isNotEmpty)
-                InkWell(
-                  onTap: () => ref
-                      .read(sidebarFoldedProvider.notifier)
-                      .toggle('hideOffline'),
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 16, right: 8),
-                    child: Row(
-                      children: [
-                        const Expanded(
-                          child: Text(
-                            'Hide offline channels',
-                            style: TextStyle(color: kickMuted, fontSize: 12),
-                          ),
-                        ),
-                        Transform.scale(
-                          scale: 0.7,
-                          child: Switch(
-                            value: hideOffline,
-                            onChanged: (_) => ref
-                                .read(sidebarFoldedProvider.notifier)
-                                .toggle('hideOffline'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              if (showFollowed && sorted.isEmpty && loadingFollowed)
-                const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Center(
-                    child: SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  ),
-                )
-              else if (showFollowed && sorted.isEmpty)
+    return _Poller(
+      onRefresh: onRefresh,
+      child: Container(
+        width: expanded ? 256 : 56,
+        decoration: const BoxDecoration(
+          border: Border(right: BorderSide(color: kickLine)),
+        ),
+        child: CustomScrollView(
+          primary: false,
+          slivers: [
+            SliverList.list(
+              children: [
                 _NavRow(
-                  icon: Icons.person_outline,
-                  label: emptyFollowedLabel,
+                  icon: Icons.home_outlined,
+                  label: 'Home',
                   expanded: expanded,
+                  onTap: onHome,
+                ),
+                const Divider(color: kickLine),
+                if (expanded)
+                  _Heading(
+                    followedHeading,
+                    folded: folded.contains('followed'),
+                    id: 'followed',
+                  ),
+                if (expanded && sorted.isNotEmpty)
+                  InkWell(
+                    onTap: () => ref
+                        .read(sidebarFoldedProvider.notifier)
+                        .toggle('hideOffline'),
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 16, right: 8),
+                      child: Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Hide offline channels',
+                              style: TextStyle(color: kickMuted, fontSize: 12),
+                            ),
+                          ),
+                          Transform.scale(
+                            scale: 0.7,
+                            child: Switch(
+                              value: hideOffline,
+                              onChanged: (_) => ref
+                                  .read(sidebarFoldedProvider.notifier)
+                                  .toggle('hideOffline'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                if (showFollowed && sorted.isEmpty && loadingFollowed)
+                  const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Center(
+                      child: SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    ),
+                  )
+                else if (showFollowed && sorted.isEmpty)
+                  _NavRow(
+                    icon: Icons.person_outline,
+                    label: emptyFollowedLabel,
+                    expanded: expanded,
+                  ),
+              ],
+            ),
+            SliverList.builder(
+              itemCount: visibleFollowed.length,
+              itemBuilder: (_, i) => _ChannelRow(visibleFollowed[i], this),
+            ),
+            if (recs.isNotEmpty) ...[
+              SliverToBoxAdapter(
+                child: expanded
+                    ? _Heading(
+                        'RECOMMENDED',
+                        folded: folded.contains('recommended'),
+                        id: 'recommended',
+                      )
+                    : const Divider(color: kickLine),
+              ),
+              if (!folded.contains('recommended'))
+                SliverList.builder(
+                  itemCount: recs.length,
+                  itemBuilder: (_, i) => _ChannelRow(recs[i], this),
                 ),
             ],
-          ),
-          SliverList.builder(
-            itemCount: visibleFollowed.length,
-            itemBuilder: (_, i) => _ChannelRow(visibleFollowed[i], this),
-          ),
-          if (recs.isNotEmpty) ...[
-            SliverToBoxAdapter(
-              child: expanded
-                  ? _Heading(
-                      'RECOMMENDED',
-                      folded: folded.contains('recommended'),
-                      id: 'recommended',
-                    )
-                  : const Divider(color: kickLine),
-            ),
-            if (!folded.contains('recommended'))
-              SliverList.builder(
-                itemCount: recs.length,
-                itemBuilder: (_, i) => _ChannelRow(recs[i], this),
-              ),
           ],
-        ],
+        ),
       ),
     );
   }
+}
+
+/// Calls [onRefresh] every minute while mounted, so the timer lives exactly as
+/// long as the rail is visible (only the active tab is mounted).
+class _Poller extends StatefulWidget {
+  const _Poller({required this.onRefresh, required this.child});
+  final VoidCallback? onRefresh;
+  final Widget child;
+
+  @override
+  State<_Poller> createState() => _PollerState();
+}
+
+class _PollerState extends State<_Poller> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(
+      const Duration(minutes: 1),
+      (_) => widget.onRefresh?.call(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class _Heading extends ConsumerWidget {
@@ -284,47 +331,81 @@ class _ChannelRow extends StatelessWidget {
         channel.slug.toLowerCase() == bar.currentSlug?.toLowerCase();
     return Tooltip(
       message: '$name${live?.category == null ? '' : ' · ${live!.category}'}',
-      child: InkWell(
-        onTap: current ? null : () => bar.onSelect(channel.slug),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          child: Row(
-            children: [
-              CircleAvatar(
-                radius: 16,
-                backgroundColor: kickSurface,
-                backgroundImage: channel.avatarUrl == null
-                    ? null
-                    : ResizeImage(NetworkImage(channel.avatarUrl!), width: 96),
-                child: channel.avatarUrl == null
-                    ? Text(name.characters.first.toUpperCase())
-                    : null,
-              ),
-              if (bar.expanded) ...[
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      child: GestureDetector(
+        onSecondaryTapUp: bar.onOpenInNewTab == null
+            ? null
+            : (d) async {
+                final choice = await showMenu<bool>(
+                  context: context,
+                  position: RelativeRect.fromLTRB(
+                    d.globalPosition.dx,
+                    d.globalPosition.dy,
+                    d.globalPosition.dx,
+                    d.globalPosition.dy,
+                  ),
+                  items: const [
+                    PopupMenuItem(value: true, child: Text('Open in new tab')),
+                  ],
+                );
+                if (choice ?? false) bar.onOpenInNewTab!(channel.slug);
+              },
+        child: InkWell(
+          onTap: current ? null : () => bar.onSelect(channel.slug),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 16,
+                  backgroundColor: kickSurface,
+                  backgroundImage: channel.avatarUrl == null
+                      ? null
+                      : ResizeImage(
+                          NetworkImage(channel.avatarUrl!),
+                          width: 96,
+                        ),
+                  child: channel.avatarUrl == null
+                      ? Text(name.characters.first.toUpperCase())
+                      : null,
+                ),
+                if (bar.expanded) ...[
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          channel.isLive
+                              ? (live?.category ?? 'Live')
+                              : 'Offline',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: kickMuted,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (channel.isLive) ...[
+                    const Icon(Icons.circle, size: 8, color: kickGreen),
+                    if (live?.viewerCount case final n?) ...[
+                      const SizedBox(width: 6),
                       Text(
-                        channel.isLive ? (live?.category ?? 'Live') : 'Offline',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: kickMuted, fontSize: 12),
+                        compactCount(n),
+                        style: const TextStyle(fontSize: 12),
                       ),
                     ],
-                  ),
-                ),
-                if (channel.isLive) ...[
-                  const Icon(Icons.circle, size: 8, color: kickGreen),
-                  if (live?.viewerCount case final n?) ...[
-                    const SizedBox(width: 6),
-                    Text(compactCount(n), style: const TextStyle(fontSize: 12)),
                   ],
                 ],
               ],
-            ],
+            ),
           ),
         ),
       ),

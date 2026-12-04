@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+
+import 'volume_control.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../playback/fvp_player.dart';
@@ -113,18 +116,17 @@ class PlaybackBar extends ConsumerWidget {
               onOpenChanged: (open) =>
                   ref.read(controlsPinnedProvider(tabId).notifier).pin(open),
             ),
-            _VolumeControl(
+            VolumeControl(
               volume: playback.volume,
               onChanged: controller.setVolume,
               onToggleMute: controller.toggleMute,
-              compact: compact,
+              onOpenChanged: (open) =>
+                  ref.read(controlsPinnedProvider(tabId).notifier).pin(open),
             ),
             if (!fullscreen)
               IconButton(
                 onPressed: onToggleTheaterMode,
-                tooltip: theaterMode
-                    ? 'Exit theater mode'
-                    : 'Theater mode',
+                tooltip: theaterMode ? 'Exit theater mode' : 'Theater mode',
                 icon: Icon(
                   theaterMode
                       ? Icons.crop_landscape
@@ -357,48 +359,6 @@ class _LiveBadge extends StatelessWidget {
             letterSpacing: 0.6,
           ),
         ),
-      ],
-    );
-  }
-}
-
-class _VolumeControl extends StatelessWidget {
-  const _VolumeControl({
-    required this.volume,
-    required this.onChanged,
-    required this.onToggleMute,
-    required this.compact,
-  });
-
-  final double volume;
-  final ValueChanged<double> onChanged;
-  final VoidCallback onToggleMute;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    final muted = volume == 0;
-    return Row(
-      children: [
-        IconButton(
-          tooltip: muted ? 'Unmute' : 'Mute',
-          icon: Icon(muted ? Icons.volume_off : Icons.volume_up),
-          onPressed: onToggleMute,
-        ),
-        // The slider is continuous, so its precision is however many pixels it
-        // spans: a longer track is a finer one.
-        if (!compact)
-          SizedBox(
-            width: 160,
-            child: SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                trackHeight: 3,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-                overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-              ),
-              child: Slider(value: volume, onChanged: onChanged),
-            ),
-          ),
       ],
     );
   }

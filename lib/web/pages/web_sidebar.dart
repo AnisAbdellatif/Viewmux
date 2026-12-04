@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:web/web.dart' as web;
+
 import '../../ui/kick/kick_sidebar.dart';
 import '../account/account_providers.dart';
 
@@ -46,6 +48,11 @@ class WebSidebar extends ConsumerWidget {
       ],
       onHome: () =>
           Navigator.pushNamedAndRemoveUntil(context, '/', (_) => false),
+      onRefresh: () {
+        ref.invalidate(followedProvider);
+        ref.invalidate(recommendedProvider);
+      },
+      onOpenInNewTab: (slug) => web.window.open('/$slug', '_blank'),
       onSelect: onSelect ?? ((slug) => Navigator.pushNamed(context, '/$slug')),
     );
   }

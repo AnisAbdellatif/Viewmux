@@ -32,6 +32,7 @@ else
 fi
 
 [ -d "$root/web/ivs" ] || "$root/tool/fetch_ivs.sh"
+[ -d "$root/web/kicksdk" ] || "$root/tool/fetch_kicksdk.sh"
 (cd "$root/server" && dart pub get >/dev/null)
 
 if [ "${HOT:-0}" != 1 ]; then

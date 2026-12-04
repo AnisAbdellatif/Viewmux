@@ -57,7 +57,7 @@ final class VideoRepository {
         // cap routes it through the proxy.
         MediaKind.video =>
           _kick
-              .resolveVideo(media.id)
+              .resolveVideo(media.id, channel: media.channel)
               .then(
                 (video) => switch (_lowLatency) {
                   final proxy? when _capped => _viaProxy(video, proxy),

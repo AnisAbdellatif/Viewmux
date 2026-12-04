@@ -42,27 +42,39 @@ class KickVideosSection extends ConsumerWidget {
             style: TextStyle(color: kickMuted),
           ),
           // Kick lists newest first and its endpoint takes no limit.
-          AsyncData(:final value) => GridView.builder(
-            shrinkWrap: true,
-            primary: false,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 320,
-              mainAxisExtent: 250,
-              crossAxisSpacing: 16,
-              mainAxisSpacing: 16,
-            ),
-            itemCount: math.min(value.length, latestShown),
-            itemBuilder: (_, i) => Consumer(
-              builder: (_, ref, _) => KickVideoCard(
-                video: value[i],
-                thumbnailUrl: ref
-                    .watch(kickVideoThumbnailProvider(value[i].uuid))
-                    .value,
-                current: value[i].uuid == currentUuid,
-                onOpen: () => onOpen(value[i]),
-              ),
-            ),
+          AsyncData(:final value) => LayoutBuilder(
+            builder: (context, constraints) {
+              const maxExtent = 320.0;
+              const spacing = 16.0;
+              final width = constraints.maxWidth;
+              final columns = math.max(
+                1,
+                (width / (maxExtent + spacing)).ceil(),
+              );
+              final cardWidth = (width - spacing * (columns - 1)) / columns;
+
+              return GridView.builder(
+                shrinkWrap: true,
+                primary: false,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columns,
+                  // The thumbnail scales with width while the caption stays
+                  // fixed in font size, so a static extent overflows on wider
+                  // cards or larger text scales.
+                  mainAxisExtent: cardWidth * 9 / 16 + _captionHeight(context),
+                  crossAxisSpacing: spacing,
+                  mainAxisSpacing: spacing,
+                ),
+                itemCount: math.min(value.length, latestShown),
+                itemBuilder: (_, i) => KickVideoCard(
+                  video: value[i],
+                  thumbnailUrl: value[i].thumbnailUrl,
+                  current: value[i].uuid == currentUuid,
+                  onOpen: () => onOpen(value[i]),
+                ),
+              );
+            },
           ),
           AsyncError(:final error) => Row(
             children: [
@@ -84,4 +96,21 @@ class KickVideosSection extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// Height of everything below a [KickVideoCard] thumbnail: gap, two-line
+/// title, details line and category line, scaled with the viewer's text size.
+double _captionHeight(BuildContext context) {
+  final scaler = MediaQuery.textScalerOf(context);
+  final factor = Theme.of(context).textTheme.bodyMedium?.height ?? 1.45;
+  double line(double fontSize, [int lines = 1]) =>
+      scaler.scale(fontSize) * factor * lines;
+
+  return 10 + // gap under the thumbnail
+      line(13, 2) + // title
+      4 +
+      line(12) + // date · views
+      2 +
+      line(11) + // category
+      2; // rounding slack
 }

@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -10,6 +14,7 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 import 'package:viewmux/config/preferences.dart';
 import 'package:viewmux/config/providers.dart';
 import 'package:viewmux/data/repositories/kick_follows_repository.dart';
+import 'package:viewmux/data/services/kick_api_client.dart';
 import 'package:viewmux/domain/models/kick_account.dart';
 import 'package:viewmux/domain/models/kick_follow.dart';
 import 'package:viewmux/domain/models/resolved_video.dart';
@@ -32,6 +37,66 @@ class FakeSignedInKickAuth extends KickAuthController {
       connectedAt: DateTime.now(),
     );
   }
+}
+
+class _DelayedKickAuth extends KickAuthController {
+  _DelayedKickAuth(this.completer);
+  final Completer<KickAccount?> completer;
+
+  @override
+  Future<KickAccount?> build() => completer.future;
+}
+
+class _RecordingHttpClient extends Fake implements HttpClient {
+  final List<Uri> requestedUrls = [];
+  final List<String?> authHeaders = [];
+
+  @override
+  set userAgent(String? value) {}
+
+  @override
+  Future<HttpClientRequest> openUrl(String method, Uri url) async {
+    requestedUrls.add(url);
+    return _RecordingHttpRequest(this);
+  }
+}
+
+class _RecordingHttpRequest extends Fake implements HttpClientRequest {
+  _RecordingHttpRequest(this.client);
+  final _RecordingHttpClient client;
+
+  @override
+  final HttpHeaders headers = _RecordingHeaders();
+
+  @override
+  Future<HttpClientResponse> close() async {
+    client.authHeaders.add(headers.value('authorization'));
+    return _RecordingHttpResponse(200, '{"data":{"livestreams":[]}}');
+  }
+}
+
+class _RecordingHeaders extends Fake implements HttpHeaders {
+  final Map<String, String> _map = {};
+
+  @override
+  void set(String name, Object value, {bool preserveHeaderCase = false}) {
+    _map[name.toLowerCase()] = value.toString();
+  }
+
+  @override
+  String? value(String name) => _map[name.toLowerCase()];
+}
+
+class _RecordingHttpResponse extends StreamView<List<int>>
+    implements HttpClientResponse {
+  _RecordingHttpResponse(this.statusCode, String body)
+    : super(Stream<List<int>>.value(utf8.encode(body)));
+
+  @override
+  final int statusCode;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {
@@ -137,6 +202,118 @@ void main() {
           container.read(videoLoaderProvider(1)),
           isNot(const AsyncData<ResolvedVideo?>(null)),
         );
+      },
+    );
+
+    testWidgets(
+      'keeps Following above Recommended while follow statuses are still loading',
+      (tester) async {
+        final statusCompleter = Completer<KickChannelStatus>();
+        final mockRepo = KickFollowsRepository(
+          fetch: (_) => statusCompleter.future,
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(cache),
+            kickFollowsRepositoryProvider.overrideWithValue(mockRepo),
+            kickAuthProvider.overrideWith(FakeSignedInKickAuth.new),
+            recommendedChannelsProvider.overrideWith(
+              (ref) async => const [
+                KickChannelStatus(
+                  slug: 'rec1',
+                  name: 'Rec One',
+                  live: KickLiveSession(title: 'Rec Stream', viewerCount: 500),
+                ),
+              ],
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await container
+            .read(preferencesProvider.notifier)
+            .toggleKickFollow(
+              KickFollow(slug: 'streamer1', name: 'Streamer One'),
+            );
+
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        await tester.pumpWidget(
+          buildApp(const KickHomeView(tabId: 1), container),
+        );
+        // Let auth and recommended resolve while follow status stays pending.
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.text('Following'), findsOneWidget);
+        expect(find.text('Recommended'), findsOneWidget);
+        expect(find.text('Rec Stream'), findsOneWidget);
+        expect(find.widgetWithText(ActionChip, 'Streamer One'), findsOneWidget);
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        expect(
+          tester.getTopLeft(find.text('Following')).dy,
+          lessThan(tester.getTopLeft(find.text('Recommended')).dy),
+        );
+
+        statusCompleter.complete(
+          const KickChannelStatus(
+            slug: 'streamer1',
+            name: 'Streamer One',
+            live: KickLiveSession(
+              title: 'Playing Big Game',
+              viewerCount: 12500,
+              category: 'Gaming',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Playing Big Game'), findsOneWidget);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'recommendedChannelsProvider waits for kickAuthProvider before fetching',
+      (tester) async {
+        final authCompleter = Completer<KickAccount?>();
+        final httpClient = _RecordingHttpClient();
+
+        final container = ProviderContainer(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(cache),
+            kickApiProvider.overrideWithValue(KickApiClient(client: httpClient)),
+            kickAuthProvider.overrideWith(() => _DelayedKickAuth(authCompleter)),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final sub = container.listen(
+          recommendedChannelsProvider,
+          (_, _) {},
+          fireImmediately: true,
+        );
+        addTearDown(sub.close);
+
+        await tester.pump();
+        expect(httpClient.requestedUrls, isEmpty);
+
+        authCompleter.complete(
+          KickAccount(
+            sessionToken: 'session_abc',
+            username: 'viewer',
+            connectedAt: DateTime.now(),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final state = container.read(recommendedChannelsProvider);
+        expect(state, isA<AsyncData<List<KickChannelStatus>>>());
+        expect(state.requireValue, isEmpty);
+        expect(httpClient.requestedUrls, hasLength(1));
+        expect(httpClient.authHeaders, ['Bearer session_abc']);
       },
     );
   });

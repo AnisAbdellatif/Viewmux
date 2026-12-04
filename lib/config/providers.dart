@@ -175,15 +175,17 @@ final kickAuthProvider =
 
 /// The sidebar's recommended channels. Rebuilds when the account changes, so
 /// signing in swaps the featured list for the personal one.
-final recommendedChannelsProvider = FutureProvider<List<KickChannelStatus>>(
-  (ref) => ref
-      .watch(kickApiProvider)
-      .recommended(
-        sessionToken: ref.watch(
-          kickAuthProvider.select((a) => a.value?.sessionToken),
-        ),
-      ),
-);
+final recommendedChannelsProvider = FutureProvider<List<KickChannelStatus>>((
+  ref,
+) async {
+  final api = ref.watch(kickApiProvider);
+  // Wait for session restore/login before fetching so startup does not
+  // load guest featured streams and then immediately replace them.
+  final sessionToken = await ref
+      .watch(kickAuthProvider.future)
+      .then((a) => a?.sessionToken, onError: (_) => null);
+  return api.recommended(sessionToken: sessionToken);
+});
 
 final kickFollowsRepositoryProvider = Provider<KickFollowsRepository>((ref) {
   final client = ref.watch(kickApiClientProvider);
@@ -192,23 +194,24 @@ final kickFollowsRepositoryProvider = Provider<KickFollowsRepository>((ref) {
 
 final class FollowedChannelsController
     extends AsyncNotifier<List<KickChannelStatus>> {
+  bool _forceNext = false;
+
   @override
   Future<List<KickChannelStatus>> build() async {
+    final force = _forceNext;
+    _forceNext = false;
     final follows = ref.watch(preferencesProvider.select((p) => p.kickFollows));
     if (follows.isEmpty) return const [];
     final repo = ref.watch(kickFollowsRepositoryProvider);
-    return repo.check(follows);
+    return repo.check(follows, force: force);
   }
 
   Future<void> refresh() async {
     // The sidebar's recommendations refresh together with the follows' status.
     ref.invalidate(recommendedChannelsProvider);
-    state = const AsyncValue.loading();
-    state = await AsyncValue.guard(() async {
-      final follows = ref.read(preferencesProvider).kickFollows;
-      final repo = ref.read(kickFollowsRepositoryProvider);
-      return repo.check(follows, force: true);
-    });
+    _forceNext = true;
+    ref.invalidateSelf();
+    await future.catchError((Object _) => const <KickChannelStatus>[]);
   }
 }
 

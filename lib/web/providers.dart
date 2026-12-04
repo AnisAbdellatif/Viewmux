@@ -17,8 +17,9 @@ final kickStreamProvider = FutureProvider.autoDispose
 
 /// A past broadcast, resolved once per visit to its page.
 final kickVodProvider = FutureProvider.autoDispose
-    .family<WebKickStream, String>(
-      (ref, uuid) => ref.watch(webKickApiProvider).resolveVideo(uuid),
+    .family<WebKickStream, ({String channel, String uuid})>(
+      (ref, key) =>
+          ref.watch(webKickApiProvider).resolveVideo(key.channel, key.uuid),
     );
 
 final kickEmotesProvider = FutureProvider.family<List<KickEmoteSet>, String>(

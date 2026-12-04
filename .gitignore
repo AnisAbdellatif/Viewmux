@@ -78,6 +78,9 @@ pubspec_overrides.yaml
 # Amazon IVS Player SDK: AWS Content, fetched by tool/fetch_ivs.sh, never committed.
 /web/ivs/
 
+# kicksdk WebAssembly module: copied/fetched by tool/fetch_kicksdk.sh, never committed.
+/web/kicksdk/
+
 # Dev relay sessions + their key (tool/dev_web.sh)
 /.dev-state/
 
