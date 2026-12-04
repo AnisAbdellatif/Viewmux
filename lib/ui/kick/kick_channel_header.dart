@@ -125,7 +125,6 @@ class KickChannelHeader extends ConsumerWidget {
                         ),
                       ),
                     ),
-                    ),
                     if (status?.verified ?? false)
                       const Padding(
                         padding: EdgeInsets.only(left: 6),
