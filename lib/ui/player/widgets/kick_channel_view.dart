@@ -346,49 +346,43 @@ class _ChannelHeader extends ConsumerWidget {
         _Page.offline => 'Offline',
         _Page.video => 'Past broadcast',
       },
-      actions: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          square(
-            'Notifications (on kick.com)',
-            const Icon(Icons.notifications_none),
-            openOnKick,
+      actions: [
+        square(
+          'Notifications (on kick.com)',
+          const Icon(Icons.notifications_none),
+          openOnKick,
+        ),
+        square(
+          followed ? 'Unfollow channel' : 'Follow channel',
+          Icon(
+            followed ? Icons.favorite : Icons.favorite_border,
+            color: followed ? kickGreen : null,
           ),
-          const SizedBox(width: 8),
-          square(
-            followed ? 'Unfollow channel' : 'Follow channel',
-            Icon(
-              followed ? Icons.favorite : Icons.favorite_border,
-              color: followed ? kickGreen : null,
-            ),
-            () => ref
-                .read(preferencesProvider.notifier)
-                .toggleKickFollow(KickFollow(slug: channel, name: channel)),
+          () => ref
+              .read(preferencesProvider.notifier)
+              .toggleKickFollow(KickFollow(slug: channel, name: channel)),
+        ),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: kickSurface,
+            foregroundColor: Colors.white,
+            minimumSize: const Size(0, 48),
           ),
-          const SizedBox(width: 8),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(
-              backgroundColor: kickSurface,
-              foregroundColor: Colors.white,
-              minimumSize: const Size(0, 48),
-            ),
-            onPressed: openOnKick,
-            icon: const Icon(Icons.card_giftcard),
-            label: const Text('Gift Subs'),
+          onPressed: openOnKick,
+          icon: const Icon(Icons.card_giftcard),
+          label: const Text('Gift Subs'),
+        ),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: kickGreen,
+            foregroundColor: Colors.black,
+            minimumSize: const Size(0, 48),
           ),
-          const SizedBox(width: 8),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(
-              backgroundColor: kickGreen,
-              foregroundColor: Colors.black,
-              minimumSize: const Size(0, 48),
-            ),
-            onPressed: openOnKick,
-            icon: const Icon(Icons.auto_awesome_outlined),
-            label: const Text('Subscribe'),
-          ),
-        ],
-      ),
+          onPressed: openOnKick,
+          icon: const Icon(Icons.auto_awesome_outlined),
+          label: const Text('Subscribe'),
+        ),
+      ],
     );
   }
 }

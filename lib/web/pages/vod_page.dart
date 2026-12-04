@@ -51,9 +51,11 @@ class VodPage extends ConsumerWidget {
                     avatarUrl: s.avatarUrl,
                     live: false,
                     subtitle: 'Past broadcast',
-                    actions: openOnKickButton(
-                      Uri.parse('https://kick.com/${s.slug}/videos/$uuid'),
-                    ),
+                    actions: [
+                      openOnKickButton(
+                        Uri.parse('https://kick.com/${s.slug}/videos/$uuid'),
+                      ),
+                    ],
                   ),
                 },
                 stats: KickTrackerSection(slug: slug),
