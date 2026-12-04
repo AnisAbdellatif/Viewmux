@@ -21,7 +21,8 @@ The URL is the navigation: `/` is the home (featured live channels),
 ```
 tool/fetch_ivs.sh
 flutter build web -t lib/web/main.dart --release --wasm
-flutter run -d chrome -t lib/web/main.dart
+flutter run -d chrome -t lib/web/main.dart --web-port=8080 \
+  --dart-define=HLS_BASE=http://localhost:8787
 ```
 
 Define (`--dart-define=NAME=value`): `IVS_BASE` (where the Amazon IVS Player
@@ -109,9 +110,16 @@ Kick's HLS master playlist answers CORS only for kick.com-type origins, so the
 browser cannot fetch it from our origin. `server/` serves it:
 `GET <HLS_BASE>/hls/<slug>.m3u8` (see `server/README.md`). Only that few-KB file
 passes through; variants and segments go browser to Kick. Playback needs it
-running. Dev: `cd server && ALLOWED_ORIGINS=http://localhost:8080 dart run bin/relay.dart`
-(port 8787), then the web app. Production: set `--dart-define=HLS_BASE=` to the
-server's origin (empty = same origin, when the server also hosts the build).
+running. For the standalone Chrome example above, start the relay separately:
+
+```sh
+cd server && PORT=8787 ALLOWED_ORIGINS=http://localhost:8080 dart run bin/relay.dart
+```
+
+In production the relay serves the web build and API on the same origin, so
+leave `HLS_BASE` unset. If the relay runs on a separate origin, set
+`--dart-define=HLS_BASE=<relay origin>` and allow the web app's origin in
+`ALLOWED_ORIGINS`.
 
 ## Deploying
 deploy-kit (vendored in `.kamal/`, preset `behind-caddy`) on BetterChat's server, the same shared kamal-proxy and Caddy. The root `Dockerfile` builds the Flutter web app and the relay into one image; CI's `image` job pushes it to ghcr.io tagged with the commit and attests it, and `kit deploy` only pulls it.

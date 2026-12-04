@@ -36,8 +36,7 @@ fi
 
 if [ "${HOT:-0}" != 1 ]; then
   cd "$root"
-  # HLS_BASE empty = same origin; the default points at :8787, where nothing listens here.
-  flutter build web -t lib/web/main.dart --release --wasm --dart-define=HLS_BASE=
+  flutter build web -t lib/web/main.dart --release --wasm
   cd server
   PORT="$port" STATIC_DIR="$root/build/web" exec dart run bin/relay.dart
 fi
@@ -47,7 +46,8 @@ relay=$!
 trap 'kill "$relay" 2>/dev/null || true' EXIT INT TERM
 
 cd "$root"
-args=(-d web-server -t lib/web/main.dart --web-port "$port")
+args=(-d web-server -t lib/web/main.dart --web-port "$port"
+  --dart-define=HLS_BASE=http://localhost:8787)
 if [ "${WASM:-1}" = 1 ]; then
   # COOP/COEP let skwasm use threads; the relay sends the same in prod.
   args+=(--wasm
