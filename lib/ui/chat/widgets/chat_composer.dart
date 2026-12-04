@@ -1,5 +1,10 @@
 import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
 import 'package:material_ui/material_ui.dart';
+// The emoji plugin still depends on the SDK's distinct Material types.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart'
+    as sdk
+    show DefaultMaterialLocalizations, Material, MaterialType;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -467,20 +472,30 @@ class _PickerState extends State<_Picker> {
                     hint: 'Search emoji',
                     onChanged: (q) => setState(() => _emojiQuery = q),
                     child: _emojiQuery.trim().isEmpty
-                        ? EmojiPicker(
-                            textEditingController: widget.text,
-                            config: const Config(
-                              height: null,
-                              emojiViewConfig: EmojiViewConfig(
-                                columns: 8,
-                                backgroundColor: _Picker._background,
-                              ),
-                              categoryViewConfig: CategoryViewConfig(
-                                backgroundColor: _Picker._background,
-                              ),
-                              // The box below replaces the built-in search.
-                              bottomActionBarConfig: BottomActionBarConfig(
-                                enabled: false,
+                        // The plugin uses SDK Material types, not material_ui's.
+                        ? Localizations.override(
+                            context: context,
+                            delegates: const [
+                              sdk.DefaultMaterialLocalizations.delegate,
+                            ],
+                            child: sdk.Material(
+                              type: sdk.MaterialType.transparency,
+                              child: EmojiPicker(
+                                textEditingController: widget.text,
+                                config: const Config(
+                                  height: null,
+                                  emojiViewConfig: EmojiViewConfig(
+                                    columns: 8,
+                                    backgroundColor: _Picker._background,
+                                  ),
+                                  categoryViewConfig: CategoryViewConfig(
+                                    backgroundColor: _Picker._background,
+                                  ),
+                                  // The box below replaces the built-in search.
+                                  bottomActionBarConfig: BottomActionBarConfig(
+                                    enabled: false,
+                                  ),
+                                ),
                               ),
                             ),
                           )
