@@ -51,7 +51,12 @@ final class MediaEngineReader {
       );
       final subscribed = out.value;
       n.free(out.cast());
-      if (subscription == nullptr || subscribed == nullptr) return null;
+      n.cfRelease(wanted);
+      if (subscription == nullptr || subscribed == nullptr) {
+        if (subscription != nullptr) n.cfRelease(subscription);
+        if (subscribed != nullptr) n.cfRelease(subscribed);
+        return null;
+      }
 
       final reader = MediaEngineReader._(
         n,
@@ -60,7 +65,13 @@ final class MediaEngineReader {
         n.cfString('IOReportChannels'),
       );
       // A chip without the channel must not look like a decoder that is idle.
-      return reader.read() == null ? null : reader;
+      if (reader.read() == null) {
+        n.cfRelease(subscription);
+        n.cfRelease(subscribed);
+        n.cfRelease(reader._key);
+        return null;
+      }
+      return reader;
     } on Object {
       return null;
     }

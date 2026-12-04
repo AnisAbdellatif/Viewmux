@@ -49,16 +49,6 @@ final class TabsController extends Notifier<TabsState> {
   @override
   TabsState build() {
     final first = AppTab.player(_nextId++);
-    // A tab off screen is read lightly; see FvpPlayer.background. Settings has
-    // no player, and a closed tab has left the list, so neither is touched.
-    listenSelf((_, next) {
-      for (final tab in next.tabs) {
-        if (tab.isPlayer) {
-          ref.read(fvpPlayerProvider(tab.id)).background =
-              tab.id != next.activeId;
-        }
-      }
-    });
     return TabsState(tabs: [first], activeId: first.id);
   }
 
@@ -134,7 +124,10 @@ final class TabsController extends Notifier<TabsState> {
 
   /// Stops a tab that is going away. Its native resources are freed later, by
   /// [release], so without this its audio would outlive the close by a frame.
-  void _pause(int id) => ref.read(fvpPlayerProvider(id)).pause();
+  void _pause(int id) {
+    if (!ref.read(fvpPlayerProvider(id).exists)) return;
+    ref.read(fvpPlayerProvider(id)).pause();
+  }
 
   /// Frees a closed player tab's state. libmdk holds native resources, so these
   /// providers have to be invalidated explicitly — listeners before what they

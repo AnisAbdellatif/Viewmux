@@ -34,8 +34,13 @@ abstract interface class ProcessSampler {
 
 /// [rootPid] with all its descendants, however deep. A process whose parent
 /// has gone is not included: the OS reparents it to init, so it is no longer
-/// ours to report.
-List<ProcessSample> descendantsOf(int rootPid, Iterable<ProcessSample> all) {
+/// ours to report. Any pid in [excludePids] is skipped along with its subtree.
+List<ProcessSample> descendantsOf(
+  int rootPid,
+  Iterable<ProcessSample> all, {
+  Set<int> excludePids = const {},
+}) {
+  if (excludePids.contains(rootPid)) return const [];
   final children = <int, List<ProcessSample>>{};
   ProcessSample? root;
   for (final p in all) {
@@ -48,7 +53,9 @@ List<ProcessSample> descendantsOf(int rootPid, Iterable<ProcessSample> all) {
   while (queue.isNotEmpty) {
     final p = queue.removeLast();
     tree.add(p);
-    queue.addAll(children[p.pid] ?? const []);
+    for (final child in children[p.pid] ?? const <ProcessSample>[]) {
+      if (!excludePids.contains(child.pid)) queue.add(child);
+    }
   }
   return tree;
 }
@@ -94,10 +101,18 @@ final class MacProcessSampler implements ProcessSampler {
       '-w0',
     ]).then<ProcessResult?>((r) => r, onError: (_) => null);
     final ps = await Process.run('ps', ['-axo', 'pid=,ppid=,rss=,time=,comm=']);
-    if (ps.exitCode != 0) throw ProcessException('ps', [], '${ps.stderr}');
     final at = _clock.elapsed;
+    if (ps.exitCode != 0) throw ProcessException('ps', [], '${ps.stderr}');
+    final netResult = await net;
+    final gpuResult = await gpu;
+    // Exclude this sampler's own short-lived helper children (`ps`, `nettop`,
+    // `ioreg`) so the monitor does not report its own measurement overhead.
     final tree = [
-      for (final p in descendantsOf(rootPid, parsePs('${ps.stdout}')))
+      for (final p in descendantsOf(
+        rootPid,
+        parsePs('${ps.stdout}'),
+        excludePids: {ps.pid, ?netResult?.pid, ?gpuResult?.pid},
+      ))
         ProcessSample(
           pid: p.pid,
           parentPid: p.parentPid,
@@ -107,7 +122,6 @@ final class MacProcessSampler implements ProcessSampler {
         ),
     ];
 
-    final netResult = await net;
     NetworkCounters? counters;
     if (netResult != null && netResult.exitCode == 0) {
       final all = parseNettop('${netResult.stdout}');
@@ -116,7 +130,6 @@ final class MacProcessSampler implements ProcessSampler {
         bytes: {for (final p in tree) p.pid: ?all[p.pid]},
       );
     }
-    final gpuResult = await gpu;
     return ResourceSample(
       at: at,
       processes: tree,

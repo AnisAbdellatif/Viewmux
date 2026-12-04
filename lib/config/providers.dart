@@ -34,6 +34,7 @@ import '../domain/models/preferences.dart';
 import '../playback/fvp_player.dart';
 import '../playback/shared_cache_budget.dart';
 import '../ui/auth/controllers/kick_auth_controller.dart';
+import '../ui/shell/controllers/tabs_controller.dart';
 import 'preferences.dart';
 
 /// The window service is created and initialised in `main`, before `runApp`,
@@ -264,7 +265,13 @@ final fvpPlayerProvider = Provider.family<FvpPlayer, int>((ref, tabId) {
     ..cacheLimit = prefs.cacheLimit
     // PlaybackController keeps this current; set here too so a video opened
     // before that controller is built still honours it.
-    ..hardwareDecoding = prefs.hardwareDecoding;
+    ..hardwareDecoding = prefs.hardwareDecoding
+    // A tab off screen is read lightly; see FvpPlayer.background.
+    ..background = ref.read(tabsProvider).activeId != tabId;
+  ref.listen(
+    tabsProvider.select((state) => state.activeId != tabId),
+    (_, background) => player.background = background,
+  );
   ref.listen(
     preferencesProvider.select((p) => p.cacheLimit),
     (_, limit) => player.cacheLimit = limit,

@@ -42,11 +42,15 @@ final class VideoLoader extends AsyncNotifier<ResolvedVideo?> {
     _released = false;
     _reconnecting = false;
     ref.onDispose(() => _released = true);
+    // Weak so untouched tabs do not initialize playbackProvider /
+    // fvpPlayerProvider just by watching VideoLoader, while still triggering
+    // reconnect once a stream has been opened and drops.
     ref.listen(
       playbackProvider(tabId).select((state) => state.connectionLost),
       (_, lost) {
         if (lost) unawaited(_reconnect());
       },
+      weak: true,
     );
     return null;
   }

@@ -162,6 +162,19 @@ ESTAB 0 0 10.0.0.2:5002 1.2.3.4:443
       expect(t.map((e) => e.pid).toSet(), {10, 11, 12});
       expect(descendantsOf(99, [proc(10, 1, 0)]), isEmpty);
     });
+
+    test('tree: excludePids omits excluded processes and their descendants', () {
+      final all = [
+        proc(10, 1, 0),
+        proc(11, 10, 0),
+        proc(12, 11, 0),
+        proc(13, 10, 0),
+        proc(14, 13, 0),
+      ];
+      final t = descendantsOf(10, all, excludePids: {11});
+      expect(t.map((e) => e.pid).toSet(), {10, 13, 14});
+      expect(descendantsOf(10, all, excludePids: {10}), isEmpty);
+    });
   });
 
   group('ResourceUsage.between', () {
@@ -304,6 +317,10 @@ ESTAB 0 0 10.0.0.2:5002 1.2.3.4:443
     await Future<void>.delayed(const Duration(milliseconds: 300));
     final b = await s.sample(pid);
     expect(a.processes.map((p) => p.pid), contains(pid));
+    final names = a.processes.map((p) => p.name);
+    expect(names, isNot(contains('ps')));
+    expect(names, isNot(contains('nettop')));
+    expect(names, isNot(contains('ioreg')));
     expect(a.processes.first.rssBytes, greaterThan(0));
     final u = ResourceUsage.between(a, b, appPid: pid);
     expect(u.cpuPercent, isNotNull);

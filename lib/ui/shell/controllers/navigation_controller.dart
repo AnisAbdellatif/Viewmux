@@ -84,6 +84,7 @@ final class NavigationController extends Notifier<TabNavigation> {
   /// source anywhere.
   void _pauseIfLeavingWatch({required TabRoute from, required TabRoute to}) {
     if (from is! WatchRoute || to is WatchRoute) return;
+    if (!ref.read(fvpPlayerProvider(tabId).exists)) return;
     ref.read(fvpPlayerProvider(tabId)).pause();
   }
 }
