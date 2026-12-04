@@ -6,6 +6,7 @@ class LatencyMenu extends StatelessWidget {
   const LatencyMenu({
     required this.targets,
     required this.current,
+    required this.goLive,
     required this.catchingUp,
     required this.onSelected,
     required this.onOpenChanged,
@@ -15,6 +16,7 @@ class LatencyMenu extends StatelessWidget {
   final List<Duration> targets;
   final Duration current;
   final bool catchingUp;
+  final VoidCallback goLive;
   final ValueChanged<Duration> onSelected;
 
   /// Fires as the menu opens and closes, so the control bar stays up.
@@ -27,6 +29,7 @@ class LatencyMenu extends StatelessWidget {
       onOpen: () => onOpenChanged(true),
       onClose: () => onOpenChanged(false),
       menuChildren: [
+        MenuItemButton(onPressed: goLive, child: const Text('Go live')),
         for (final target in targets)
           MenuItemButton(
             onPressed: () => onSelected(target),

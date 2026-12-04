@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import '../../common/live_delivery_warning.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -130,6 +132,10 @@ class _PlayerStageState extends ConsumerState<PlayerStage> {
             onSecondaryTapUp: (details) => _showMenu(details.globalPosition),
             child: VideoSurface(tabId: widget.tabId),
           ),
+          if (ref.watch(
+            playbackProvider(widget.tabId).select((s) => s.deliveryWarning),
+          ))
+            const LiveDeliveryWarning(),
           if (stats)
             Positioned(
               left: 12,

@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:web/web.dart' as web;
 
+import '../../domain/live_delivery.dart';
 import '../config.dart';
 import '../data/web_kick_api.dart';
 import 'ivs_interop.dart';
@@ -78,7 +79,8 @@ final class KickPlayerController extends ChangeNotifier {
   static const _warmup = 8; // ticks (1 s each) of start-up wobble to skip
   static const _engageAbove = 1.0; // s over target, sustained
   static const _minBuffer = 1.0; // s; below this, hold 1x
-  static const _reloadAbove = 20.0; // too far to catch up gently
+  final _delivery = LiveDelivery();
+  bool get deliveryWarning => _delivery.warning;
   late double _target = latencyTarget;
   double _lastLatency = 0;
   int _ticksSincePlay = 0, _driftTicks = 0;
@@ -142,6 +144,7 @@ final class KickPlayerController extends ChangeNotifier {
   void _loadStream(WebKickStream s) {
     // A recording reloaded after an error picks up where it was, not at 0.
     final resumeAt = s.isVod ? position : 0.0;
+    _delivery.update(DateTime.now(), active: false, struggling: false);
     _stream = s;
     final p = _player!;
     _started = true;
@@ -266,6 +269,21 @@ final class KickPlayerController extends ChangeNotifier {
       }
     } else {
       final l = p.getLiveLatency().toDouble();
+      final active =
+          !ended &&
+          !reconnecting &&
+          error == null &&
+          (state == _api?.state('PLAYING') || buffering) &&
+          quality != null;
+      final estimate = active ? p.getBandwidthEstimate() : 0;
+      changed = _delivery.update(
+        DateTime.now(),
+        active: active,
+        struggling:
+            estimate > 0 &&
+            estimate < (quality?.bitrate ?? 0) &&
+            p.getBufferDuration() < 2,
+      );
       _catchUp(p, l);
       if ((l - latency).abs() >= 0.1) {
         latency = l;
@@ -292,11 +310,7 @@ final class KickPlayerController extends ChangeNotifier {
     if (l <= 0 || speed != 1 || state != _api?.state('PLAYING')) return;
     if (++_ticksSincePlay <= _warmup) return;
     final excess = l - _target;
-    if (l > _reloadAbove) {
-      // Minutes behind (e.g. a long pause): a reload lands at the live edge.
-      goLive();
-      return;
-    }
+    // A playable backlog is not a failure. Only Go live skips it.
     if (!catchingUp) {
       // Sustained, so one slow segment does not trigger it.
       _driftTicks = excess > _engageAbove ? _driftTicks + 1 : 0;

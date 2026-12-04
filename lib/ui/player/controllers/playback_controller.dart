@@ -28,6 +28,7 @@ final class PlaybackState {
     this.aspectRatio = 16 / 9,
     this.isLive = false,
     this.catchingUp = false,
+    this.deliveryWarning = false,
     this.volume = 1,
     this.decoder,
     this.errorMessage,
@@ -49,6 +50,7 @@ final class PlaybackState {
     aspectRatio: player.aspectRatio,
     isLive: player.isLive,
     catchingUp: player.catchingUp,
+    deliveryWarning: player.deliveryWarning,
     volume: player.volume,
     decoder: player.decoder,
     errorMessage: player.errorMessage,
@@ -87,6 +89,7 @@ final class PlaybackState {
 
   /// A Kick broadcast is being sped up to reach the latency target.
   final bool catchingUp;
+  final bool deliveryWarning;
   final double volume;
 
   /// The decoder libmdk actually opened, e.g. `MFT`, `VAAPI`, `FFmpeg`.
@@ -136,6 +139,7 @@ final class PlaybackState {
           aspectRatio == other.aspectRatio &&
           isLive == other.isLive &&
           catchingUp == other.catchingUp &&
+          deliveryWarning == other.deliveryWarning &&
           volume == other.volume &&
           decoder == other.decoder &&
           errorMessage == other.errorMessage &&
@@ -157,6 +161,7 @@ final class PlaybackState {
     aspectRatio,
     isLive,
     catchingUp,
+    deliveryWarning,
     volume,
     decoder,
     errorMessage,
@@ -214,6 +219,8 @@ final class PlaybackController extends Notifier<PlaybackState> {
   Future<void> selectTrack(VideoTrack track) => _player.selectTrack(track);
 
   Future<void> selectAudio(AudioTrack audio) => _player.selectAudio(audio);
+
+  void goLive() => _player.goLive();
 
   void togglePlayPause() => _player.togglePlayPause();
 

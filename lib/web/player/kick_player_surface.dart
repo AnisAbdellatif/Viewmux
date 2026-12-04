@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import '../../ui/common/live_delivery_warning.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -84,6 +86,11 @@ class _KickPlayerSurfaceState extends State<KickPlayerSurface> {
                 ),
                 if (_c.buffering && !_c.ended)
                   const Center(child: CircularProgressIndicator()),
+                if (_c.deliveryWarning &&
+                    !_c.ended &&
+                    !_c.reconnecting &&
+                    _c.error == null)
+                  const LiveDeliveryWarning(),
                 if (_c.statsOpen) _StatsPanel(controller: _c),
                 if (_c.needsUnmute) _UnmuteButton(onPressed: _c.unmute),
                 if (_c.ended || _c.error != null) _Message(controller: _c),
