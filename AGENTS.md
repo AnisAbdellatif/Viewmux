@@ -415,7 +415,8 @@ suspecting anything in this codebase; the protocol mix in the format list is
 the fastest tell.
 
 **yt-dlp is a hard runtime dependency.** Discovery order: `--dart-define=
-YTDLP_PATH`, `tool/yt-dlp.exe`, next to the app executable, then `PATH`. When
+YTDLP_PATH`, the managed copy under `ManagedBrowserService.home`, next to the app
+executable, then `PATH`. When
 missing, the UI shows a banner — keep that path working; don't let it fail
 silently.
 

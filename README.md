@@ -69,13 +69,12 @@ in the repo so the icon can be regenerated without hunting for the original.
 
 **yt-dlp** must be available on both platforms, and it must be **current**.
 `YtDlpService` looks in this order: an explicit `--dart-define=YTDLP_PATH`,
-`tool/yt-dlp.exe`, next to the app executable, then `PATH`. A Windows binary is
-checked in at `tool/yt-dlp.exe`. If none is found the app says so in a banner
-rather than failing silently.
-
-Both platforms have a copy checked in and pinned to the same version:
-`tool/yt-dlp.exe` and `tool/yt-dlp`. Nothing needs installing to run from
-source.
+the copy Viewmux downloaded into its data folder (`yt-dlp/` under
+`ManagedBrowserService.home`), next to the app executable, then `PATH`. Nothing
+is checked in or bundled: when none is found the app asks, once, whether to
+download the current release, and it then checks for a newer one at launch and
+every six hours. Declining leaves a banner, and Settings still offers the
+download.
 
 **Do not substitute a distro package.** Ubuntu 26.04 ships 2026.03.17 — five
 months stale at the time of writing — and that version returns **no HLS formats
@@ -88,10 +87,9 @@ A quick way to tell which you have: ask for the format list and count the
 protocols. A current yt-dlp reports `m3u8_native` formats; a stale one reports
 only `https`.
 
-To update, replace both files from the
-[releases page](https://github.com/yt-dlp/yt-dlp/releases) — `yt-dlp.exe` and
-`yt-dlp_linux` — keeping the two on the same version so the platforms cannot
-drift apart.
+Updates come from the
+[releases page](https://github.com/yt-dlp/yt-dlp/releases), through Settings or
+the prompt that announces a new release.
 
 ### Building on Linux
 
@@ -147,8 +145,8 @@ What each group is for:
 Deliberately **not** in that list:
 
 - **`yt-dlp`.** The distro package is months stale and silently loses every
-  HLS format, 4K included (see Requirements above). Use the copy checked in
-  at `tool/yt-dlp`.
+  HLS format, 4K included (see Requirements above). Let Viewmux download its
+  own copy on first run.
 - **GPU video drivers**, which depend on your hardware. They are what turns
   the decoder line in stats for nerds from `FFmpeg` into `VAAPI` or `CUDA`:
   - Intel: `sudo apt install -y intel-media-va-driver`
@@ -537,13 +535,12 @@ link. Click the video to arm them.
   The one thing WSL cannot tell you is hardware decoding — it has no
   `/dev/dri`, so stats for nerds reports the software `FFmpeg` decoder there.
   On a real Linux machine expect `VAAPI`.
-- A distributed build does not carry yt-dlp: neither CMake copies `tool/` into
-  the bundle, so running the built binary outside the project root falls back
-  to whatever is on `PATH`.
+- A distributed build does not carry yt-dlp: it is downloaded on first run
+  into the user's data folder.
 
 ## License
 
 MIT — see [LICENSE](LICENSE).
 
-The two yt-dlp binaries under `tool/` are redistributed, not written here;
-yt-dlp is released into the public domain under the Unlicense.
+yt-dlp is downloaded at runtime, not redistributed here; it is released into
+the public domain under the Unlicense.
