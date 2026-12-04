@@ -193,7 +193,9 @@ class _KickChannelViewState extends ConsumerState<KickChannelView> {
                   theaterMode: widget.theaterMode,
                   nav: _Sidebar(
                     tabId: widget.tabId,
-                    channel: widget.channel,
+                    currentSlug: widget._page == _Page.video
+                        ? null
+                        : widget.channel,
                     expanded: expanded,
                   ),
                 ),
@@ -228,11 +230,11 @@ class _OfflineStage extends ConsumerWidget {
 class _Sidebar extends ConsumerWidget {
   const _Sidebar({
     required this.tabId,
-    required this.channel,
+    required this.currentSlug,
     required this.expanded,
   });
   final int tabId;
-  final String channel;
+  final String? currentSlug;
   final bool expanded;
 
   @override
@@ -241,7 +243,7 @@ class _Sidebar extends ConsumerWidget {
     final followed = ref.watch(followedChannelsProvider);
     return KickSidebar(
       expanded: expanded,
-      currentSlug: channel,
+      currentSlug: currentSlug,
       followed: followed.value ?? const [],
       loadingFollowed: followed.isLoading,
       followedHeading: signedIn ? 'FOLLOWED CHANNELS' : 'VIEWMUX FOLLOWS',

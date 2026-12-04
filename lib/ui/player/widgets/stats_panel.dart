@@ -128,58 +128,70 @@ class _StatsPanelState extends ConsumerState<StatsPanel> {
       ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 8, 8, 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
+        child: Stack(
           children: [
-            Row(
-              // Without this the row takes the full width it is offered, and
-              // a Column sizes itself to its widest child — so one greedy row
-              // stretched the whole panel across the window. Every other
-              // child here already sizes to its content.
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  'Stats for nerds',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
-                  ),
+                Row(
+                  // Without this the row takes the full width it is offered, and
+                  // a Column sizes itself to its widest child — so one greedy row
+                  // stretched the whole panel across the window. Every other
+                  // child here already sizes to its content.
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        'Stats for nerds',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 48, height: 48),
+                  ],
                 ),
-                const SizedBox(width: 12),
-                InkWell(
-                  onTap: ref
-                      .read(statsVisibleProvider(widget.tabId).notifier)
-                      .hide,
-                  borderRadius: BorderRadius.circular(3),
-                  child: const Padding(
-                    padding: EdgeInsets.all(2),
-                    child: Icon(Icons.close, size: 13, color: Colors.white70),
+                const SizedBox(height: 4),
+                // Selectable so a video id or codec string can be copied out into
+                // a bug report, which is most of what this panel is for.
+                SelectionArea(
+                  child: Table(
+                    columnWidths: const {
+                      0: IntrinsicColumnWidth(),
+                      1: IntrinsicColumnWidth(),
+                    },
+                    children: [
+                      for (final (label, value) in rows)
+                        TableRow(
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(right: 14),
+                              child: Text(label, style: labelStyle),
+                            ),
+                            Text(value, style: valueStyle),
+                          ],
+                        ),
+                    ],
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 4),
-            // Selectable so a video id or codec string can be copied out into
-            // a bug report, which is most of what this panel is for.
-            SelectionArea(
-              child: Table(
-                columnWidths: const {
-                  0: IntrinsicColumnWidth(),
-                  1: IntrinsicColumnWidth(),
-                },
-                children: [
-                  for (final (label, value) in rows)
-                    TableRow(
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.only(right: 14),
-                          child: Text(label, style: labelStyle),
-                        ),
-                        Text(value, style: valueStyle),
-                      ],
-                    ),
-                ],
+            Positioned(
+              top: 0,
+              right: 0,
+              child: IconButton(
+                tooltip: 'Close stats',
+                iconSize: 13,
+                style: IconButton.styleFrom(
+                  fixedSize: const Size(48, 48),
+                  padding: EdgeInsets.zero,
+                ),
+                onPressed: ref
+                    .read(statsVisibleProvider(widget.tabId).notifier)
+                    .hide,
+                icon: const Icon(Icons.close, color: Colors.white70),
               ),
             ),
           ],

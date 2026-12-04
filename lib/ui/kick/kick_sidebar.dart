@@ -61,7 +61,8 @@ class KickSidebar extends ConsumerWidget {
   final ValueChanged<String> onSelect;
   final VoidCallback? onHome;
 
-  /// The channel being watched; its row does nothing when tapped.
+  /// Slug of the current channel page (live or offline), not the owner of a
+  /// VOD; its row does nothing when tapped.
   final String? currentSlug;
   final bool loadingFollowed;
 

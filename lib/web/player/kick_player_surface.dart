@@ -5,6 +5,7 @@ import '../../ui/common/live_delivery_warning.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../../ui/player/widgets/buffered_track_shape.dart';
 import 'kick_player_controller.dart';
 
 /// The video plus every overlay. Thin: all state lives in the controller.
@@ -388,17 +389,30 @@ class _ScrubberState extends State<_Scrubber> {
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
-    return Slider(
-      value: (_drag ?? c.position).clamp(0, c.duration),
-      max: c.duration,
-      semanticFormatterCallback: KickPlayerController.clock,
-      onChangeStart: (_) => c.setMenuOpen(true),
-      onChanged: (v) => setState(() => _drag = v),
-      onChangeEnd: (v) {
-        setState(() => _drag = null);
-        c.setMenuOpen(false);
-        c.seek(v);
-      },
+    final theme = Theme.of(context);
+    final buffered = c.bufferedRange;
+    final ranges = buffered != null && c.duration > 0
+        ? [(start: buffered.start / c.duration, end: buffered.end / c.duration)]
+        : const <({double start, double end})>[];
+    return SliderTheme(
+      data: SliderTheme.of(context).copyWith(
+        secondaryActiveTrackColor: BufferedTrackShape.secondaryTrackColor(
+          theme,
+        ),
+        trackShape: BufferedTrackShape(ranges: ranges),
+      ),
+      child: Slider(
+        value: (_drag ?? c.position).clamp(0, c.duration),
+        max: c.duration,
+        semanticFormatterCallback: KickPlayerController.clock,
+        onChangeStart: (_) => c.setMenuOpen(true),
+        onChanged: (v) => setState(() => _drag = v),
+        onChangeEnd: (v) {
+          setState(() => _drag = null);
+          c.setMenuOpen(false);
+          c.seek(v);
+        },
+      ),
     );
   }
 }
@@ -440,26 +454,65 @@ class _StatsPanelState extends State<_StatsPanel> {
     return Positioned(
       left: 12,
       top: 12,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.75),
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final (k, v) in rows)
-                Row(
+      right: 12,
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.75),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+            child: Stack(
+              children: [
+                Column(
                   mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SizedBox(width: 130, child: Text(k, style: label)),
-                    SelectableText(v, style: value),
+                    const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            'Stats for nerds',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        SizedBox(width: 48, height: 48),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    for (final (k, v) in rows)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(width: 130, child: Text(k, style: label)),
+                          Flexible(child: SelectableText(v, style: value)),
+                        ],
+                      ),
                   ],
                 ),
-            ],
+                Positioned(
+                  top: 0,
+                  right: 0,
+                  child: IconButton(
+                    tooltip: 'Close stats',
+                    iconSize: 13,
+                    style: IconButton.styleFrom(
+                      fixedSize: const Size(48, 48),
+                      padding: EdgeInsets.zero,
+                    ),
+                    onPressed: widget.controller.toggleStats,
+                    icon: const Icon(Icons.close, color: Colors.white70),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

@@ -46,6 +46,11 @@ extension type IvsQuality._(JSObject _o) implements JSObject {
   external String get codecs;
 }
 
+extension type IvsBufferRange._(JSObject _o) implements JSObject {
+  external num get start;
+  external num get end;
+}
+
 extension type IvsPlayer._(JSObject _o) implements JSObject {
   external void attachHTMLVideoElement(JSObject video);
   external void load(String url);
@@ -69,6 +74,7 @@ extension type IvsPlayer._(JSObject _o) implements JSObject {
   external void setRebufferToLive(bool enable);
   external num getLiveLatency();
   external num getBufferDuration();
+  external IvsBufferRange? getBuffered();
   external num getPosition();
   external num getDuration();
   external void seekTo(num time);

@@ -53,6 +53,7 @@ final class KickPlayerController extends ChangeNotifier {
   double latency = 0;
   double position = 0;
   double duration = 0;
+  ({double start, double end})? bufferedRange;
   List<IvsQuality> qualities = const [];
   IvsQuality? quality;
   bool autoQuality = true;
@@ -146,6 +147,7 @@ final class KickPlayerController extends ChangeNotifier {
     final resumeAt = s.isVod ? position : 0.0;
     _delivery.update(DateTime.now(), active: false, struggling: false);
     _stream = s;
+    bufferedRange = null;
     final p = _player!;
     _started = true;
     _target = latencyTarget;
@@ -207,6 +209,7 @@ final class KickPlayerController extends ChangeNotifier {
   void _scheduleReconnect() {
     if (_disposed || _retry != null || ended) return;
     reconnecting = true;
+    bufferedRange = null;
     final delay = Duration(seconds: math.min(30, 1 << math.min(_attempt, 5)));
     _attempt++;
     _retry = Timer(delay, _resolveAndLoad);
@@ -244,6 +247,7 @@ final class KickPlayerController extends ChangeNotifier {
     error = null;
     _attempt = 0;
     reconnecting = true;
+    bufferedRange = null;
     notifyListeners();
     if (_player == null) {
       unawaited(start());
@@ -262,9 +266,13 @@ final class KickPlayerController extends ChangeNotifier {
     if (isVod) {
       final pos = p.getPosition().toDouble();
       final dur = p.getDuration().toDouble();
-      if ((pos - position).abs() >= 0.25 || dur != duration) {
+      final buf = _readBuffered(p);
+      if ((pos - position).abs() >= 0.25 ||
+          dur != duration ||
+          buf != bufferedRange) {
         position = pos;
         duration = dur.isFinite ? dur : 0;
+        bufferedRange = buf;
         changed = true;
       }
     } else {
@@ -296,6 +304,21 @@ final class KickPlayerController extends ChangeNotifier {
     } else if (changed) {
       notifyListeners();
     }
+  }
+
+  ({double start, double end})? _readBuffered(IvsPlayer p) {
+    if (reconnecting ||
+        error != null ||
+        state.isEmpty ||
+        state == _api?.state('IDLE')) {
+      return null;
+    }
+    final raw = p.getBuffered();
+    if (raw == null) return null;
+    final start = raw.start.toDouble();
+    final end = raw.end.toDouble();
+    if (!start.isFinite || !end.isFinite || end <= start) return null;
+    return (start: start, end: end);
   }
 
   void _resetCatchUp() {

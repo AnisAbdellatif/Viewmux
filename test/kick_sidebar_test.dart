@@ -112,4 +112,46 @@ void main() {
     expect(find.text('Suggested'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets(
+    'VOD contract allows tapping live channel, current channel no-ops',
+    (tester) async {
+      const channel = KickChannelStatus(
+        slug: 'xqc',
+        name: 'xQc',
+        live: KickLiveSession(category: 'Just Chatting'),
+      );
+      final selected = <String>[];
+
+      Widget buildSidebar({String? currentSlug}) => ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: KickSidebar(
+              expanded: true,
+              followed: const [channel],
+              recommended: const [],
+              followedHeading: 'FOLLOWED CHANNELS',
+              emptyFollowedLabel: 'No follows',
+              currentSlug: currentSlug,
+              onSelect: selected.add,
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(buildSidebar());
+      await tester.pump();
+      await tester.tap(find.text('xQc'));
+      await tester.pump();
+      expect(selected, ['xqc']);
+
+      await tester.pumpWidget(buildSidebar(currentSlug: 'XQC'));
+      await tester.pump();
+      await tester.tap(find.text('xQc'));
+      await tester.pump();
+      expect(selected, ['xqc']);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }
