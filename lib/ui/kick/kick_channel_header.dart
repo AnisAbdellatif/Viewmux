@@ -137,6 +137,17 @@ class KickChannelHeader extends ConsumerWidget {
                 Text(shownTitle, maxLines: 2, overflow: TextOverflow.ellipsis),
               if (subtitle case final s?)
                 Text(s, style: const TextStyle(color: kickMuted)),
+              if (session?.category case final category?)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    category,
+                    style: const TextStyle(
+                      color: kickGreen,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -145,23 +156,15 @@ class KickChannelHeader extends ConsumerWidget {
 
     // On a row of its own under the whole header, small, so a channel with
     // many tags does not push the name and the actions apart.
-    final tags = session == null
+    final tagList = [?session?.language, ...?session?.tags];
+    final tags = tagList.isEmpty
         ? null
         : Wrap(
             spacing: 6,
             runSpacing: 4,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              if (session.category case final category?)
-                Text(
-                  category,
-                  style: const TextStyle(
-                    color: kickGreen,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              for (final tag in [?session.language, ...session.tags])
+              for (final tag in tagList)
                 DecoratedBox(
                   decoration: BoxDecoration(
                     color: kickSurface,
