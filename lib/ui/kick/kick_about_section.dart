@@ -35,75 +35,77 @@ class KickAboutSection extends ConsumerWidget {
       ),
       child: Padding(
         padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Wrap(
-              spacing: 12,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  'About $channel',
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                if (followers != null)
-                  Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(
-                          text: compactCount(followers),
-                          style: const TextStyle(
-                            color: kickGreen,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const TextSpan(
-                          text: ' Followers',
-                          style: TextStyle(color: kickMuted),
-                        ),
-                      ],
+        child: SelectionArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 12,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    'About $channel',
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
-              ],
-            ),
-            if (about != null && about.socials.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  for (final s in about.socials)
-                    TextButton.icon(
-                      onPressed: () => onOpenLink(s.url),
-                      icon: Icon(_icon(s.network), size: 18),
-                      label: Text(s.handle),
+                  if (followers != null)
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: compactCount(followers),
+                            style: const TextStyle(
+                              color: kickGreen,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const TextSpan(
+                            text: ' Followers',
+                            style: TextStyle(color: kickMuted),
+                          ),
+                        ],
+                      ),
                     ),
                 ],
               ),
-            ],
-            const SizedBox(height: 8),
-            Text(
-              bio == null || bio.trim().isEmpty
-                  ? 'No channel description available.'
-                  : bio,
-            ),
-            if (about != null && about.cards.isNotEmpty) ...[
-              const SizedBox(height: 24),
-              Align(
-                child: Wrap(
-                  spacing: 24,
-                  runSpacing: 24,
+              if (about != null && about.socials.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
                   children: [
-                    for (final card in about.cards)
-                      _Card(card: card, onOpenLink: onOpenLink),
+                    for (final s in about.socials)
+                      TextButton.icon(
+                        onPressed: () => onOpenLink(s.url),
+                        icon: Icon(_icon(s.network), size: 18),
+                        label: Text(s.handle),
+                      ),
                   ],
                 ),
+              ],
+              const SizedBox(height: 8),
+              Text(
+                bio == null || bio.trim().isEmpty
+                    ? 'No channel description available.'
+                    : bio,
               ),
+              if (about != null && about.cards.isNotEmpty) ...[
+                const SizedBox(height: 24),
+                Align(
+                  child: Wrap(
+                    spacing: 24,
+                    runSpacing: 24,
+                    children: [
+                      for (final card in about.cards)
+                        _Card(card: card, onOpenLink: onOpenLink),
+                    ],
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

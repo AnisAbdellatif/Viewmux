@@ -107,48 +107,60 @@ class KickChannelHeader extends ConsumerWidget {
         avatar,
         const SizedBox(width: 16),
         Flexible(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: Text(
-                      name,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
+          // Name, title and game can be selected and copied.
+          child: SelectionArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        name,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
-                  ),
-                  if (status?.verified ?? false)
-                    const Padding(
-                      padding: EdgeInsets.only(left: 6),
-                      child: Tooltip(
-                        message: 'Verified',
-                        child: Icon(Icons.verified, size: 20, color: kickGreen),
+                    ),
+                    if (status?.verified ?? false)
+                      const Padding(
+                        padding: EdgeInsets.only(left: 6),
+                        child: Tooltip(
+                          message: 'Verified',
+                          child: Icon(
+                            Icons.verified,
+                            size: 20,
+                            color: kickGreen,
+                          ),
+                        ),
                       ),
-                    ),
-                ],
-              ),
-              if (shownTitle.isNotEmpty)
-                Text(shownTitle, maxLines: 2, overflow: TextOverflow.ellipsis),
-              if (subtitle case final s?)
-                Text(s, style: const TextStyle(color: kickMuted)),
-              if (session?.category case final category?)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(
-                    category,
-                    style: const TextStyle(
-                      color: kickGreen,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                  ],
                 ),
-            ],
+                if (shownTitle.isNotEmpty)
+                  Text(
+                    shownTitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                if (subtitle case final s?)
+                  Text(s, style: const TextStyle(color: kickMuted)),
+                if (session?.category case final category?)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      category,
+                      style: const TextStyle(
+                        color: kickGreen,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ],

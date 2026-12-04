@@ -127,29 +127,34 @@ class _ChatMessageListState extends ConsumerState<ChatMessageList> {
     return Stack(
       children: [
         Positioned.fill(
-          child: ListView.builder(
-            controller: _scroll,
-            reverse: true,
-            physics: chat.settings.scrollback
-                ? null
-                : const NeverScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(6, 4, 6, 8),
-            itemCount: visible,
-            // Rows keep their elements as new ones push them along, so an
-            // animated emote does not restart with every message.
-            findChildIndexCallback: (key) {
-              final at = _indexOf[(key as ValueKey<String>).value];
-              if (at == null || at >= visible) return null;
-              return visible - 1 - at;
-            },
-            itemBuilder: (context, index) {
-              final row = rows[visible - 1 - index];
-              return Padding(
-                key: ValueKey(row.id),
-                padding: EdgeInsets.only(top: chat.settings.messageGap),
-                child: ChatRowView(row, look: look),
-              );
-            },
+          // Selectable, so a viewer can copy a message or a name. Held rows
+          // wait out of view (see reduceChatOps), so a selection is not
+          // shifted by new arrivals while the viewer reads back.
+          child: SelectionArea(
+            child: ListView.builder(
+              controller: _scroll,
+              reverse: true,
+              physics: chat.settings.scrollback
+                  ? null
+                  : const NeverScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(6, 4, 6, 8),
+              itemCount: visible,
+              // Rows keep their elements as new ones push them along, so an
+              // animated emote does not restart with every message.
+              findChildIndexCallback: (key) {
+                final at = _indexOf[(key as ValueKey<String>).value];
+                if (at == null || at >= visible) return null;
+                return visible - 1 - at;
+              },
+              itemBuilder: (context, index) {
+                final row = rows[visible - 1 - index];
+                return Padding(
+                  key: ValueKey(row.id),
+                  padding: EdgeInsets.only(top: chat.settings.messageGap),
+                  child: ChatRowView(row, look: look),
+                );
+              },
+            ),
           ),
         ),
         Positioned(
