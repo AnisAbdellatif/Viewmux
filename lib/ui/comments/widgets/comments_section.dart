@@ -78,32 +78,31 @@ class _Loaded extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final controller = ref.watch(commentsProvider(videoId).notifier);
 
-    return SliverList.list(
-      children: [
-        // No heading: CommentsPanel titles the column it lives in, and two
-        // "Comments" one above the other read as a mistake.
-        const SizedBox(height: 12),
-        for (final comment in page.comments) _Comment(comment: comment),
-        if (page.hasMore)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton.icon(
-                onPressed: controller.loadingMore ? null : controller.loadMore,
-                icon: controller.loadingMore
-                    ? const SizedBox.square(
-                        dimension: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.expand_more, size: 18),
-                label: const Text('Show more comments'),
-              ),
+    return SliverList.builder(
+      itemCount: page.comments.length + 2,
+      itemBuilder: (context, index) {
+        if (index == 0) return const SizedBox(height: 12);
+        if (index <= page.comments.length) {
+          return _Comment(comment: page.comments[index - 1]);
+        }
+        if (!page.hasMore) return const SizedBox(height: 24);
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              onPressed: controller.loadingMore ? null : controller.loadMore,
+              icon: controller.loadingMore
+                  ? const SizedBox.square(
+                      dimension: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.expand_more, size: 18),
+              label: const Text('Show more comments'),
             ),
-          )
-        else
-          const SizedBox(height: 24),
-      ],
+          ),
+        );
+      },
     );
   }
 }

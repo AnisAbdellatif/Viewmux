@@ -285,11 +285,11 @@ a cached field. Do not reintroduce a `mediaInfo` read in a getter.
 
 **Anything under the player watches a `select`, not the whole snapshot.**
 `PlaybackState` changes five times a second because the position does.
-`PlaybackBar` genuinely needs that; `VideoSurface` and `WatchView` do not, and
-watching the whole thing had them rebuilding at 5 Hz — `WatchView` dragging the
-entire comment list with it. Both now select the two or three fields they
-draw from. If you add a field to `PlaybackState`, check who is watching it
-before assuming the cost is free.
+Only the VOD scrubber needs position and buffer updates. `PlaybackBar`
+selects the transport fields and leaves drag and hover state to the scrubber;
+`VideoSurface` and `WatchView` select only the fields they draw. If you add a
+field to `PlaybackState`, check who is watching it before assuming the cost is
+free.
 
 **Never stop the ticker on a media status. `open()` is the only thing that
 starts it.** `MediaStatus.end` is one flag in a bitmask and HLS raises it

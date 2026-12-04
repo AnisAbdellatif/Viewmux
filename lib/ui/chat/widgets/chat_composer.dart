@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 // The emoji plugin still depends on the SDK's distinct Material types.
@@ -500,6 +502,7 @@ class _PickerState extends State<_Picker> {
                             ),
                           )
                         : _EmojiResults(
+                            key: ValueKey(_emojiQuery.trim()),
                             query: _emojiQuery.trim(),
                             onPick: widget.onEmoji,
                           ),
@@ -548,37 +551,51 @@ class _Searchable extends StatelessWidget {
   }
 }
 
-class _EmojiResults extends StatelessWidget {
-  const _EmojiResults({required this.query, required this.onPick});
+class _EmojiResults extends StatefulWidget {
+  const _EmojiResults({required this.query, required this.onPick, super.key});
 
   final String query;
   final ValueChanged<String> onPick;
 
   @override
+  State<_EmojiResults> createState() => _EmojiResultsState();
+}
+
+class _EmojiResultsState extends State<_EmojiResults> {
+  late final _results = EmojiPickerUtils().searchEmoji(
+    widget.query,
+    defaultEmojiSet,
+  );
+
+  @override
   Widget build(BuildContext context) {
     return FutureBuilder<List<Emoji>>(
-      // A new query is a new future, so a slow answer cannot show for a newer one.
-      key: ValueKey(query),
-      future: EmojiPickerUtils().searchEmoji(query, defaultEmojiSet),
+      future: _results,
       builder: (context, snapshot) {
         final found = snapshot.data;
         if (found == null) return const SizedBox.shrink();
         if (found.isEmpty) return const Center(child: Text('No emoji found.'));
-        return GridView.count(
-          crossAxisCount: 8,
+        return GridView.builder(
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 8,
+          ),
           padding: const EdgeInsets.all(8),
-          children: [
-            for (final e in found)
-              Tooltip(
-                message: e.name,
-                child: InkWell(
-                  onTap: () => onPick(e.emoji),
-                  child: Center(
-                    child: Text(e.emoji, style: const TextStyle(fontSize: 24)),
+          itemCount: found.length,
+          itemBuilder: (_, index) {
+            final emoji = found[index];
+            return Tooltip(
+              message: emoji.name,
+              child: InkWell(
+                onTap: () => widget.onPick(emoji.emoji),
+                child: Center(
+                  child: Text(
+                    emoji.emoji,
+                    style: const TextStyle(fontSize: 24),
                   ),
                 ),
               ),
-          ],
+            );
+          },
         );
       },
     );
@@ -620,47 +637,71 @@ class _EmoteGrid extends ConsumerWidget {
                   all.isEmpty ? 'No emotes available.' : 'No emotes found.',
                 ),
               )
-            : ListView(
-                padding: const EdgeInsets.all(8),
-                children: [
-                  for (final set in sets) ...[
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
-                      child: Text(
-                        set.name,
-                        style: Theme.of(context).textTheme.labelMedium,
-                      ),
-                    ),
-                    Wrap(
-                      spacing: 4,
-                      runSpacing: 4,
-                      children: [
-                        for (final emote in set.emotes)
-                          Tooltip(
-                            message: emote.subscribersOnly
-                                ? '${emote.name} (subscribers)'
-                                : emote.name,
-                            child: InkWell(
-                              onTap: () => onPick(emote),
-                              borderRadius: BorderRadius.circular(4),
-                              child: Padding(
-                                padding: const EdgeInsets.all(2),
-                                child: Opacity(
-                                  opacity: emote.subscribersOnly ? 0.45 : 1,
-                                  child: ChatImage(
-                                    url: emote.url,
-                                    height: 32,
-                                    width: 32,
-                                    fallback: emote.name,
-                                  ),
-                                ),
-                              ),
+            : LayoutBuilder(
+                builder: (context, constraints) {
+                  // Match the old Wrap's 36 px tiles and 4 px gaps.
+                  final width = constraints.maxWidth - 16;
+                  final columns = math.max(1, ((width + 4) / 40).floor());
+                  final remainder = math.max(0.0, width - (columns * 40 - 4));
+                  return CustomScrollView(
+                    slivers: [
+                      for (final (index, set) in sets.indexed) ...[
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              12,
+                              index == 0 ? 16 : 8,
+                              12,
+                              4,
+                            ),
+                            child: Text(
+                              set.name,
+                              style: Theme.of(context).textTheme.labelMedium,
                             ),
                           ),
+                        ),
+                        SliverPadding(
+                          padding: EdgeInsets.fromLTRB(8, 0, 8 + remainder, 0),
+                          sliver: SliverGrid.builder(
+                            gridDelegate:
+                                SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: columns,
+                                  mainAxisExtent: 36,
+                                  crossAxisSpacing: 4,
+                                  mainAxisSpacing: 4,
+                                ),
+                            itemCount: set.emotes.length,
+                            itemBuilder: (_, index) {
+                              final emote = set.emotes[index];
+                              return Tooltip(
+                                message: emote.subscribersOnly
+                                    ? '${emote.name} (subscribers)'
+                                    : emote.name,
+                                child: InkWell(
+                                  onTap: () => onPick(emote),
+                                  borderRadius: BorderRadius.circular(4),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(2),
+                                    child: Opacity(
+                                      opacity: emote.subscribersOnly ? 0.45 : 1,
+                                      child: ChatImage(
+                                        url: emote.url,
+                                        height: 32,
+                                        width: 32,
+                                        fallback: emote.name,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
                       ],
-                    ),
-                  ],
-                ],
+                      const SliverToBoxAdapter(child: SizedBox(height: 8)),
+                    ],
+                  );
+                },
               );
       },
     );
