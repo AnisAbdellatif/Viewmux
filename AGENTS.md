@@ -167,18 +167,16 @@ Size converts decimal MB to time using the selected tracks' bitrates, with
 conservative fallback rates. It is not a byte or RSS cap. libmdk's backward
 range cache has no reliable size bound, so either finite limit turns it off.
 The cost: seeking back refetches (~1.4 s to resume, measured on 4K VOD). Null
-(unlimited) keeps `_cacheRanges` ranges, and says so in its hint. The scrubber
-therefore shows mostly the forward region; `_CachedRangesTrackShape` stays for
-unlimited and for seeks ahead.
+(unlimited) keeps `_cacheRanges` ranges, and says so in its hint.
 
-**The scrubber paints cached regions itself; Material cannot.** `Slider` has a
-single `secondaryTrackValue`, which shows the forward read-ahead and nothing
-else — so a region cached by seeking ahead and coming back looked uncached.
-`_CachedRangesTrackShape` subclasses `RoundedRectSliderTrackShape` and paints
-`bufferedTimeRanges()` over the track after `super.paint`, clipped to the right
-of the thumb because the played portion already covers everything behind it.
-`secondaryTrackValue` is kept as well: if the packet cache ever reports nothing,
-the bar degrades to what it showed before rather than to nothing.
+**The scrubber paints reported ranges, not estimates.** `Slider` draws its
+`secondaryTrackValue` from the thumb, including while dragging, so it can fill
+in an uncached gap. `BufferedTrackShape` paints only the unplayed parts of
+explicit time ranges, in either slider direction. Desktop reads libmdk's
+`bufferedTimeRanges()`; web reads the contiguous range IVS `getBuffered()`
+reports. If neither source reports a range, there is no highlight. In
+particular, libmdk's buffered packet duration does not locate those packets
+on the timeline, and finite desktop cache limits can leave no ranges to draw.
 
 **`DurationRange` stays out of this project's API.** It belongs to
 `video_player_platform_interface`, which is here only as one of fvp's

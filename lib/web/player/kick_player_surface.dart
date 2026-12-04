@@ -5,6 +5,7 @@ import '../../ui/common/live_delivery_warning.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../../ui/player/widgets/buffered_track_shape.dart';
 import 'kick_player_controller.dart';
 
 /// The video plus every overlay. Thin: all state lives in the controller.
@@ -388,17 +389,30 @@ class _ScrubberState extends State<_Scrubber> {
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
-    return Slider(
-      value: (_drag ?? c.position).clamp(0, c.duration),
-      max: c.duration,
-      semanticFormatterCallback: KickPlayerController.clock,
-      onChangeStart: (_) => c.setMenuOpen(true),
-      onChanged: (v) => setState(() => _drag = v),
-      onChangeEnd: (v) {
-        setState(() => _drag = null);
-        c.setMenuOpen(false);
-        c.seek(v);
-      },
+    final theme = Theme.of(context);
+    final buffered = c.bufferedRange;
+    final ranges = buffered != null && c.duration > 0
+        ? [(start: buffered.start / c.duration, end: buffered.end / c.duration)]
+        : const <({double start, double end})>[];
+    return SliderTheme(
+      data: SliderTheme.of(context).copyWith(
+        secondaryActiveTrackColor: BufferedTrackShape.secondaryTrackColor(
+          theme,
+        ),
+        trackShape: BufferedTrackShape(ranges: ranges),
+      ),
+      child: Slider(
+        value: (_drag ?? c.position).clamp(0, c.duration),
+        max: c.duration,
+        semanticFormatterCallback: KickPlayerController.clock,
+        onChangeStart: (_) => c.setMenuOpen(true),
+        onChanged: (v) => setState(() => _drag = v),
+        onChangeEnd: (v) {
+          setState(() => _drag = null);
+          c.setMenuOpen(false);
+          c.seek(v);
+        },
+      ),
     );
   }
 }

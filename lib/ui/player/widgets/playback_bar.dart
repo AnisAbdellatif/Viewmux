@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../playback/fvp_player.dart';
-import '../../../playback/playback_stats.dart';
 import '../controllers/controls_controller.dart';
 import '../controllers/fullscreen_controller.dart';
 import '../controllers/playback_controller.dart';
@@ -12,6 +11,7 @@ import '../../../config/preferences.dart';
 import '../../../domain/models/media_ref.dart';
 import '../../../domain/models/preferences.dart';
 import 'audio_menu.dart';
+import 'buffered_track_shape.dart';
 import 'latency_menu.dart';
 import 'quality_menu.dart';
 import 'speed_menu.dart';
@@ -176,7 +176,6 @@ class _ScrubberState extends ConsumerState<_Scrubber> {
           position: s.position,
           duration: s.duration,
           cachedRanges: s.cachedRanges,
-          bufferedTo: s.bufferedTo,
         ),
       ),
     );
@@ -218,26 +217,25 @@ class _ScrubberState extends ConsumerState<_Scrubber> {
                     // inactive one, and a buffer you cannot see is not worth
                     // drawing.
                     data: SliderTheme.of(context).copyWith(
-                      secondaryActiveTrackColor: theme.colorScheme.primary
-                          .withValues(alpha: 0.35),
-                      // Material's Slider draws exactly one secondary stretch, so
-                      // it can show the read-ahead but not the disjoint regions
-                      // left behind by seeking around. This paints those on top.
-                      trackShape: _CachedRangesTrackShape(
-                        ranges: playback.cachedRanges,
-                        duration: playback.duration,
+                      secondaryActiveTrackColor:
+                          BufferedTrackShape.secondaryTrackColor(theme),
+                      // Material's Slider draws one secondary stretch anchored
+                      // to the thumb, so it cannot preserve gaps or disjoint
+                      // regions left behind by seeking around.
+                      trackShape: BufferedTrackShape(
+                        ranges: enabled
+                            ? playback.cachedRanges.map(
+                                (r) => (
+                                  start: r.start.inMilliseconds / sliderMax,
+                                  end: r.end.inMilliseconds / sliderMax,
+                                ),
+                              )
+                            : const [],
                       ),
                     ),
                     child: Slider(
                       value: _scrubbing ?? positionMs,
                       max: sliderMax,
-                      // How far the read-ahead reaches. Clamped to the track: the
-                      // Slider asserts a secondary value inside its own range.
-                      secondaryTrackValue: switch (playback.bufferedTo) {
-                        final end? =>
-                          end.inMilliseconds.clamp(0, durationMs).toDouble(),
-                        _ => null,
-                      },
                       onChanged: enabled
                           ? (value) => setState(() => _scrubbing = value)
                           : null,
@@ -270,7 +268,12 @@ class _ScrubberState extends ConsumerState<_Scrubber> {
                         child: IgnorePointer(
                           child: _HoverTime(
                             label: _format(
-                              _timeAt(x, constraints.maxWidth, durationMs),
+                              _timeAt(
+                                x,
+                                constraints.maxWidth,
+                                durationMs,
+                                Directionality.of(context),
+                              ),
                             ),
                           ),
                         ),
@@ -287,10 +290,16 @@ class _ScrubberState extends ConsumerState<_Scrubber> {
   }
 
   /// The point in the video under a pointer [x] pixels across the scrubber.
-  static Duration _timeAt(double x, double width, int durationMs) {
+  static Duration _timeAt(
+    double x,
+    double width,
+    int durationMs,
+    TextDirection textDirection,
+  ) {
     final usable = width - _trackInset * 2;
     if (usable <= 0 || durationMs <= 0) return Duration.zero;
-    final fraction = ((x - _trackInset) / usable).clamp(0.0, 1.0);
+    final raw = ((x - _trackInset) / usable).clamp(0.0, 1.0);
+    final fraction = textDirection == TextDirection.rtl ? 1.0 - raw : raw;
     return Duration(milliseconds: (fraction * durationMs).round());
   }
 
@@ -327,79 +336,6 @@ class _HoverTime extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Draws libmdk's cached regions along the track, past the ordinary
-/// Material track underneath.
-///
-/// Seek forward, let it buffer, then seek back, and there is a stretch of
-/// video already held somewhere ahead of the playhead. `secondaryTrackValue`
-/// cannot say so — it is a single number — so without this the scrubber
-/// claims that region has to be fetched again when it does not.
-class _CachedRangesTrackShape extends RoundedRectSliderTrackShape {
-  const _CachedRangesTrackShape({required this.ranges, required this.duration});
-
-  final List<CachedRange> ranges;
-  final Duration duration;
-
-  @override
-  void paint(
-    PaintingContext context,
-    Offset offset, {
-    required RenderBox parentBox,
-    required SliderThemeData sliderTheme,
-    required Animation<double> enableAnimation,
-    required TextDirection textDirection,
-    required Offset thumbCenter,
-    Offset? secondaryOffset,
-    bool isDiscrete = false,
-    bool isEnabled = false,
-    double additionalActiveTrackHeight = 2,
-  }) {
-    super.paint(
-      context,
-      offset,
-      parentBox: parentBox,
-      sliderTheme: sliderTheme,
-      enableAnimation: enableAnimation,
-      textDirection: textDirection,
-      thumbCenter: thumbCenter,
-      secondaryOffset: secondaryOffset,
-      isDiscrete: isDiscrete,
-      isEnabled: isEnabled,
-      additionalActiveTrackHeight: additionalActiveTrackHeight,
-    );
-
-    final total = duration.inMilliseconds;
-    final colour = sliderTheme.secondaryActiveTrackColor;
-    if (total <= 0 || ranges.isEmpty || colour == null) return;
-
-    final track = getPreferredRect(
-      parentBox: parentBox,
-      offset: offset,
-      sliderTheme: sliderTheme,
-      isEnabled: isEnabled,
-      isDiscrete: isDiscrete,
-    );
-    final paint = Paint()..color = colour;
-
-    for (final range in ranges) {
-      final from = track.left + track.width * _fraction(range.start, total);
-      final to = track.left + track.width * _fraction(range.end, total);
-      // Clipped to the right of the thumb. Everything behind it is already
-      // painted as the played portion, and washing that over with the cache
-      // colour would only muddy the one part of the bar people actually read.
-      final left = from > thumbCenter.dx ? from : thumbCenter.dx;
-      if (to <= left) continue;
-      context.canvas.drawRect(
-        Rect.fromLTRB(left, track.top, to, track.bottom),
-        paint,
-      );
-    }
-  }
-
-  static double _fraction(Duration at, int total) =>
-      (at.inMilliseconds / total).clamp(0.0, 1.0);
 }
 
 /// The red dot every streaming service uses to mean "this is happening now".
