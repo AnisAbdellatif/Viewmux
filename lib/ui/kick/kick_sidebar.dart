@@ -82,12 +82,13 @@ class KickSidebar extends ConsumerWidget {
         .watch(sidebarFoldedProvider)
         .contains('hideOffline');
     // Offline channels sort by their last broadcast; skipped while hidden.
+    final showFollowed = !folded.contains('followed');
     final lastLive = <String, DateTime>{
-      if (!hideOffline)
+      if (showFollowed && !hideOffline)
         for (final c in followed)
           if (!c.isLive) c.slug: ?ref.watch(kickLastLiveProvider(c.slug)).value,
     };
-    final sorted = [...followed]
+    final sorted = [if (showFollowed) ...followed]
       ..sort((a, b) {
         if (a.isLive != b.isLive) return a.isLive ? -1 : 1;
         if (!a.isLive) {
@@ -105,88 +106,98 @@ class KickSidebar extends ConsumerWidget {
             ? byViewers
             : (a.name ?? a.slug).compareTo(b.name ?? b.slug);
       });
+    final visibleFollowed = hideOffline
+        ? sorted.where((c) => c.isLive).toList()
+        : sorted;
     return Container(
       width: expanded ? 256 : 56,
       decoration: const BoxDecoration(
         border: Border(right: BorderSide(color: kickLine)),
       ),
-      child: ListView(
+      child: CustomScrollView(
         primary: false,
-        children: [
-          _NavRow(
-            icon: Icons.home_outlined,
-            label: 'Home',
-            expanded: expanded,
-            onTap: onHome,
-          ),
-          const Divider(color: kickLine),
-          if (expanded)
-            _Heading(
-              followedHeading,
-              folded: folded.contains('followed'),
-              id: 'followed',
-            ),
-          if (expanded && sorted.isNotEmpty && !folded.contains('followed'))
-            InkWell(
-              onTap: () => ref
-                  .read(sidebarFoldedProvider.notifier)
-                  .toggle('hideOffline'),
-              child: Padding(
-                padding: const EdgeInsets.only(left: 16, right: 8),
-                child: Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Hide offline channels',
-                        style: TextStyle(color: kickMuted, fontSize: 12),
-                      ),
-                    ),
-                    Transform.scale(
-                      scale: 0.7,
-                      child: Switch(
-                        value: hideOffline,
-                        onChanged: (_) => ref
-                            .read(sidebarFoldedProvider.notifier)
-                            .toggle('hideOffline'),
-                      ),
-                    ),
-                  ],
-                ),
+        slivers: [
+          SliverList.list(
+            children: [
+              _NavRow(
+                icon: Icons.home_outlined,
+                label: 'Home',
+                expanded: expanded,
+                onTap: onHome,
               ),
-            ),
-          if (folded.contains('followed'))
-            const SizedBox.shrink()
-          else if (sorted.isEmpty && loadingFollowed)
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Center(
-                child: SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              ),
-            )
-          else if (sorted.isEmpty)
-            _NavRow(
-              icon: Icons.person_outline,
-              label: emptyFollowedLabel,
-              expanded: expanded,
-            ),
-          if (!folded.contains('followed'))
-            for (final c in sorted)
-              if (!hideOffline || c.isLive) _ChannelRow(c, this),
-          if (recs.isNotEmpty) ...[
-            if (expanded)
-              _Heading(
-                'RECOMMENDED',
-                folded: folded.contains('recommended'),
-                id: 'recommended',
-              )
-            else
               const Divider(color: kickLine),
+              if (expanded)
+                _Heading(
+                  followedHeading,
+                  folded: folded.contains('followed'),
+                  id: 'followed',
+                ),
+              if (expanded && sorted.isNotEmpty)
+                InkWell(
+                  onTap: () => ref
+                      .read(sidebarFoldedProvider.notifier)
+                      .toggle('hideOffline'),
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 16, right: 8),
+                    child: Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Hide offline channels',
+                            style: TextStyle(color: kickMuted, fontSize: 12),
+                          ),
+                        ),
+                        Transform.scale(
+                          scale: 0.7,
+                          child: Switch(
+                            value: hideOffline,
+                            onChanged: (_) => ref
+                                .read(sidebarFoldedProvider.notifier)
+                                .toggle('hideOffline'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              if (showFollowed && sorted.isEmpty && loadingFollowed)
+                const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Center(
+                    child: SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
+                )
+              else if (showFollowed && sorted.isEmpty)
+                _NavRow(
+                  icon: Icons.person_outline,
+                  label: emptyFollowedLabel,
+                  expanded: expanded,
+                ),
+            ],
+          ),
+          SliverList.builder(
+            itemCount: visibleFollowed.length,
+            itemBuilder: (_, i) => _ChannelRow(visibleFollowed[i], this),
+          ),
+          if (recs.isNotEmpty) ...[
+            SliverToBoxAdapter(
+              child: expanded
+                  ? _Heading(
+                      'RECOMMENDED',
+                      folded: folded.contains('recommended'),
+                      id: 'recommended',
+                    )
+                  : const Divider(color: kickLine),
+            ),
             if (!folded.contains('recommended'))
-              for (final c in recs) _ChannelRow(c, this),
+              SliverList.builder(
+                itemCount: recs.length,
+                itemBuilder: (_, i) => _ChannelRow(recs[i], this),
+              ),
           ],
         ],
       ),

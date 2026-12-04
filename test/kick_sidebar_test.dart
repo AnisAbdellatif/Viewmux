@@ -2,9 +2,75 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:viewmux/domain/models/kick_follow.dart';
+import 'package:viewmux/domain/models/kick_video.dart';
+import 'package:viewmux/ui/kick/kick_data.dart';
 import 'package:viewmux/ui/kick/kick_sidebar.dart';
 
+class _HistorySource implements KickChannelSource {
+  final requested = <String>[];
+
+  @override
+  Future<List<KickVideo>> channelVideos(String slug) async {
+    requested.add(slug);
+    return [
+      KickVideo(
+        uuid: slug,
+        title: slug,
+        startedAt: DateTime.utc(2026, 1, slug == 'zed' ? 2 : 1),
+      ),
+    ];
+  }
+
+  @override
+  Never noSuchMethod(Invocation invocation) =>
+      throw UnsupportedError('$invocation');
+}
+
 void main() {
+  testWidgets('defers offline history until Following opens', (tester) async {
+    final history = _HistorySource();
+    final container = ProviderContainer(
+      overrides: [kickChannelSourceProvider.overrideWithValue(history)],
+    );
+    container.read(sidebarFoldedProvider.notifier).toggle('followed');
+    try {
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Scaffold(
+              body: KickSidebar(
+                expanded: true,
+                followed: const [
+                  KickChannelStatus(slug: 'ada', name: 'Ada'),
+                  KickChannelStatus(slug: 'zed', name: 'Zed'),
+                ],
+                recommended: const [],
+                followedHeading: 'Following',
+                emptyFollowedLabel: 'No follows',
+                onSelect: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(history.requested, isEmpty);
+      expect(find.text('Ada'), findsNothing);
+
+      await tester.tap(find.text('Following'));
+      await tester.pumpAndSettle();
+      expect(history.requested, unorderedEquals(['ada', 'zed']));
+      expect(
+        tester.getTopLeft(find.text('Zed')).dy,
+        lessThan(tester.getTopLeft(find.text('Ada')).dy),
+      );
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      container.dispose();
+    }
+  });
+
   testWidgets('lists live and offline follows plus recommendations', (
     tester,
   ) async {
@@ -44,5 +110,6 @@ void main() {
     expect(find.text('Offline'), findsOneWidget);
     expect(find.text('RECOMMENDED'), findsOneWidget);
     expect(find.text('Suggested'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }
