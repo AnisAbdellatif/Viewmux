@@ -29,6 +29,7 @@ class _WatchViewState extends ConsumerState<WatchView> {
   /// Clicking the video moves focus here so the transport shortcuts work
   /// without a text field swallowing them.
   final _shortcutsFocus = FocusNode(debugLabel: 'player shortcuts');
+  bool _theaterMode = false;
 
   static const _skip = Duration(seconds: 10);
 
@@ -45,6 +46,11 @@ class _WatchViewState extends ConsumerState<WatchView> {
 
   void _toggleFullscreen() {
     ref.read(fullscreenProvider.notifier).toggle();
+    _shortcutsFocus.requestFocus();
+  }
+
+  void _toggleTheaterMode() {
+    setState(() => _theaterMode = !_theaterMode);
     _shortcutsFocus.requestFocus();
   }
 
@@ -77,6 +83,8 @@ class _WatchViewState extends ConsumerState<WatchView> {
 
     final stage = PlayerStage(
       tabId: tabId,
+      theaterMode: _theaterMode,
+      onToggleTheaterMode: _toggleTheaterMode,
       onTap: _shortcutsFocus.requestFocus,
       onDoubleTap: _toggleFullscreen,
     );
@@ -124,12 +132,14 @@ class _WatchViewState extends ConsumerState<WatchView> {
                             channel: page.channelId ?? id,
                             stage: stage,
                             currentVideo: id,
+                            theaterMode: _theaterMode,
                           )
                         : KickChannelView(
                             key: ValueKey((tabId, id)),
                             tabId: tabId,
                             channel: id,
                             stage: stage,
+                            theaterMode: _theaterMode,
                           );
                   }
                   return Row(
@@ -137,14 +147,19 @@ class _WatchViewState extends ConsumerState<WatchView> {
                     children: [
                       Expanded(
                         child: Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                          padding: _theaterMode
+                              ? EdgeInsets.zero
+                              : const EdgeInsets.fromLTRB(16, 0, 16, 12),
                           child: ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: _theaterMode
+                                ? BorderRadius.zero
+                                : BorderRadius.circular(8),
                             child: stage,
                           ),
                         ),
                       ),
-                      if (page.videoId case final id? when commentsOpen)
+                      if (page.videoId case final id?
+                          when commentsOpen && !_theaterMode)
                         SizedBox(
                           width: (constraints.maxWidth * _maxPanelFraction)
                               .clamp(0.0, _panelWidth),

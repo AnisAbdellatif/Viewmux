@@ -18,14 +18,23 @@ import 'web_sidebar.dart';
 /// `/<channel>/videos/<uuid>`: a past broadcast on its channel's page. No chat:
 /// the live chat is the channel's present, not this video's (replay is not
 /// implemented).
-class VodPage extends ConsumerWidget {
+class VodPage extends ConsumerStatefulWidget {
   const VodPage({required this.channel, required this.uuid, super.key});
 
   final String channel;
   final String uuid;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<VodPage> createState() => _VodPageState();
+}
+
+class _VodPageState extends ConsumerState<VodPage> {
+  bool _theaterMode = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final channel = widget.channel;
+    final uuid = widget.uuid;
     final vod = ref.watch(kickVodProvider(uuid));
     final slug = vod.value?.slug ?? channel;
     web.document.title = '${vod.value?.title ?? channel} - Viewmux';
@@ -41,7 +50,12 @@ class VodPage extends ConsumerWidget {
                 onRetry: () => ref.invalidate(kickVodProvider(uuid)),
               ),
               _ => KickChannelBody(
-                stage: KickPlayer.video(uuid: uuid),
+                stage: KickPlayer.video(
+                  uuid: uuid,
+                  theaterMode: _theaterMode,
+                  onToggleTheaterMode: () =>
+                      setState(() => _theaterMode = !_theaterMode),
+                ),
                 header: switch (vod.value) {
                   null => const SizedBox.shrink(),
                   final s => KickChannelHeader(
@@ -73,6 +87,7 @@ class VodPage extends ConsumerWidget {
                   onOpenLink: openExternal,
                 ),
                 nav: WebSidebar(currentSlug: slug),
+                theaterMode: _theaterMode,
               ),
             },
           ),

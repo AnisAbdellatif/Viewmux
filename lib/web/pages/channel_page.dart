@@ -32,6 +32,7 @@ class ChannelPage extends ConsumerStatefulWidget {
 
 class _ChannelPageState extends ConsumerState<ChannelPage> {
   bool _chatOpen = true;
+  bool _theaterMode = false;
 
   @override
   Widget build(BuildContext context) {
@@ -75,7 +76,12 @@ class _ChannelPageState extends ConsumerState<ChannelPage> {
               live: status?.isLive ?? false,
               onWatchLive: () => ref.invalidate(kickStreamProvider(slug)),
             )
-          : KickPlayer(slug: slug),
+          : KickPlayer(
+              slug: slug,
+              theaterMode: _theaterMode,
+              onToggleTheaterMode: () =>
+                  setState(() => _theaterMode = !_theaterMode),
+            ),
       header: offline
           ? KickChannelHeader(
               slug: slug,
@@ -112,6 +118,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage> {
       nav: WebSidebar(currentSlug: slug),
       chatOpen: _chatOpen,
       onOpenChat: () => setState(() => _chatOpen = true),
+      theaterMode: !offline && _theaterMode,
     );
   }
 }

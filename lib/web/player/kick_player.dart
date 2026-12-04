@@ -11,11 +11,23 @@ import 'kick_player_surface.dart';
 /// Plays [slug]'s live stream, or the past broadcast [uuid], with the Amazon
 /// IVS Player in a `<video>` element, with Flutter controls over it.
 class KickPlayer extends ConsumerWidget {
-  const KickPlayer({required String this.slug, super.key}) : uuid = null;
-  const KickPlayer.video({required String this.uuid, super.key}) : slug = null;
+  const KickPlayer({
+    required String this.slug,
+    required this.onToggleTheaterMode,
+    this.theaterMode = false,
+    super.key,
+  }) : uuid = null;
+  const KickPlayer.video({
+    required String this.uuid,
+    required this.onToggleTheaterMode,
+    this.theaterMode = false,
+    super.key,
+  }) : slug = null;
 
   final String? slug;
   final String? uuid;
+  final bool theaterMode;
+  final VoidCallback onToggleTheaterMode;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -47,6 +59,8 @@ class KickPlayer extends ConsumerWidget {
               resolve: uuid != null
                   ? () => ref.read(webKickApiProvider).resolveVideo(uuid!)
                   : () => ref.read(webKickApiProvider).resolve(slug!),
+              theaterMode: theaterMode,
+              onToggleTheaterMode: onToggleTheaterMode,
             ),
           ),
     );
@@ -56,10 +70,18 @@ class KickPlayer extends ConsumerWidget {
 int _instances = 0;
 
 class _Player extends ConsumerStatefulWidget {
-  const _Player({required this.provider, required this.resolve, super.key});
+  const _Player({
+    required this.provider,
+    required this.resolve,
+    required this.theaterMode,
+    required this.onToggleTheaterMode,
+    super.key,
+  });
 
   final FutureProvider<WebKickStream> provider;
   final Future<WebKickStream> Function() resolve;
+  final bool theaterMode;
+  final VoidCallback onToggleTheaterMode;
 
   @override
   ConsumerState<_Player> createState() => _PlayerState();
@@ -113,6 +135,8 @@ class _PlayerState extends ConsumerState<_Player> {
         key: _surfaceKey,
         controller: _c,
         viewType: _viewType,
+        theaterMode: widget.theaterMode,
+        onToggleTheaterMode: widget.onToggleTheaterMode,
       );
       return OverlayPortal(
         overlayLocation: OverlayChildLocation.rootOverlay,

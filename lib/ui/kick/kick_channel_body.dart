@@ -26,6 +26,7 @@ class KickChannelBody extends StatefulWidget {
     this.onOpenChat,
     this.videos,
     this.nav,
+    this.theaterMode = false,
     super.key,
   });
 
@@ -42,6 +43,7 @@ class KickChannelBody extends StatefulWidget {
   /// Past broadcasts, between the header and About.
   final Widget? videos;
   final Widget? nav;
+  final bool theaterMode;
 
   @override
   State<KickChannelBody> createState() => _KickChannelBodyState();
@@ -73,13 +75,17 @@ class _KickChannelBodyState extends State<KickChannelBody> {
       final nav = widget.nav, stage = widget.stage, chat = widget.chat;
       final chatOpen = widget.chatOpen;
       final wide = box.maxWidth >= 1024;
-      final maxChat = (box.maxWidth - (nav == null ? 0 : 260) - _minStage)
-          .clamp(_minChat, double.infinity);
+      final showNav = wide && !widget.theaterMode && nav != null;
+      final maxChat = (box.maxWidth - (showNav ? 260 : 0) - _minStage).clamp(
+        _minChat,
+        double.infinity,
+      );
       return Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ?(wide ? nav : null),
+          if (showNav) nav,
           Expanded(
+            key: const ValueKey('kick-center'),
             child: ListView(
               primary: false,
               // A lazy list disposes the stage once it scrolls out of the
@@ -91,7 +97,11 @@ class _KickChannelBodyState extends State<KickChannelBody> {
               children: [
                 Stack(
                   children: [
-                    AspectRatio(aspectRatio: 16 / 9, child: stage),
+                    SizedBox(
+                      width: double.infinity,
+                      height: widget.theaterMode ? box.maxHeight : null,
+                      child: AspectRatio(aspectRatio: 16 / 9, child: stage),
+                    ),
                     if (chat != null && !chatOpen)
                       Positioned(
                         top: 8,
