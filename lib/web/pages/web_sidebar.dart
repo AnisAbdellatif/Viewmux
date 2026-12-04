@@ -22,9 +22,10 @@ bool navExpandedFor(WidgetRef ref, double width) =>
 /// The shared rail fed from the browser's sources: the follows of a
 /// session-token sign-in and kick.com's recommendations (the featured channels when signed out).
 class WebSidebar extends ConsumerWidget {
-  const WebSidebar({this.currentSlug, super.key});
+  const WebSidebar({this.currentSlug, this.onSelect, super.key});
 
   final String? currentSlug;
+  final ValueChanged<String>? onSelect;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -45,7 +46,7 @@ class WebSidebar extends ConsumerWidget {
       ],
       onHome: () =>
           Navigator.pushNamedAndRemoveUntil(context, '/', (_) => false),
-      onSelect: (slug) => Navigator.pushNamed(context, '/$slug'),
+      onSelect: onSelect ?? ((slug) => Navigator.pushNamed(context, '/$slug')),
     );
   }
 }

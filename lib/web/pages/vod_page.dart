@@ -87,7 +87,15 @@ class _VodPageState extends ConsumerState<VodPage> {
                   fallbackBio: vod.value?.bio,
                   onOpenLink: openExternal,
                 ),
-                nav: WebSidebar(currentSlug: slug),
+                nav: WebSidebar(
+                  onSelect: (selectedSlug) {
+                    if (selectedSlug.toLowerCase() == slug.toLowerCase()) {
+                      Navigator.pushReplacementNamed(context, '/$selectedSlug');
+                    } else {
+                      Navigator.pushNamed(context, '/$selectedSlug');
+                    }
+                  },
+                ),
                 theaterMode: _theaterMode,
               ),
             },
