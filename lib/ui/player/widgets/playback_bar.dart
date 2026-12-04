@@ -204,6 +204,7 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
                   preferencesProvider.select((p) => p.kickLatencyTarget),
                 ),
                 catchingUp: playback.catchingUp,
+                goLive: controller.goLive,
                 onSelected: ref
                     .read(preferencesProvider.notifier)
                     .setKickLatencyTarget,

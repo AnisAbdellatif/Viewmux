@@ -1,4 +1,7 @@
 import 'dart:async';
+
+import '../domain/live_delivery.dart';
+
 import 'dart:collection';
 import 'dart:io';
 
@@ -98,13 +101,6 @@ final class FvpPlayer extends ChangeNotifier {
   /// a long stall, or a machine that could not keep up for a while.
   static const maxLiveLag = Duration(seconds: 5);
 
-  /// The same backstop for a Kick broadcast, which is allowed to hold a few
-  /// seconds rather than one key frame; see [_applyCachePolicy]. With up to
-  /// [_kickLiveBufferMax] read ahead and 2-second segments arriving whole,
-  /// a healthy stream already sits four to six seconds behind what it has
-  /// read — so five would jump constantly on a stream that is fine.
-  static const _kickMaxLiveLag = Duration(seconds: 10);
-
   /// What a Kick broadcast may hold ahead of the picture. libmdk's own
   /// default, and what fvp's `lowLatency: 1` leaves in place.
   static const _kickLiveBufferMax = Duration(seconds: 4);
@@ -117,7 +113,7 @@ final class FvpPlayer extends ChangeNotifier {
   /// start-up wobble is skipped ([_catchUpWarmup]). If catching up runs the
   /// stream dry, the target is raised above where it stalled, so a connection
   /// that cannot hold the viewer's choice settles instead of looping. Kick
-  /// only; the jump above stays as the backstop for being far behind.
+  /// only; loss of delivery is handled by the reconnect watchdog.
   static const _catchUpWarmup = Duration(seconds: 8);
   static const _catchUpEngageAfter = Duration(seconds: 3);
   static const _catchUpEngageAbove = Duration(seconds: 1);
@@ -195,6 +191,9 @@ final class FvpPlayer extends ChangeNotifier {
   Duration _target = Preferences.defaultKickLatencyTarget;
   DateTime? _catchUpFrom, _driftSince;
   bool _catchingUp = false;
+  DateTime? _thinStallAt;
+  final _delivery = LiveDelivery();
+  bool get deliveryWarning => _delivery.warning;
   double _volume = 1;
   String? _decoder;
   String? _errorMessage;
@@ -235,7 +234,7 @@ final class FvpPlayer extends ChangeNotifier {
 
   /// Separate stalls, not ticks: a run of stalled ticks is one stall, ended by
   /// the first tick that is not. [_stallStarts] holds the recent ones.
-  int _stallCount = 0;
+  int _stallCount = 0, _autoLiveSeeks = 0;
   bool _inStall = false;
   final Queue<DateTime> _stallStarts = Queue();
 
@@ -364,6 +363,14 @@ final class FvpPlayer extends ChangeNotifier {
         _phase != PlaybackPhase.playing ||
         from == null ||
         DateTime.now().isBefore(from)) {
+      return;
+    }
+    if (_buffered < const Duration(seconds: 1)) {
+      _driftSince = null;
+      if (_catchingUp) {
+        _catchingUp = false;
+        _player.playbackRate = 1;
+      }
       return;
     }
     final excess = liveLag - _target;
@@ -805,6 +812,8 @@ final class FvpPlayer extends ChangeNotifier {
       decoder: _decoder,
       stalledTotal: _stallTotal,
       stalledRecent: _stalls.fold(Duration.zero, (sum, e) => sum + e.length),
+      autoLiveSeeks: _autoLiveSeeks,
+      kickLive: _isLive && _video?.site == MediaSite.kick,
       stallCount: _stallCount,
       stallCountRecent: _stallStarts.length,
       stallWindow: stallWindow,
@@ -841,13 +850,21 @@ final class FvpPlayer extends ChangeNotifier {
   /// Goes through the player directly rather than [seek], which refuses while
   /// live — that guard exists to stop arrow keys wandering into a rolling
   /// window, not to stop this.
-  Duration get _liveLagLimit =>
-      _video?.site == MediaSite.kick ? _kickMaxLiveLag : maxLiveLag;
+  void goLive() {
+    if (!_isLive || _video?.site != MediaSite.kick) return;
+    _resetCatchUp();
+    _jumpToLive(manual: true);
+  }
 
-  void _jumpToLive() {
+  void _jumpToLive({bool manual = false}) {
     final now = DateTime.now();
     final last = _lastLiveJump;
-    if (last != null && now.difference(last) < _liveJumpCooldown) return;
+    if (!manual && last != null && now.difference(last) < _liveJumpCooldown) {
+      return;
+    }
+    if (!manual) {
+      _autoLiveSeeks++;
+    }
     _lastLiveJump = now;
     _position = _liveEdge;
     unawaited(
@@ -1019,9 +1036,12 @@ final class FvpPlayer extends ChangeNotifier {
   }
 
   void _resetStalls() {
+    _delivery.update(DateTime.now(), active: false, struggling: false);
+    _thinStallAt = null;
     _lastTickAt = null;
     _stallTotal = Duration.zero;
     _stalls.clear();
+    _autoLiveSeeks = 0;
     _stallCount = 0;
     _inStall = false;
     _stallStarts.clear();
@@ -1086,9 +1106,8 @@ final class FvpPlayer extends ChangeNotifier {
       final infoChanged = (_isLive || !_mediaInfoSettled) && _readMediaInfo();
 
       final position = Duration(milliseconds: _player.position);
-      // Packets held ahead of the playhead. Meaningless on a live stream,
-      // where the scrubber it feeds is not drawn at all.
-      final buffered = _isLive
+      final kickLive = _isLive && _video?.site == MediaSite.kick;
+      final buffered = _isLive && !kickLive
           ? Duration.zero
           : Duration(milliseconds: _player.buffered());
       // Mapped straight off libmdk's own type rather than held: DurationRange
@@ -1132,6 +1151,23 @@ final class FvpPlayer extends ChangeNotifier {
       final advanced = position != _position;
       if (advanced) _everPlayed = true;
       _recordStall(advanced);
+      if (_inStall && kickLive && buffered < const Duration(seconds: 1)) {
+        _thinStallAt = DateTime.now();
+      }
+      final warningChanged = _delivery.update(
+        DateTime.now(),
+        active:
+            kickLive &&
+            _everPlayed &&
+            !_connectionLost &&
+            _wantsToPlay(position),
+        struggling:
+            buffered < const Duration(seconds: 1) && _inStall ||
+            _thinStallAt != null &&
+                DateTime.now().difference(_thinStallAt!) <
+                    const Duration(seconds: 5) &&
+                _stallStarts.length >= 2,
+      );
       // Before the early return below: a dead connection is precisely a tick
       // where nothing changed.
       _watchConnection(
@@ -1146,7 +1182,8 @@ final class FvpPlayer extends ChangeNotifier {
       // infoChanged covers the stalled-broadcast case: the position stops
       // moving while the live edge keeps advancing, which is precisely what
       // the jump below exists to catch.
-      if (!advanced &&
+      if (!warningChanged &&
+          !advanced &&
           !infoChanged &&
           buffered == _buffered &&
           listEquals(ranges, _bufferedRanges)) {
@@ -1166,7 +1203,7 @@ final class FvpPlayer extends ChangeNotifier {
       _bufferedRanges = ranges;
       // A broadcast that has lost ground is put back at the edge rather than
       // left to play out an ever-growing delay.
-      if (_isLive && liveLag > _liveLagLimit) _jumpToLive();
+      if (_isLive && !kickLive && liveLag > maxLiveLag) _jumpToLive();
       if (_isLive) _catchUp();
       notifyListeners();
     });

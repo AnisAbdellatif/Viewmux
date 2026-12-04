@@ -26,6 +26,8 @@ final class PlaybackStats {
     this.stalledTotal = Duration.zero,
     this.stalledRecent = Duration.zero,
     this.stallCount = 0,
+    this.autoLiveSeeks = 0,
+    this.kickLive = false,
     this.stallCountRecent = 0,
     this.stallWindow = Duration.zero,
     this.decodedWidth,
@@ -70,6 +72,8 @@ final class PlaybackStats {
   /// How many separate stalls those durations are made of, in total and within
   /// [stallWindow]. A count says nothing about the cause: a slow network and a
   /// decoder that cannot keep up both read as the position standing still.
+  final int autoLiveSeeks;
+  final bool kickLive;
   final int stallCount;
   final int stallCountRecent;
   final Duration stallWindow;

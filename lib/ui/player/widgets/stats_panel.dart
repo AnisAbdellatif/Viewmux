@@ -84,7 +84,9 @@ class _StatsPanelState extends ConsumerState<StatsPanel> {
       ('Bitrate', _bitrate(stats)),
       if (_audioFormat(stats) case final audio?) ('Audio format', audio),
       if (stats.isLive) ...[
-        ('Live latency', '${_seconds(stats.liveLag)} behind'),
+        ('Behind newest data read', _seconds(stats.liveLag)),
+        if (stats.kickLive) ('Playable buffer', _seconds(stats.buffered)),
+        ('Automatic live seeks', '${stats.autoLiveSeeks}'),
         if (stats.wallClockLatency case final wall?)
           ('Ingest latency', '${_seconds(wall)} (wall clock)'),
       ] else ...[
