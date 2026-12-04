@@ -362,7 +362,7 @@ void main() {
       tester,
       'kick_channel_header_live',
       Padding(padding: const EdgeInsets.all(16), child: header()),
-      size: const Size(900, 200),
+      size: const Size(900, 240),
       overrides: [
         kickLiveStatusProvider('xqc').overrideWith(
           (ref) => Stream.value(
