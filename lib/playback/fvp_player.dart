@@ -8,9 +8,11 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:fvp/mdk.dart' as mdk;
 
+import '../data/repositories/playback_log.dart';
 import '../domain/models/cache_limit.dart';
 import '../domain/models/media_ref.dart';
 import '../domain/models/media_track.dart';
+import '../domain/models/playback_event.dart';
 import '../domain/models/preferences.dart';
 import '../domain/models/resolved_video.dart';
 import 'playback_stats.dart';
@@ -29,10 +31,39 @@ enum PlaybackPhase { idle, opening, buffering, playing, paused, ended, failed }
 /// as an extra source for [mdk.MediaType.audio], which plays both together at
 /// full quality.
 final class FvpPlayer extends ChangeNotifier {
-  FvpPlayer(this._sharedCacheBudget) {
+  FvpPlayer(
+    this._sharedCacheBudget, {
+    required PlaybackLog log,
+    required int tabId,
+  }) : _log = log,
+       _tabId = tabId {
     _configureGlobals();
     _attach();
   }
+
+  final PlaybackLog _log;
+  final int _tabId;
+  Stopwatch? _buffering;
+  int _seekRequest = 0;
+
+  void _event(
+    PlaybackEvent event, {
+    int? elapsedMs,
+    int? targetMs,
+    int? seekResult,
+    bool? resumed,
+  }) => _log.record(
+    _tabId,
+    event,
+    site: _video?.site,
+    live: _video?.isLive,
+    positionMs: _position.inMilliseconds,
+    bufferedMs: _buffered.inMilliseconds,
+    elapsedMs: elapsedMs,
+    targetMs: targetMs,
+    seekResult: seekResult,
+    resumed: resumed,
+  );
 
   /// libmdk's shipped priority per platform. Naming a decoder the host does
   /// not have costs nothing, but omitting the right one silently drops
@@ -586,6 +617,8 @@ final class FvpPlayer extends ChangeNotifier {
     if (_disposed || generation != _openGeneration) return;
     final player = _player;
     final previousId = _video?.id;
+    _finishBuffering();
+    final opening = Stopwatch()..start();
     _video = video;
     _track = selected;
     _audio = selectedAudio;
@@ -622,6 +655,7 @@ final class FvpPlayer extends ChangeNotifier {
     // opening must still publish, or listeners keep the replaced player's
     // texture notifier.
     _phase = PlaybackPhase.opening;
+    _event(PlaybackEvent.openStarted);
     _syncScreenWake();
     notifyListeners();
 
@@ -717,8 +751,11 @@ final class FvpPlayer extends ChangeNotifier {
 
     final id = await player.updateTexture();
     if (_disposed || generation != _openGeneration) return;
-    if (id < 0 && _phase != PlaybackPhase.failed) {
+    if (_phase == PlaybackPhase.failed) return;
+    if (id < 0) {
       _fail('Could not open a video texture for that stream.');
+    } else {
+      _event(PlaybackEvent.openReady, elapsedMs: opening.elapsedMilliseconds);
     }
   }
 
@@ -958,6 +995,12 @@ final class FvpPlayer extends ChangeNotifier {
         ? furthest
         : (position.isNegative ? Duration.zero : position);
 
+    final generation = _openGeneration;
+    final request = ++_seekRequest;
+    final elapsed = Stopwatch()..start();
+    final targetMs = clamped.inMilliseconds;
+    _event(PlaybackEvent.seekRequested, targetMs: targetMs);
+
     // Landing somewhere nothing is held means starting from an empty buffer,
     // which is the same standing start a fresh video gets — so it gets the
     // same pre-roll. Landing back inside a cached region does not: the data
@@ -975,7 +1018,16 @@ final class FvpPlayer extends ChangeNotifier {
     // back on the next tick.
     _position = clamped;
     notifyListeners();
-    await _player.seek(position: clamped.inMilliseconds, flags: _seekFlags);
+    final result = await _player.seek(position: targetMs, flags: _seekFlags);
+    if (_disposed || generation != _openGeneration || request != _seekRequest) {
+      return;
+    }
+    _event(
+      result < 0 ? PlaybackEvent.seekFailed : PlaybackEvent.seekCompleted,
+      targetMs: targetMs,
+      elapsedMs: elapsed.elapsedMilliseconds,
+      seekResult: result,
+    );
   }
 
   /// Whether a seek to [target] should hold before resuming.
@@ -1018,6 +1070,8 @@ final class FvpPlayer extends ChangeNotifier {
   }
 
   void stop() {
+    _seekRequest++;
+    _finishBuffering();
     _player.state = mdk.PlaybackState.stopped;
     _stopTicker();
     _video = null;
@@ -1237,6 +1291,7 @@ final class FvpPlayer extends ChangeNotifier {
     final since = _starvedSince ??= now;
     if (now.difference(since) < _connectionTimeout) return;
     _connectionLost = true;
+    _event(PlaybackEvent.connectionLost);
     notifyListeners();
   }
 
@@ -1335,7 +1390,10 @@ final class FvpPlayer extends ChangeNotifier {
     if (status.test(mdk.MediaStatus.invalid)) {
       // Mid-stream, this is the network or an expired link: reconnect rather
       // than leave the viewer an error to act on.
-      if (_everPlayed) _connectionLost = true;
+      if (_everPlayed && !_connectionLost) {
+        _connectionLost = true;
+        _event(PlaybackEvent.connectionLost);
+      }
       _fail(
         'That stream could not be opened. The link may have expired — try '
         'loading the video again.',
@@ -1390,6 +1448,13 @@ final class FvpPlayer extends ChangeNotifier {
   }
 
   void _fail(String message) {
+    if (_phase != PlaybackPhase.failed) {
+      _event(
+        (textureId.value ?? -1) < 0
+            ? PlaybackEvent.openFailed
+            : PlaybackEvent.playbackFailed,
+      );
+    }
     _errorMessage = message;
     _stopTicker();
     _setPhase(PlaybackPhase.failed);
@@ -1411,9 +1476,26 @@ final class FvpPlayer extends ChangeNotifier {
           : _target;
       _resetCatchUp();
     }
+    if (phase == PlaybackPhase.buffering) {
+      _buffering = Stopwatch()..start();
+      _event(PlaybackEvent.bufferingStarted);
+    } else {
+      _finishBuffering(resumed: phase == PlaybackPhase.playing);
+    }
     _phase = phase;
     _syncScreenWake();
     notifyListeners();
+  }
+
+  void _finishBuffering({bool resumed = false}) {
+    final timer = _buffering;
+    if (timer == null) return;
+    _buffering = null;
+    _event(
+      PlaybackEvent.bufferingEnded,
+      elapsedMs: timer.elapsedMilliseconds,
+      resumed: resumed,
+    );
   }
 
   /// Awake while the viewer is waiting on or watching a stream; a paused,
@@ -1430,6 +1512,7 @@ final class FvpPlayer extends ChangeNotifier {
 
   @override
   void dispose() {
+    _finishBuffering();
     _disposed = true;
     ScreenWake.instance.release(this);
     _stopTicker();

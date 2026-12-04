@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../config/preferences.dart';
 import '../../../config/providers.dart';
 import '../../../playback/fvp_player.dart';
+import '../../shell/controllers/tabs_controller.dart';
 import 'account_section.dart';
 import 'yt_dlp_update_listener.dart';
 import 'playback_preferences_section.dart';
@@ -65,6 +66,16 @@ class SettingsView extends ConsumerWidget {
               value:
                   'The decoder actually opened is shown under each video. '
                   'FFmpeg there means software decoding.',
+            ),
+          ],
+        ),
+        SettingsSection(
+          title: 'Diagnostics',
+          children: [
+            OutlinedButton.icon(
+              onPressed: ref.read(tabsProvider.notifier).openAppLogs,
+              icon: const Icon(Icons.receipt_long_outlined),
+              label: const Text('Open app logs'),
             ),
           ],
         ),

@@ -26,10 +26,6 @@ final class TabsState {
 
   AppTab get active => tabs.firstWhere((tab) => tab.id == activeId);
 
-  /// The settings tab, if one is open. There is never more than one.
-  AppTab? get settings =>
-      tabs.where((tab) => tab.kind == TabKind.settings).firstOrNull;
-
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -54,15 +50,17 @@ final class TabsController extends Notifier<TabsState> {
 
   void open() => _append(AppTab.player(_nextId++));
 
-  /// Settings is a singleton: a second press is a request to go back to the
-  /// one already open, not to open another.
-  void openSettings() {
-    final existing = state.settings;
+  void openSettings() => _openUtility(TabKind.settings, AppTab.settings);
+
+  void openAppLogs() => _openUtility(TabKind.appLogs, AppTab.appLogs);
+
+  void _openUtility(TabKind kind, AppTab Function(int) create) {
+    final existing = state.tabs.where((tab) => tab.kind == kind).firstOrNull;
     if (existing != null) {
       select(existing.id);
       return;
     }
-    _append(AppTab.settings(_nextId++));
+    _append(create(_nextId++));
   }
 
   /// Switching tabs does not touch playback: a backgrounded tab keeps

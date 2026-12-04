@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/models/app_tab.dart';
 import '../../player/controllers/fullscreen_controller.dart';
+import '../../player/widgets/playback_log_dialog.dart';
 import '../../settings/widgets/settings_view.dart';
 import '../controllers/tabs_controller.dart';
 import 'tab_strip.dart';
@@ -54,6 +55,7 @@ class AppShell extends ConsumerWidget {
                   tabId: active.id,
                 ),
                 TabKind.settings => SettingsView(key: ValueKey(active.id)),
+                TabKind.appLogs => AppLogsView(key: ValueKey(active.id)),
               },
             ),
           ],

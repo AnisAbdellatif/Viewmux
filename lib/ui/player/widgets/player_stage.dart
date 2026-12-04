@@ -5,6 +5,7 @@ import '../../common/live_delivery_warning.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../config/providers.dart';
 import '../../../domain/models/media_ref.dart';
 import '../controllers/controls_controller.dart';
 import '../controllers/fullscreen_controller.dart';
@@ -12,9 +13,12 @@ import '../controllers/playback_controller.dart';
 import '../controllers/stats_controller.dart';
 import 'comments_toggle.dart';
 import 'playback_bar.dart';
+import 'playback_log_dialog.dart';
 import 'stats_panel.dart';
 import 'video_title_bar.dart';
 import 'video_surface.dart';
+
+enum _PlayerMenu { stats, log }
 
 /// The video with its controls floating over it.
 ///
@@ -80,7 +84,7 @@ class _PlayerStageState extends ConsumerState<PlayerStage> {
     // region, so without pinning it the controls read the pointer as gone and
     // fade out from under the menu — the same reason the quality menu pins.
     pin.pin(true);
-    final chose = await showMenu<bool>(
+    final chose = await showMenu<_PlayerMenu>(
       context: context,
       position: RelativeRect.fromRect(
         position & Size.zero,
@@ -88,15 +92,24 @@ class _PlayerStageState extends ConsumerState<PlayerStage> {
       ),
       items: [
         PopupMenuItem(
-          value: true,
+          value: _PlayerMenu.stats,
           child: Text(showing ? 'Hide stats for nerds' : 'Stats for nerds'),
+        ),
+        const PopupMenuItem(
+          value: _PlayerMenu.log,
+          child: Text('Playback log'),
         ),
       ],
     );
     if (!mounted) return;
     pin.pin(false);
-    if (chose ?? false) {
-      ref.read(statsVisibleProvider(widget.tabId).notifier).toggle();
+    switch (chose) {
+      case _PlayerMenu.stats:
+        ref.read(statsVisibleProvider(widget.tabId).notifier).toggle();
+      case _PlayerMenu.log:
+        await showPlaybackLog(context, ref.read(playbackLogProvider));
+      case null:
+        break;
     }
   }
 
