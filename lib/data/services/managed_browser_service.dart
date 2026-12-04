@@ -21,10 +21,14 @@ import 'package:crypto/crypto.dart';
 /// Nothing is bundled in the repository: a browser is far too large to vendor,
 /// and redistributing one raises questions that downloading does not.
 final class ManagedBrowserService {
-  ManagedBrowserService({Directory? profileDirectory})
-    : _profileDirectory = profileDirectory;
+  ManagedBrowserService({Directory? profileDirectory, Directory? homeDirectory})
+    : _profileDirectory = profileDirectory,
+      _homeDirectory = homeDirectory;
 
   final Directory? _profileDirectory;
+  final Directory? _homeDirectory;
+
+  static bool get _hasUnixPermissions => Platform.isMacOS || Platform.isLinux;
 
   /// The window opened by [openUrl], kept so [close] can end it.
   Process? _browser;
@@ -40,6 +44,7 @@ final class ManagedBrowserService {
   /// Where the browser and its profile live. Deliberately outside the app
   /// directory so an app update does not wipe a signed-in profile.
   Directory get home {
+    if (_homeDirectory case final directory?) return directory;
     final base =
         Platform.environment['LOCALAPPDATA'] ??
         Platform.environment['XDG_DATA_HOME'] ??
@@ -116,6 +121,42 @@ final class ManagedBrowserService {
   /// viewer's own.
   String get cookiesArgument => 'firefox:${profileDirectory.path}';
 
+  /// Protects an existing profile, including one just migrated from BetterYT.
+  Future<void> protectExistingProfile() async {
+    if (!_hasUnixPermissions) return;
+    await _protectDirectory(home, create: false);
+    await _protectDirectory(profileDirectory, create: false);
+  }
+
+  Future<void> _protectDirectory(
+    Directory directory, {
+    bool create = true,
+  }) async {
+    const failure = BrowserSetupException(
+      'Could not secure the managed browser directory.',
+    );
+    final path = directory.absolute.path.replaceFirst(RegExp(r'/+$'), '');
+    // A trailing slash or dot can make a no-follow lookup traverse a link.
+    if (path.isEmpty || path.endsWith('/.') || path.endsWith('/..')) {
+      throw failure;
+    }
+    try {
+      var type = await FileSystemEntity.type(path, followLinks: false);
+      if (type == FileSystemEntityType.notFound) {
+        if (!create) return;
+        await Directory(path).create(recursive: true);
+        type = await FileSystemEntity.type(path, followLinks: false);
+      }
+      if (type != FileSystemEntityType.directory) throw failure;
+      final result = await Process.run('/bin/chmod', ['700', path]);
+      if (result.exitCode != 0) throw failure;
+    } on FileSystemException {
+      throw failure;
+    } on ProcessException {
+      throw failure;
+    }
+  }
+
   /// Opens YouTube in the managed profile so the viewer can sign in.
   Future<void> openSignIn() => openUrl('https://www.youtube.com/');
 
@@ -127,6 +168,10 @@ final class ManagedBrowserService {
   /// `-no-remote` keeps this from being handed to an already-running instance,
   /// which would open a tab in their profile instead of ours.
   Future<void> openUrl(String url) async {
+    if (_hasUnixPermissions) {
+      if (_profileDirectory == null) await _protectDirectory(home);
+      await _protectDirectory(profileDirectory);
+    }
     // Zero setup: a missing browser is fetched on first use rather than
     // reported. Callers that can show progress install first themselves.
     if (executable == null && canInstall) await install();
@@ -134,7 +179,7 @@ final class ManagedBrowserService {
     if (binary == null) {
       throw const BrowserSetupException('The browser is not set up yet.');
     }
-    await profileDirectory.create(recursive: true);
+    if (!_hasUnixPermissions) await profileDirectory.create(recursive: true);
     await _writeProfilePrefs();
     final browser = await Process.start(binary, [
       '-no-remote',
@@ -207,7 +252,11 @@ user_pref("security.enterprise_roots.enabled", true);
         'LibreWolf or Firefox normally and it will be found.',
       );
     }
-    await home.create(recursive: true);
+    if (_hasUnixPermissions) {
+      await _protectDirectory(home);
+    } else {
+      await home.create(recursive: true);
+    }
     onStatus?.call('Looking up the latest LibreWolf version…');
     final version = await _latestVersion();
     final assetName = 'librewolf-$version-$_platformTag-$_assetKind';

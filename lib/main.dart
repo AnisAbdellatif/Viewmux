@@ -34,10 +34,16 @@ Future<void> main() async {
   // be warm so settings can be read synchronously.
   // Before the preference cache is created, since on Windows it moves the
   // file that cache is about to read.
+  final managedBrowser = ManagedBrowserService();
   LegacyDataMigration.run(
-    managedBrowserHome: ManagedBrowserService().home,
+    managedBrowserHome: managedBrowser.home,
     browserSentinel: Preferences.managedBrowser,
   );
+  try {
+    await managedBrowser.protectExistingProfile();
+  } on BrowserSetupException catch (error) {
+    debugPrint('Warning: $error');
+  }
 
   final windowService = WindowService();
   await windowService.initialize();
