@@ -2,52 +2,52 @@ import 'dart:math' as math;
 
 import 'media_track.dart';
 
-/// Per-tab read-ahead for recorded video. Live streams ignore it.
+/// Independent time and shared size limits for recorded video.
 final class CacheLimit {
-  const CacheLimit.time(Duration this.window) : megabytes = null;
-  const CacheLimit.size(int this.megabytes) : window = null;
-  const CacheLimit.unlimited() : window = null, megabytes = null;
+  const CacheLimit({this.window = defaultWindow, this.megabytes});
+
+  // Stored as the historical window; the forward limit is half of it.
+  static const defaultWindow = Duration(seconds: 30);
+  static const offeredWindows = [
+    defaultWindow,
+    Duration(minutes: 1),
+    Duration(minutes: 2),
+    Duration(minutes: 5),
+    Duration(minutes: 10),
+    null,
+  ];
+  static const offeredMegabytes = [50, 100, 250, 500, null];
 
   final Duration? window;
   final int? megabytes;
 
-  static const defaultLimit = CacheLimit.time(Duration(seconds: 30));
-  static const offered = [
-    defaultLimit,
-    CacheLimit.time(Duration(minutes: 1)),
-    CacheLimit.time(Duration(minutes: 2)),
-    CacheLimit.time(Duration(minutes: 5)),
-    CacheLimit.time(Duration(minutes: 10)),
-    CacheLimit.size(50),
-    CacheLimit.size(100),
-    CacheLimit.size(250),
-    CacheLimit.size(500),
-    CacheLimit.unlimited(),
-  ];
-
-  String get label => switch ((window, megabytes)) {
-    (_, final mb?) => '$mb MB (estimated)',
-    (final d?, _) when d.inSeconds % 60 != 0 => '${d.inSeconds} seconds',
-    (final d?, _) when d.inMinutes == 1 => '1 minute',
-    (final d?, _) => '${d.inMinutes} minutes',
-    _ => 'Unlimited',
+  static String timeLabel(Duration? window) => switch (window) {
+    null => 'Unlimited',
+    final d when d.inSeconds % 120 == 0 => '${d.inMinutes ~/ 2} minutes',
+    final d => '${(d ~/ 2).inSeconds} seconds',
   };
 
-  /// Null is unbounded. Time presets retain their historical forward half.
-  Duration? readAhead(VideoTrack? video, AudioTrack? audio) {
+  static String sizeLabel(int? mb) =>
+      mb == null ? 'Unlimited' : '$mb MB (estimated)';
+
+  /// Null is unbounded. Otherwise the tighter limit wins.
+  Duration? readAhead(VideoTrack? video, AudioTrack? audio, {int tabs = 1}) {
+    final time = window == null ? null : window! ~/ 2;
     final mb = megabytes;
-    if (mb == null) return window == null ? null : window! ~/ 2;
-    final videoKbps = _usableRate(video?.bitrateKbps);
-    // shortcut: use the default time without a video bitrate, until libmdk
-    // exposes a byte limit. Budget for separate audio even when it lacks a rate.
-    if (videoKbps == null) return defaultLimit.readAhead(null, null);
-    final audioKbps = audio == null ? 0 : _usableRate(audio.bitrateKbps) ?? 512;
-    return Duration(
+    if (mb == null) return time;
+    // shortcut: budget conservatively for missing rates until libmdk exposes
+    // a byte limit. Muxed video already includes its audio bitrate.
+    final videoKbps = _usableRate(video?.bitrateKbps) ?? 50000;
+    final audioKbps = audio == null || video?.hasAudio == true
+        ? 0
+        : _usableRate(audio.bitrateKbps) ?? 512;
+    final size = Duration(
       milliseconds: math.max(
         1,
-        (mb * 8000000 / (videoKbps + audioKbps)).floor(),
+        (mb * 8000000 / tabs / (videoKbps + audioKbps)).floor(),
       ),
     );
+    return time != null && time < size ? time : size;
   }
 
   static double? _usableRate(double? kbps) =>

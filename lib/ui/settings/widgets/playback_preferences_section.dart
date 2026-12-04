@@ -88,27 +88,54 @@ class PlaybackPreferencesSection extends ConsumerWidget {
         if (prefs.cookieSource == Preferences.cookieFileSource)
           const CookieFileField(),
         SettingsField(
-          label: 'Cache',
+          label: 'Cache time per video',
           hint:
-              'How much recorded video to read ahead per tab. MB presets use '
-              'the selected bitrate and do not cap total memory. If the video '
-              'bitrate is unknown, the default time applies. Only Unlimited '
-              'keeps video behind you, with no ceiling. Changes apply immediately; '
-              'live streams are unchanged.',
-          child: DropdownMenu<CacheLimit>(
-            initialSelection: prefs.cacheLimit,
+              'How far ahead each recorded video can buffer. The shared '
+              'size budget can shorten this. Live streams are unchanged.',
+          child: DropdownMenu<Duration>(
+            initialSelection: prefs.cacheLimit.window ?? Duration.zero,
             onSelected: (value) {
-              if (value != null) controller.setCacheLimit(value);
+              if (value != null) {
+                controller.setCacheTime(value == Duration.zero ? null : value);
+              }
             },
             textStyle: theme.textTheme.bodySmall,
             dropdownMenuEntries: [
-              if (!CacheLimit.offered.contains(prefs.cacheLimit))
+              for (final window in {
+                ...CacheLimit.offeredWindows,
+                prefs.cacheLimit.window,
+              })
                 DropdownMenuEntry(
-                  value: prefs.cacheLimit,
-                  label: prefs.cacheLimit.label,
+                  value: window ?? Duration.zero,
+                  label: CacheLimit.timeLabel(window),
                 ),
-              for (final limit in CacheLimit.offered)
-                DropdownMenuEntry(value: limit, label: limit.label),
+            ],
+          ),
+        ),
+        SettingsField(
+          label: 'Cache size across tabs',
+          hint:
+              'Estimated read-ahead budget shared by tabs with recorded '
+              'videos, including paused tabs. This does not cap total app '
+              'memory. Only when both limits are Unlimited can the cache '
+              'retain video you already watched.',
+          child: DropdownMenu<int>(
+            initialSelection: prefs.cacheLimit.megabytes ?? 0,
+            onSelected: (value) {
+              if (value != null) {
+                controller.setCacheSize(value == 0 ? null : value);
+              }
+            },
+            textStyle: theme.textTheme.bodySmall,
+            dropdownMenuEntries: [
+              for (final mb in {
+                ...CacheLimit.offeredMegabytes,
+                prefs.cacheLimit.megabytes,
+              })
+                DropdownMenuEntry(
+                  value: mb ?? 0,
+                  label: CacheLimit.sizeLabel(mb),
+                ),
             ],
           ),
         ),

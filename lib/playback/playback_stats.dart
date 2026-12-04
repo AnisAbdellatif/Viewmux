@@ -45,7 +45,7 @@ final class PlaybackStats {
     this.liveLag = Duration.zero,
     this.wallClockLatency,
     this.volume = 1,
-    this.cacheLimit = CacheLimit.defaultLimit,
+    this.cacheLimit = const CacheLimit(),
     this.readAheadLimit,
   });
 

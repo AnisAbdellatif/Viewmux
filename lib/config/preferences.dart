@@ -65,17 +65,17 @@ final class PreferencesController extends Notifier<Preferences> {
       audioLanguage: store.getString(PreferenceKeys.audioLanguage),
       cookieSource: store.getString(PreferenceKeys.cookieSource),
       cookieFile: store.getString(PreferenceKeys.cookieFile),
-      cacheLimit: switch ((
-        store.getInt(PreferenceKeys.cacheMegabytes),
-        store.getInt(PreferenceKeys.cacheSeconds),
-      )) {
-        (final mb?, _) when mb > 0 && mb <= 500 => CacheLimit.size(mb),
-        (_, 0) => const CacheLimit.unlimited(),
-        (_, final seconds?) when seconds > 0 => CacheLimit.time(
-          Duration(seconds: seconds),
-        ),
-        _ => CacheLimit.defaultLimit,
-      },
+      cacheLimit: CacheLimit(
+        window: switch (store.getInt(PreferenceKeys.cacheSeconds)) {
+          0 => null,
+          final seconds? when seconds > 0 => Duration(seconds: seconds),
+          _ => CacheLimit.defaultWindow,
+        },
+        megabytes: switch (store.getInt(PreferenceKeys.cacheMegabytes)) {
+          final mb? when mb > 0 && mb <= 500 => mb,
+          _ => null,
+        },
+      ),
       // Zero is a real choice here, so absent is the only thing that means
       // "not set" — unlike cacheSeconds, where zero means unlimited.
       startBuffer: switch (store.getInt(PreferenceKeys.startBufferMs)) {
@@ -148,16 +148,28 @@ final class PreferencesController extends Notifier<Preferences> {
   /// `PlaybackController` watches it — because a cache size is a knob you turn
   /// while watching something stutter, not one you set and then reopen a video
   /// to test.
-  Future<void> setCacheLimit(CacheLimit value) async {
-    state = state.copyWith(cacheLimit: value);
+  Future<void> setCacheTime(Duration? window) async {
+    state = state.copyWith(
+      cacheLimit: CacheLimit(
+        window: window,
+        megabytes: state.cacheLimit.megabytes,
+      ),
+    );
+    await ref
+        .read(sharedPreferencesProvider)
+        .setInt(PreferenceKeys.cacheSeconds, window?.inSeconds ?? 0);
+  }
+
+  Future<void> setCacheSize(int? megabytes) async {
+    final window = state.cacheLimit.window;
+    state = state.copyWith(
+      cacheLimit: CacheLimit(window: window, megabytes: megabytes),
+    );
     final store = ref.read(sharedPreferencesProvider);
-    if (value.megabytes case final mb?) {
-      await store.setInt(PreferenceKeys.cacheMegabytes, mb);
+    if (megabytes == null) {
+      await store.remove(PreferenceKeys.cacheMegabytes);
     } else {
-      await Future.wait([
-        store.setInt(PreferenceKeys.cacheSeconds, value.window?.inSeconds ?? 0),
-        store.remove(PreferenceKeys.cacheMegabytes),
-      ]);
+      await store.setInt(PreferenceKeys.cacheMegabytes, megabytes);
     }
   }
 

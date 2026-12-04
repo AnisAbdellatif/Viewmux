@@ -31,6 +31,7 @@ import '../domain/models/kick_account.dart';
 import '../domain/models/kick_follow.dart';
 import '../domain/models/preferences.dart';
 import '../playback/fvp_player.dart';
+import '../playback/shared_cache_budget.dart';
 import '../ui/auth/controllers/kick_auth_controller.dart';
 import 'preferences.dart';
 
@@ -242,16 +243,24 @@ final videoRepositoryProvider = Provider<VideoRepository>(
   ),
 );
 
+final _sharedCacheBudgetProvider = Provider((ref) => SharedCacheBudget());
+
 /// One player per tab. libmdk holds native resources, so a tab that is closed
 /// must have its provider invalidated — see `TabsController.close`.
 final fvpPlayerProvider = Provider.family<FvpPlayer, int>((ref, tabId) {
   // read, not watch: the preference is the volume a *new* tab starts at, so
   // changing it later must not tear down players that are already running.
-  final player = FvpPlayer()
-    ..volume = ref.read(preferencesProvider).defaultVolume
+  final prefs = ref.read(preferencesProvider);
+  final player = FvpPlayer(ref.watch(_sharedCacheBudgetProvider))
+    ..volume = prefs.defaultVolume
+    ..cacheLimit = prefs.cacheLimit
     // PlaybackController keeps this current; set here too so a video opened
     // before that controller is built still honours it.
-    ..hardwareDecoding = ref.read(preferencesProvider).hardwareDecoding;
+    ..hardwareDecoding = prefs.hardwareDecoding;
+  ref.listen(
+    preferencesProvider.select((p) => p.cacheLimit),
+    (_, limit) => player.cacheLimit = limit,
+  );
   ref.onDispose(player.dispose);
   return player;
 });

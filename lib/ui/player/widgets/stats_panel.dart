@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../domain/models/cache_limit.dart';
 import '../../../playback/playback_stats.dart';
 import '../controllers/playback_controller.dart';
 import '../controllers/stats_controller.dart';
@@ -248,7 +249,9 @@ class _StatsPanelState extends ConsumerState<StatsPanel> {
   }
 
   static String _cache(PlaybackStats stats) => [
-    stats.cacheLimit.label,
+    if (stats.cacheLimit.megabytes case final mb?)
+      '${CacheLimit.sizeLabel(mb)} across tabs',
+    if (stats.readAheadLimit == null) 'Unlimited',
     if (stats.readAheadLimit case final ahead?) '${_seconds(ahead)} forward',
   ].join(' · ');
 

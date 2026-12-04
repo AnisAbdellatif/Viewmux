@@ -16,7 +16,7 @@ final class Preferences {
     this.audioLanguage,
     this.cookieSource,
     this.cookieFile,
-    this.cacheLimit = CacheLimit.defaultLimit,
+    this.cacheLimit = const CacheLimit(),
     this.startBuffer = defaultStartBuffer,
     this.kickLatencyTarget = defaultKickLatencyTarget,
     this.kickLowLatency = true,

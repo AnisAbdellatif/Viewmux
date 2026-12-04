@@ -12,6 +12,7 @@ import '../domain/models/preferences.dart';
 import '../domain/models/resolved_video.dart';
 import 'playback_stats.dart';
 import 'screen_wake.dart';
+import 'shared_cache_budget.dart';
 
 /// What the player is currently doing, for the UI to switch on.
 enum PlaybackPhase { idle, opening, buffering, playing, paused, ended, failed }
@@ -25,7 +26,7 @@ enum PlaybackPhase { idle, opening, buffering, playing, paused, ended, failed }
 /// as an extra source for [mdk.MediaType.audio], which plays both together at
 /// full quality.
 final class FvpPlayer extends ChangeNotifier {
-  FvpPlayer() {
+  FvpPlayer(this._sharedCacheBudget) {
     _configureGlobals();
     _attach();
   }
@@ -173,7 +174,9 @@ final class FvpPlayer extends ChangeNotifier {
   Duration _duration = Duration.zero;
   Duration _buffered = Duration.zero;
   List<CachedRange> _bufferedRanges = const [];
-  CacheLimit _cacheLimit = CacheLimit.defaultLimit;
+  final SharedCacheBudget _sharedCacheBudget;
+  int _cacheTabs = 1;
+  CacheLimit _cacheLimit = const CacheLimit();
   int _readAheadMs = 0;
   Duration _effectiveStartBuffer = Preferences.defaultStartBuffer;
   Duration _startBuffer = Preferences.defaultStartBuffer;
@@ -287,6 +290,12 @@ final class FvpPlayer extends ChangeNotifier {
     if (value == _cacheLimit) return;
     _cacheLimit = value;
     _applyCachePolicy();
+  }
+
+  void _updateCacheShare(int tabs) {
+    if (_cacheTabs == tabs) return;
+    _cacheTabs = tabs;
+    if (_cacheLimit.megabytes != null) _applyCachePolicy();
   }
 
   /// How much must be held before decoding starts. Applies to what is
@@ -663,6 +672,7 @@ final class FvpPlayer extends ChangeNotifier {
     // The player is new every open, so it starts on libmdk's defaults and the
     // policy has to be reapplied rather than assumed to have survived. Same
     // for the speed, which a quality switch would otherwise silently drop.
+    _sharedCacheBudget.update(_updateCacheShare, holdsVideo: !video.isLive);
     _applyCachePolicy();
     if (!video.isLive && _playbackRate != 1) {
       player.playbackRate = _playbackRate;
@@ -745,10 +755,7 @@ final class FvpPlayer extends ChangeNotifier {
       return;
     }
 
-    final readAhead = _cacheLimit.readAhead(
-      _track,
-      _track?.hasAudio == true ? null : _audio,
-    );
+    final readAhead = _cacheLimit.readAhead(_track, _audio, tabs: _cacheTabs);
     var maxMs = readAhead?.inMilliseconds ?? 0;
     if (_background) {
       final limit = _backgroundReadAhead.inMilliseconds;
@@ -997,6 +1004,7 @@ final class FvpPlayer extends ChangeNotifier {
     _player.state = mdk.PlaybackState.stopped;
     _stopTicker();
     _video = null;
+    _sharedCacheBudget.update(_updateCacheShare, holdsVideo: false);
     _track = null;
     _audio = null;
     _position = Duration.zero;
@@ -1392,6 +1400,7 @@ final class FvpPlayer extends ChangeNotifier {
       subscription.cancel();
     }
     _discard(_player);
+    _sharedCacheBudget.update(_updateCacheShare, holdsVideo: false);
     super.dispose();
   }
 }
