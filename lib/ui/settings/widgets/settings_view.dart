@@ -8,7 +8,10 @@ import '../../../config/providers.dart';
 import '../../../playback/fvp_player.dart';
 import '../../shell/controllers/tabs_controller.dart';
 import 'account_section.dart';
-import 'yt_dlp_update_listener.dart';
+import '../controllers/librewolf_update_controller.dart';
+import '../controllers/managed_browser_controller.dart';
+import '../controllers/yt_dlp_update_controller.dart';
+import 'tool_update_listener.dart';
 import 'playback_preferences_section.dart';
 import 'settings_layout.dart';
 
@@ -46,9 +49,28 @@ class SettingsView extends ConsumerWidget {
             ),
             if (ytDlp.executable case final path?)
               SettingsRow(label: 'Path', value: path, monospace: true),
-            const YtDlpUpdateRow(),
+            ToolUpdateRow(
+              name: 'yt-dlp',
+              provider: ytDlpUpdateProvider,
+              onCheck: ref.read(ytDlpUpdateProvider.notifier).check,
+              onInstall: ref.read(ytDlpUpdateProvider.notifier).install,
+            ),
           ],
         ),
+        if (ref.watch(managedBrowserProvider).installed &&
+            ref.read(managedBrowserServiceProvider).isManagedInstalled)
+          SettingsSection(
+            title: 'Browser (LibreWolf)',
+            children: [
+              ToolUpdateRow(
+                name: 'LibreWolf',
+                source: 'librewolf.dev',
+                provider: libreWolfUpdateProvider,
+                onCheck: ref.read(libreWolfUpdateProvider.notifier).check,
+                onInstall: ref.read(libreWolfUpdateProvider.notifier).install,
+              ),
+            ],
+          ),
         SettingsSection(
           title: 'Playback',
           children: [

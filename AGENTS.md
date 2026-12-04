@@ -879,14 +879,23 @@ run under libmdk, so say so rather than implying the gains are measured.
   the path rather than the cap; transfers under 128 KiB or 50 ms are ignored.
   `bytes` includes read-ahead.
 
-**yt-dlp ships in the macOS app and can be updated in-app.** The Xcode phase
-"Bundle yt-dlp" copies `tool/yt-dlp_macos` (fetched and checksummed by
-`tool/fetch_ytdlp.sh`, git-ignored) to `Contents/MacOS/yt-dlp`. `YtDlpUpdater`
-puts newer releases in `<home>/yt-dlp/` (beside the managed browser, outside the
-app) and `YtDlpService` prefers that copy; it is not version-compared with the
-bundled one. `YtDlpUpdateController` checks once per launch and on demand, never
-on a timer. Unverified: that the hardened-runtime signature `sign-macos.sh` puts
-on the bundled binary lets its PyInstaller payload load.
+**yt-dlp and LibreWolf are downloaded, not bundled, and kept current in-app.**
+Nothing is shipped in any app bundle (the macOS "Bundle yt-dlp" build phase and
+`tool/fetch_ytdlp.sh` are gone). Both live under `ManagedBrowserService.home`:
+yt-dlp in `<home>/yt-dlp/`, LibreWolf in `<home>/librewolf/` with its release
+tag in `<home>/librewolf.version` (beside the install directory, so replacing
+the browser leaves the profile alone). `YtDlpService` prefers the managed copy.
+`ToolUpdateListener` (in `MaterialApp.builder`, dialog through `navigatorKey`)
+asks once, in a dialog, whether to download yt-dlp when none is found anywhere;
+a refusal is stored as `tools.ytDlpDeclined` and not asked again, and Settings
+still offers the download. `YtDlpUpdateController` and
+`LibreWolfUpdateController` check at launch and every `toolCheckInterval` (6 h),
+and announce a release once with an Update button; nothing installs without a
+click except the first-run accept. LibreWolf is only checked while the managed
+copy is installed (a browser the viewer had is theirs), and an install that
+predates the version file counts as "unknown" and is offered one update.
+Unverified: that the hardened-runtime signature on a downloaded yt-dlp lets its
+PyInstaller payload run on macOS, and the LibreWolf update path on Windows/Linux.
 
 **Adding a site** (Twitch, most likely): add a `MediaSite` value, teach
 `MediaLink` its links and `MediaRef.pageUrl` its pages, and add a branch in

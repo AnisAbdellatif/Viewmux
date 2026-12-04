@@ -20,7 +20,7 @@ import 'ui/kick/kick_data.dart';
 import 'ui/kick/kick_tracker_controller.dart';
 import 'ui/kick/rewards/kick_rewards_data.dart';
 import 'ui/kick/rewards/kick_rewards_widgets.dart';
-import 'ui/settings/widgets/yt_dlp_update_listener.dart';
+import 'ui/settings/widgets/tool_update_listener.dart';
 import 'ui/shell/widgets/app_shell.dart';
 
 Future<void> main() async {
@@ -116,6 +116,9 @@ Future<void> main() async {
   );
 }
 
+/// Lets [ToolUpdateListener], which sits above the navigator, open a dialog.
+final _navigatorKey = GlobalKey<NavigatorState>();
+
 class ViewmuxApp extends StatelessWidget {
   const ViewmuxApp({super.key});
 
@@ -123,13 +126,15 @@ class ViewmuxApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Viewmux',
+      navigatorKey: _navigatorKey,
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorSchemeSeed: const Color(0xFFCC2B36),
         brightness: Brightness.dark,
       ),
-      builder: (context, child) =>
-          KickRewardsListener(child: YtDlpUpdateListener(child: child!)),
+      builder: (context, child) => KickRewardsListener(
+        child: ToolUpdateListener(navigatorKey: _navigatorKey, child: child!),
+      ),
       home: const AppShell(),
     );
   }

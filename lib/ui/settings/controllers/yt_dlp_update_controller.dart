@@ -1,71 +1,36 @@
-import 'package:flutter/foundation.dart';
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../config/providers.dart';
 import '../../../data/services/yt_dlp_updater.dart';
 import '../../../domain/models/playback_event.dart';
+import 'tool_update_state.dart';
 
-enum YtDlpUpdatePhase {
-  idle,
-  checking,
-  upToDate,
-  available,
-  installing,
-  failed,
-}
+/// Checks at launch (the listener at the app root keeps this alive), every
+/// [toolCheckInterval] after that, and on demand from Settings. A failed check
+/// is silent: being offline is not worth a prompt.
+/// How often a long-running session looks for a newer tool. A stale yt-dlp
+/// fails quietly, so waiting for the next launch is too long; a release feed
+/// does not mind a request every few hours.
+const toolCheckInterval = Duration(hours: 6);
 
-@immutable
-final class YtDlpUpdateState {
-  const YtDlpUpdateState({
-    this.phase = YtDlpUpdatePhase.idle,
-    this.installed,
-    this.latest,
-    this.progress,
-    this.error,
-  });
-
-  final YtDlpUpdatePhase phase;
-
-  /// Null when no yt-dlp was found at all.
-  final String? installed;
-  final String? latest;
-
-  /// 0..1 while installing, null when the size is unknown.
-  final double? progress;
-  final String? error;
-
-  YtDlpUpdateState copyWith({
-    YtDlpUpdatePhase? phase,
-    String? installed,
-    String? latest,
-    double? progress,
-    String? error,
-  }) => YtDlpUpdateState(
-    phase: phase ?? this.phase,
-    installed: installed ?? this.installed,
-    latest: latest ?? this.latest,
-    progress: progress,
-    error: error,
-  );
-}
-
-/// Checks once per launch (the listener at the app root keeps this alive) and
-/// on demand from Settings — never on a timer. A failed check is silent at
-/// launch: being offline is not worth a prompt.
-final class YtDlpUpdateController extends Notifier<YtDlpUpdateState> {
+final class YtDlpUpdateController extends Notifier<ToolUpdateState> {
   @override
-  YtDlpUpdateState build() {
+  ToolUpdateState build() {
     // `build` may not set state, so the first check starts after it returns.
     Future.microtask(check);
-    return const YtDlpUpdateState();
+    final timer = Timer.periodic(toolCheckInterval, (_) => check());
+    ref.onDispose(timer.cancel);
+    return const ToolUpdateState();
   }
 
   Future<void> check() async {
-    if (state.phase == YtDlpUpdatePhase.checking ||
-        state.phase == YtDlpUpdatePhase.installing) {
+    if (state.phase == ToolUpdatePhase.checking ||
+        state.phase == ToolUpdatePhase.installing) {
       return;
     }
-    state = state.copyWith(phase: YtDlpUpdatePhase.checking);
+    state = state.copyWith(phase: ToolUpdatePhase.checking);
     try {
       final binary = ref.read(ytDlpServiceProvider).executable;
       final installed = binary == null
@@ -75,10 +40,8 @@ final class YtDlpUpdateController extends Notifier<YtDlpUpdateState> {
       if (!ref.mounted) return;
       final outdated =
           installed == null || YtDlpUpdater.isNewer(latest, installed);
-      state = YtDlpUpdateState(
-        phase: outdated
-            ? YtDlpUpdatePhase.available
-            : YtDlpUpdatePhase.upToDate,
+      state = ToolUpdateState(
+        phase: outdated ? ToolUpdatePhase.available : ToolUpdatePhase.upToDate,
         installed: installed,
         latest: latest,
       );
@@ -87,8 +50,8 @@ final class YtDlpUpdateController extends Notifier<YtDlpUpdateState> {
       ref
           .read(playbackLogProvider)
           .record(null, PlaybackEvent.ytDlpCheckFailed);
-      state = YtDlpUpdateState(
-        phase: YtDlpUpdatePhase.failed,
+      state = ToolUpdateState(
+        phase: ToolUpdatePhase.failed,
         installed: state.installed,
         error: e is YtDlpUpdateException ? e.message : '$e',
       );
@@ -97,8 +60,8 @@ final class YtDlpUpdateController extends Notifier<YtDlpUpdateState> {
 
   Future<void> install() async {
     final latest = state.latest;
-    if (latest == null || state.phase == YtDlpUpdatePhase.installing) return;
-    state = state.copyWith(phase: YtDlpUpdatePhase.installing);
+    if (latest == null || state.phase == ToolUpdatePhase.installing) return;
+    state = state.copyWith(phase: ToolUpdatePhase.installing);
     try {
       await ref
           .read(ytDlpUpdaterProvider)
@@ -112,8 +75,8 @@ final class YtDlpUpdateController extends Notifier<YtDlpUpdateState> {
       // The service caches the path it found; rebuilding it picks up the new copy.
       ref.invalidate(ytDlpServiceProvider);
       ref.read(playbackLogProvider).record(null, PlaybackEvent.ytDlpUpdated);
-      state = YtDlpUpdateState(
-        phase: YtDlpUpdatePhase.upToDate,
+      state = ToolUpdateState(
+        phase: ToolUpdatePhase.upToDate,
         installed: latest,
         latest: latest,
       );
@@ -122,8 +85,8 @@ final class YtDlpUpdateController extends Notifier<YtDlpUpdateState> {
       ref
           .read(playbackLogProvider)
           .record(null, PlaybackEvent.ytDlpUpdateFailed);
-      state = YtDlpUpdateState(
-        phase: YtDlpUpdatePhase.failed,
+      state = ToolUpdateState(
+        phase: ToolUpdatePhase.failed,
         installed: state.installed,
         latest: latest,
         error: e is YtDlpUpdateException ? e.message : '$e',
@@ -133,6 +96,6 @@ final class YtDlpUpdateController extends Notifier<YtDlpUpdateState> {
 }
 
 final ytDlpUpdateProvider =
-    NotifierProvider<YtDlpUpdateController, YtDlpUpdateState>(
+    NotifierProvider<YtDlpUpdateController, ToolUpdateState>(
       YtDlpUpdateController.new,
     );

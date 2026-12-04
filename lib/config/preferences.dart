@@ -27,6 +27,8 @@ abstract final class PreferenceKeys {
   static const maxMbps = 'playback.kickMaxMbps';
   static const kickFollows = 'kick.follows';
   static const kickTrackerStats = 'kick.trackerStats';
+  // Not a setting: remembers that the first-run yt-dlp download was refused.
+  static const ytDlpDeclined = 'tools.ytDlpDeclined';
 
   static const all = {
     maxHeight,
@@ -44,6 +46,7 @@ abstract final class PreferenceKeys {
     maxMbps,
     kickFollows,
     kickTrackerStats,
+    ytDlpDeclined,
     PlaybackLog.key,
   };
 }
