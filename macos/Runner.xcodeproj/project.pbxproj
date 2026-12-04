@@ -213,7 +213,6 @@
 				33CC10EB2044A3C60003C045 /* Resources */,
 				33CC110E2044A8840003C045 /* Bundle Framework */,
 				3399D490228B24CF009A79C7 /* ShellScript */,
-				A7D0C1E52B9F4A6100C0FFEE /* Bundle yt-dlp */,
 			);
 			buildRules = (
 			);
@@ -339,25 +338,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "\"$FLUTTER_ROOT\"/packages/flutter_tools/bin/macos_assemble.sh && touch Flutter/ephemeral/tripwire";
-		};
-		A7D0C1E52B9F4A6100C0FFEE /* Bundle yt-dlp */ = {
-			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputFileListPaths = (
-			);
-			inputPaths = (
-			);
-			name = "Bundle yt-dlp";
-			outputFileListPaths = (
-			);
-			outputPaths = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "# Runs before Xcode signs the bundle. A failed fetch only warns: the app then\n# finds yt-dlp on PATH or offers to download it itself.\nsrc=\"$SRCROOT/../tool/yt-dlp_macos\"\n[ \"$CONFIGURATION\" = Debug ] && [ -x \"$src\" ] || \"$SRCROOT/../tool/fetch_ytdlp.sh\" || echo \"warning: yt-dlp was not bundled\"\n[ -x \"$src\" ] && cp -f \"$src\" \"$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/yt-dlp\"\nexit 0\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

@@ -109,6 +109,21 @@ final class ManagedBrowserService {
 
   bool get isInstalled => executable != null;
 
+  /// Our own downloaded copy, as opposed to a browser the viewer already had.
+  bool get isManagedInstalled => _managedExecutables().isNotEmpty;
+
+  /// Beside the install directory, not in it: [install] replaces that whole
+  /// directory, and the profile next to it must survive an update.
+  File get _versionFile => File('${home.path}/librewolf.version');
+
+  /// The release tag of the managed copy, or null when it is not installed or
+  /// predates this file — the caller then offers an update once.
+  String? get installedVersion {
+    if (!isManagedInstalled || !_versionFile.existsSync()) return null;
+    final version = _versionFile.readAsStringSync().trim();
+    return version.isEmpty ? null : version;
+  }
+
   /// True once the profile holds a cookie database — as close to "signed in"
   /// as can be told without reading the cookies themselves.
   bool get hasProfile =>
@@ -258,7 +273,7 @@ user_pref("security.enterprise_roots.enabled", true);
       await home.create(recursive: true);
     }
     onStatus?.call('Looking up the latest LibreWolf version…');
-    final version = await _latestVersion();
+    final version = await latestVersion();
     final assetName = 'librewolf-$version-$_platformTag-$_assetKind';
     final assetUrl = '$_downloadHost/$version/$assetName';
     final archive = File('${home.path}/$assetName');
@@ -270,19 +285,21 @@ user_pref("security.enterprise_roots.enabled", true);
       onStatus?.call('Verifying the download…');
       await _verify(Uri.parse('$assetUrl.sha256sum'), archive);
 
+      // An open window holds its files, and Windows refuses to delete them.
+      await close();
       if (await _installDirectory.exists()) {
         await _installDirectory.delete(recursive: true);
       }
       await _installDirectory.create(recursive: true);
       onStatus?.call('Unpacking the browser…');
       await _unpack(archive);
-      onStatus?.call('Browser ready.');
-
       if (_managedExecutables().isEmpty) {
         throw const BrowserSetupException(
           'The archive unpacked but no browser executable was found inside it.',
         );
       }
+      await _versionFile.writeAsString(version);
+      onStatus?.call('Browser ready.');
     } finally {
       if (await archive.exists()) await archive.delete();
     }
@@ -374,9 +391,11 @@ user_pref("security.enterprise_roots.enabled", true);
     if (await profileDirectory.exists()) {
       await profileDirectory.delete(recursive: true);
     }
+    if (await _versionFile.exists()) await _versionFile.delete();
   }
 
-  Future<String> _latestVersion() async {
+  /// The newest release tag, e.g. `147.0.1-1`.
+  Future<String> latestVersion() async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 20);
     try {

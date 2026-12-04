@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:viewmux/ui/settings/controllers/tool_update_state.dart';
 import 'package:viewmux/ui/settings/controllers/yt_dlp_update_controller.dart';
 import 'package:viewmux/config/preferences.dart';
 import 'package:viewmux/domain/models/kick_account.dart';
@@ -108,8 +109,8 @@ List<Override> _settingsOverrides({
   ytDlpServiceProvider.overrideWithValue(YtDlpService(executable: '/bin/sh')),
   // Injected so the view never asks GitHub for the latest release.
   ytDlpUpdateProvider.overrideWithBuild(
-    (ref, n) => const YtDlpUpdateState(
-      phase: YtDlpUpdatePhase.upToDate,
+    (ref, n) => const ToolUpdateState(
+      phase: ToolUpdatePhase.upToDate,
       installed: '2026.11.23',
       latest: '2026.11.23',
     ),

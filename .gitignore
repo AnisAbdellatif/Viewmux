@@ -53,10 +53,6 @@ oauth_client.json
 # Scratch copies of the Linux build made under WSL, if one is ever placed here.
 /viewmux-build/
 
-# yt-dlp binaries under tool/ ARE committed on purpose — both platforms need a
-# pinned version and a distro package is not a substitute. See the README.
-# They are ~56 MB together, so if updating them often becomes a habit, move
-# them to Git LFS rather than growing history by that much each time.
 
 # tokenade — per-project cache / scaffold flag / dedup refs
 .tokenade/
@@ -92,6 +88,3 @@ graphify-out/*.html
 .kamal/kit.local.env
 test/golden/failures/
 
-# macOS yt-dlp is fetched by tool/fetch_ytdlp.sh and bundled by the Xcode build.
-tool/yt-dlp_macos
-tool/yt-dlp_macos.part

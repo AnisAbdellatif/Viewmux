@@ -79,11 +79,6 @@ final class YtDlpService {
       ?_configuredExecutable,
       if (_definedPath.isNotEmpty) _definedPath,
       ?managedExecutable,
-      // The copies checked in under tool/, which is what makes
-      // `flutter run` work from the project root. Both platforms have
-      // one, pinned to the same version — a distro package is not an
-      // acceptable substitute; see the README on what a stale one costs.
-      if (Platform.isWindows) 'tool\\yt-dlp.exe' else 'tool/yt-dlp',
       // Beside the app, where a distributed build should carry it.
       if (Platform.isWindows)
         '${File(Platform.resolvedExecutable).parent.path}\\yt-dlp.exe'
