@@ -84,7 +84,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage> {
               avatarUrl: status?.avatarUrl,
               live: false,
               subtitle: 'Offline',
-              actions: openOnKickButton(kickUrl),
+              actions: [openOnKickButton(kickUrl)],
             )
           : stream == null
           ? const SizedBox.shrink()
@@ -93,7 +93,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage> {
               name: stream.name,
               title: stream.title,
               avatarUrl: stream.avatarUrl,
-              actions: openOnKickButton(kickUrl),
+              actions: [openOnKickButton(kickUrl)],
             ),
       stats: KickTrackerSection(slug: slug),
       videos: KickVideosSection(

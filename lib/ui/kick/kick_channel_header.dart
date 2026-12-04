@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,7 +26,9 @@ class KickChannelHeader extends ConsumerWidget {
   final String name;
   final String title;
   final String? avatarUrl;
-  final Widget actions;
+
+  /// Laid out by the header, which wraps them; keep each one a single widget.
+  final List<Widget> actions;
 
   /// False on an offline channel or a past broadcast: no LIVE badge, no viewer
   /// count, and [title] is not replaced by the live title.
@@ -32,6 +36,10 @@ class KickChannelHeader extends ConsumerWidget {
 
   /// A muted line under the title (`Offline`, `Past broadcast`).
   final String? subtitle;
+
+  /// Content width from which the actions sit beside the text rather than
+  /// under it; below it the header is a single column.
+  static const wideFrom = 720.0;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -94,7 +102,7 @@ class KickChannelHeader extends ConsumerWidget {
     );
 
     final left = Row(
-      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         avatar,
         const SizedBox(width: 16),
@@ -129,37 +137,15 @@ class KickChannelHeader extends ConsumerWidget {
                 Text(shownTitle, maxLines: 2, overflow: TextOverflow.ellipsis),
               if (subtitle case final s?)
                 Text(s, style: const TextStyle(color: kickMuted)),
-              if (session != null)
+              if (session?.category case final category?)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      if (session.category case final category?)
-                        Text(
-                          category,
-                          style: const TextStyle(
-                            color: kickGreen,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      for (final tag in [?session.language, ...session.tags])
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: kickSurface,
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 5,
-                            ),
-                            child: Text(tag),
-                          ),
-                        ),
-                    ],
+                  child: Text(
+                    category,
+                    style: const TextStyle(
+                      color: kickGreen,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
             ],
@@ -168,16 +154,44 @@ class KickChannelHeader extends ConsumerWidget {
       ],
     );
 
-    final right = Column(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      mainAxisSize: MainAxisSize.min,
+    // On a row of its own under the whole header, small, so a channel with
+    // many tags does not push the name and the actions apart.
+    final tagList = [?session?.language, ...?session?.tags];
+    final tags = tagList.isEmpty
+        ? null
+        : Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              for (final tag in tagList)
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: kickSurface,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    child: Text(tag, style: const TextStyle(fontSize: 12)),
+                  ),
+                ),
+            ],
+          );
+
+    // Built per layout below: wide puts the actions above the viewer line and
+    // right-aligns both; narrow puts them under the text, left-aligned.
+    Widget viewers(WrapAlignment alignment) => Wrap(
+      alignment: alignment,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 16,
       children: [
-        actions,
-        const SizedBox(height: 12),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (live) ...[
+        if (live)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
               const Icon(Icons.groups, size: 18, color: kickGreen),
               const SizedBox(width: 6),
               Text(
@@ -190,37 +204,86 @@ class KickChannelHeader extends ConsumerWidget {
                 ),
               ),
               const Text(' watching'),
-              const SizedBox(width: 16),
             ],
-            IconButton(
-              tooltip: 'Copy channel link',
-              icon: const Icon(Icons.share_outlined, size: 20),
-              onPressed: () async {
-                await Clipboard.setData(
-                  ClipboardData(text: 'https://kick.com/$slug'),
-                );
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Channel link copied')),
-                  );
-                }
-              },
-            ),
-          ],
+          ),
+        IconButton(
+          tooltip: 'Copy channel link',
+          icon: const Icon(Icons.share_outlined, size: 20),
+          onPressed: () async {
+            await Clipboard.setData(
+              ClipboardData(text: 'https://kick.com/$slug'),
+            );
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Channel link copied')),
+              );
+            }
+          },
         ),
       ],
     );
 
+    Widget buttons(WrapAlignment alignment) => Wrap(
+      alignment: alignment,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      runSpacing: 8,
+      children: actions,
+    );
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
-      // Content-driven: the actions drop below the title only when both
-      // do not fit on one line, so no width breakpoint is needed.
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.start,
-        runSpacing: 16,
-        spacing: 16,
-        children: [left, right],
+      // A fixed switch on the width actually available, not on what the
+      // content happens to measure: the text is greedy (a long title takes any
+      // width it is offered), so a content-driven Wrap dropped the actions
+      // below the title long before the row was really full, and a fixed-width
+      // action row overflowed once the column got narrow.
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          LayoutBuilder(
+            builder: (context, box) {
+              if (box.maxWidth < wideFrom) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    left,
+                    const SizedBox(height: 12),
+                    viewers(WrapAlignment.start),
+                    if (actions.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      buttons(WrapAlignment.start),
+                    ],
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: left),
+                  const SizedBox(width: 16),
+                  // Never more than about half, so the name keeps room; the
+                  // buttons wrap onto a second line inside this if they must.
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: math.min(box.maxWidth * 0.55, 480),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (actions.isNotEmpty) buttons(WrapAlignment.end),
+                        if (actions.isNotEmpty) const SizedBox(height: 12),
+                        viewers(WrapAlignment.end),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+          if (tags != null) ...[const SizedBox(height: 10), tags],
+        ],
       ),
     );
   }

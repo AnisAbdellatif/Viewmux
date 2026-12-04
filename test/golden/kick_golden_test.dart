@@ -350,14 +350,11 @@ void main() {
     title: title,
     live: live,
     subtitle: subtitle,
-    actions: Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 8,
-      children: [
-        if (live) const Text('12.5K viewers'),
-        FilledButton(onPressed: () {}, child: const Text('Follow')),
-      ],
-    ),
+    actions: [
+      FilledButton(onPressed: () {}, child: const Text('Follow')),
+      FilledButton(onPressed: () {}, child: const Text('Gift Subs')),
+      FilledButton(onPressed: () {}, child: const Text('Subscribe')),
+    ],
   );
 
   testWidgets('KickChannelHeader, live verified', (tester) async {
@@ -365,7 +362,49 @@ void main() {
       tester,
       'kick_channel_header_live',
       Padding(padding: const EdgeInsets.all(16), child: header()),
-      size: const Size(900, 160),
+      size: const Size(900, 240),
+      overrides: [
+        kickLiveStatusProvider('xqc').overrideWith(
+          (ref) => Stream.value(
+            const KickChannelStatus(
+              slug: 'xqc',
+              name: 'xQc',
+              verified: true,
+              live: _live,
+            ),
+          ),
+        ),
+      ],
+    );
+  });
+
+  testWidgets('KickChannelHeader, narrow and mid widths', (tester) async {
+    await expectGolden(
+      tester,
+      'kick_channel_header_narrow',
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        spacing: 16,
+        children: [
+          SizedBox(
+            width: 360,
+            child: header(
+              title:
+                  'A very long stream title that must wrap onto a second line',
+            ),
+          ),
+          SizedBox(
+            width: 740,
+            child: header(
+              title:
+                  'A very long stream title that must wrap onto a second line',
+            ),
+          ),
+        ],
+      ),
+      size: const Size(760, 620),
+      alignment: Alignment.topLeft,
       overrides: [
         kickLiveStatusProvider('xqc').overrideWith(
           (ref) => Stream.value(
