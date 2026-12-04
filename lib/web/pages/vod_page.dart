@@ -37,12 +37,13 @@ class _VodPageState extends ConsumerState<VodPage> {
     final uuid = widget.uuid;
     final vod = ref.watch(kickVodProvider(uuid));
     final slug = vod.value?.slug ?? channel;
+    final theaterMode = vod is! AsyncError && _theaterMode;
     web.document.title = '${vod.value?.title ?? channel} - Viewmux';
     return Scaffold(
       backgroundColor: kickPage,
       body: Column(
         children: [
-          const KickHeader(),
+          if (!theaterMode) const KickHeader(),
           Expanded(
             child: switch (vod) {
               AsyncError(:final error) => KickUnavailable(

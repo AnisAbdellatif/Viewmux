@@ -39,13 +39,14 @@ class _ChannelPageState extends ConsumerState<ChannelPage> {
     final slug = widget.slug;
     final stream = ref.watch(kickStreamProvider(slug));
     final status = ref.watch(kickLiveStatusProvider(slug)).value;
+    final theaterMode = stream is! AsyncError && _theaterMode;
     web.document.title =
         '${stream.value?.name ?? status?.name ?? slug} - Viewmux';
     return Scaffold(
       backgroundColor: kickPage,
       body: Column(
         children: [
-          const KickHeader(),
+          if (!theaterMode) const KickHeader(),
           Expanded(
             child: switch (stream) {
               AsyncError(error: WebKickOffline()) => LayoutBuilder(

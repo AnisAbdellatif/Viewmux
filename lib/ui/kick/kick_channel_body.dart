@@ -80,6 +80,88 @@ class _KickChannelBodyState extends State<KickChannelBody> {
         _minChat,
         double.infinity,
       );
+      final stageStack = Stack(
+        children: [
+          Positioned.fill(
+            child: AspectRatio(aspectRatio: 16 / 9, child: stage),
+          ),
+          if (chat != null && !chatOpen)
+            Positioned(
+              top: 8,
+              right: 8,
+              child: FilledButton.tonalIcon(
+                onPressed: widget.onOpenChat,
+                icon: const Icon(Icons.chat_outlined),
+                label: const Text('Chat'),
+              ),
+            ),
+        ],
+      );
+      final chatColumn = [
+        MouseRegion(
+          cursor: SystemMouseCursors.resizeColumn,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            // Dragging left widens the chat. The width follows the pointer
+            // from where the drag began, so hitting a limit and coming
+            // back does not leave the handle out of step with the cursor.
+            onHorizontalDragStart: (d) {
+              chatResizing.value = true;
+              // From what is drawn: a stored width beyond today's limit
+              // would otherwise swallow the first stretch of a drag.
+              _dragStartX = d.globalPosition.dx;
+              _dragStartWidth = _chatWidth.clamp(_minChat, maxChat);
+            },
+            onHorizontalDragUpdate: (d) => setState(
+              () => _chatWidth =
+                  (_dragStartWidth - (d.globalPosition.dx - _dragStartX))
+                      .clamp(_minChat, maxChat),
+            ),
+            onHorizontalDragCancel: () => chatResizing.value = false,
+            onHorizontalDragEnd: (_) {
+              chatResizing.value = false;
+              _store.setDouble(_key, _chatWidth);
+            },
+            child: SizedBox(
+              width: 10,
+              child: Center(
+                child: Container(
+                  width: 4,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.outline,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        SizedBox(width: _chatWidth.clamp(_minChat, maxChat), child: chat),
+      ];
+      if (widget.theaterMode) {
+        if (!wide && chatOpen && chat != null) {
+          return Column(
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: box.maxHeight * .65),
+                child: AspectRatio(aspectRatio: 16 / 9, child: stageStack),
+              ),
+              Expanded(child: chat),
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              key: const ValueKey('kick-center'),
+              child: stageStack,
+            ),
+            if (wide && chatOpen && chat != null) ...chatColumn,
+          ],
+        );
+      }
       return Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -95,25 +177,7 @@ class _KickChannelBodyState extends State<KickChannelBody> {
               // on a non-finite rect, and this is far taller than any page.
               scrollCacheExtent: const ScrollCacheExtent.pixels(100000),
               children: [
-                Stack(
-                  children: [
-                    SizedBox(
-                      width: double.infinity,
-                      height: widget.theaterMode ? box.maxHeight : null,
-                      child: AspectRatio(aspectRatio: 16 / 9, child: stage),
-                    ),
-                    if (chat != null && !chatOpen)
-                      Positioned(
-                        top: 8,
-                        right: 8,
-                        child: FilledButton.tonalIcon(
-                          onPressed: widget.onOpenChat,
-                          icon: const Icon(Icons.chat_outlined),
-                          label: const Text('Chat'),
-                        ),
-                      ),
-                  ],
-                ),
+                AspectRatio(aspectRatio: 16 / 9, child: stageStack),
                 widget.header,
                 widget.stats,
                 if (!wide && chatOpen && chat != null)
@@ -130,48 +194,7 @@ class _KickChannelBodyState extends State<KickChannelBody> {
               ],
             ),
           ),
-          if (wide && chatOpen && chat != null) ...[
-            MouseRegion(
-              cursor: SystemMouseCursors.resizeColumn,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                // Dragging left widens the chat. The width follows the pointer
-                // from where the drag began, so hitting a limit and coming
-                // back does not leave the handle out of step with the cursor.
-                onHorizontalDragStart: (d) {
-                  chatResizing.value = true;
-                  // From what is drawn: a stored width beyond today's limit
-                  // would otherwise swallow the first stretch of a drag.
-                  _dragStartX = d.globalPosition.dx;
-                  _dragStartWidth = _chatWidth.clamp(_minChat, maxChat);
-                },
-                onHorizontalDragUpdate: (d) => setState(
-                  () => _chatWidth =
-                      (_dragStartWidth - (d.globalPosition.dx - _dragStartX))
-                          .clamp(_minChat, maxChat),
-                ),
-                onHorizontalDragCancel: () => chatResizing.value = false,
-                onHorizontalDragEnd: (_) {
-                  chatResizing.value = false;
-                  _store.setDouble(_key, _chatWidth);
-                },
-                child: SizedBox(
-                  width: 10,
-                  child: Center(
-                    child: Container(
-                      width: 4,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.outline,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            SizedBox(width: _chatWidth.clamp(_minChat, maxChat), child: chat),
-          ],
+          if (wide && chatOpen && chat != null) ...chatColumn,
         ],
       );
     },

@@ -109,54 +109,55 @@ class _KickChannelViewState extends ConsumerState<KickChannelView> {
                 );
           return Column(
             children: [
-              Container(
-                height: 60,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                decoration: const BoxDecoration(
-                  border: Border(bottom: BorderSide(color: kickLine)),
-                ),
-                child: Row(
-                  children: [
-                    if (desktop && !widget.theaterMode)
-                      IconButton(
-                        tooltip: expanded
-                            ? 'Collapse navigation'
-                            : 'Expand navigation',
-                        icon: const Icon(Icons.menu),
-                        onPressed: () => ref
-                            .read(sidebarExpandedProvider.notifier)
-                            .set(!expanded),
-                      ),
-                    KickLogo(compact: box.maxWidth < 768),
-                    Expanded(
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 300),
-                          child: KickFindChannelField(onSubmit: _openChannel),
+              if (!widget.theaterMode)
+                Container(
+                  height: 60,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: const BoxDecoration(
+                    border: Border(bottom: BorderSide(color: kickLine)),
+                  ),
+                  child: Row(
+                    children: [
+                      if (desktop)
+                        IconButton(
+                          tooltip: expanded
+                              ? 'Collapse navigation'
+                              : 'Expand navigation',
+                          icon: const Icon(Icons.menu),
+                          onPressed: () => ref
+                              .read(sidebarExpandedProvider.notifier)
+                              .set(!expanded),
+                        ),
+                      KickLogo(compact: box.maxWidth < 768),
+                      Expanded(
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 300),
+                            child: KickFindChannelField(onSubmit: _openChannel),
+                          ),
                         ),
                       ),
-                    ),
-                    // The button carries the account's own avatar; the bare icon
-                    // only stands in for it when there is no room for the button.
-                    if (box.maxWidth >= 600)
-                      KickAccountButton(tabId: widget.tabId)
-                    else
-                      Tooltip(
-                        message: kickAuth.value != null
-                            ? 'Connected as @${kickAuth.value?.username ?? 'Kick User'}'
-                            : 'Kick accounts are not connected',
-                        child: Icon(
-                          kickAuth.value != null
-                              ? Icons.account_circle
-                              : Icons.account_circle_outlined,
-                          color: kickAuth.value != null
-                              ? kickGreen
-                              : Colors.white70,
+                      // The button carries the account's own avatar; the bare icon
+                      // only stands in for it when there is no room for the button.
+                      if (box.maxWidth >= 600)
+                        KickAccountButton(tabId: widget.tabId)
+                      else
+                        Tooltip(
+                          message: kickAuth.value != null
+                              ? 'Connected as @${kickAuth.value?.username ?? 'Kick User'}'
+                              : 'Kick accounts are not connected',
+                          child: Icon(
+                            kickAuth.value != null
+                                ? Icons.account_circle
+                                : Icons.account_circle_outlined,
+                            color: kickAuth.value != null
+                                ? kickGreen
+                                : Colors.white70,
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
               Expanded(
                 child: KickChannelBody(
                   stage:
