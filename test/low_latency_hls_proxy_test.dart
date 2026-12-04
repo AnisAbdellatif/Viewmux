@@ -33,7 +33,7 @@ void main() {
       playlist,
       base: Uri.parse('https://cdn.example/dir/p.m3u8'),
       prefetch: false,
-      mapSegment: (u) =>
+      mapSegment: (u, _) =>
           Uri.parse('http://127.0.0.1:1/s/${u.pathSegments.last}'),
     );
     expect(out, contains('#EXT-X-MAP:URI="http://127.0.0.1:1/s/init.mp4"'));
@@ -233,6 +233,37 @@ https://cdn.example/1.ts
         expect(status, HttpStatus.partialContent);
         expect(tail, body.sublist(99000));
         expect(contentRange, 'bytes 99000-99999/100000');
+      },
+    );
+
+    test(
+      'reuses complete VOD segments until they leave the playhead window',
+      () async {
+        var reads = 0;
+        final cdn = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => cdn.close(force: true));
+        cdn.listen((r) {
+          final body = r.uri.path.endsWith('.m3u8')
+              ? '#EXTM3U\n#EXTINF:4,\na.ts\n#EXT-X-ENDLIST\n'
+              : 'fetch ${++reads}';
+          r.response
+            ..write(body)
+            ..close();
+        });
+        final playlist = await proxy.wrap(
+          Uri.parse('http://127.0.0.1:${cdn.port}/vod.m3u8'),
+          prefetch: false,
+          retainSegments: true,
+        );
+        final (_, body) = await get(playlist);
+        final segment = Uri.parse(
+          body.split('\n').singleWhere((s) => s.startsWith('http')),
+        );
+        expect(await get(segment), (200, 'fetch 1'));
+        proxy.updatePlayhead(playlist, const Duration(seconds: 33));
+        expect(await get(segment), (200, 'fetch 1'));
+        proxy.updatePlayhead(playlist, const Duration(seconds: 34));
+        expect(await get(segment), (200, 'fetch 2'));
       },
     );
 

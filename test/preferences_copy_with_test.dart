@@ -25,6 +25,7 @@ void main() {
     cacheLimit: const CacheLimit(window: Duration(minutes: 2)),
     startBuffer: const Duration(seconds: 3),
     kickLowLatency: false,
+    kickRewind: true,
     hardwareDecoding: false,
     maxMbps: 12,
     kickFollows: [KickFollow(slug: 'initial')],
@@ -54,6 +55,8 @@ void main() {
       Duration.zero,
     );
     expect(full.copyWith(kickLowLatency: true).kickLowLatency, isTrue);
+    expect(full.copyWith(kickRewind: false).kickRewind, isFalse);
+    expect(full.copyWith(kickLowLatency: true).kickRewind, isTrue);
     expect(
       full.copyWith(kickFollows: [KickFollow(slug: 'other')]).kickFollows,
       [KickFollow(slug: 'other')],
@@ -95,6 +98,7 @@ void main() {
       full.copyWith(cacheLimit: const CacheLimit(window: null)),
       full.copyWith(startBuffer: Duration.zero),
       full.copyWith(kickLowLatency: true),
+      full.copyWith(kickRewind: false),
       full.copyWith(hardwareDecoding: true),
       full.copyWith(kickFollows: const []),
       full.copyWith(kickTrackerStats: true),

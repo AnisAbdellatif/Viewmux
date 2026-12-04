@@ -20,6 +20,7 @@ abstract final class PreferenceKeys {
   static const startBufferMs = 'playback.startBufferMs';
   static const kickLatencyTargetMs = 'playback.kickLatencyTargetMs';
   static const kickLowLatency = 'playback.kickLowLatency';
+  static const kickRewind = 'playback.kickRewind';
   static const hardwareDecoding = 'playback.hardwareDecoding';
   // The stored name is from when only Kick had a cap; kept so a saved cap
   // survives the rename.
@@ -38,6 +39,7 @@ abstract final class PreferenceKeys {
     startBufferMs,
     kickLatencyTargetMs,
     kickLowLatency,
+    kickRewind,
     hardwareDecoding,
     maxMbps,
     kickFollows,
@@ -59,7 +61,9 @@ final sharedPreferencesProvider = Provider<SharedPreferencesWithCache>(
 /// Kept beside the composition root rather than under `ui/settings/` because
 /// the player and the provider that builds it both read this; having them
 /// import a settings *view's* controller would invert the layering.
-final class PreferencesController extends Notifier<Preferences> {
+// base, not final: the playback probe subclasses it to override values for one
+// run in memory (lib/dev/playback_probe.dart).
+base class PreferencesController extends Notifier<Preferences> {
   @override
   Preferences build() {
     final store = ref.watch(sharedPreferencesProvider);
@@ -93,6 +97,7 @@ final class PreferencesController extends Notifier<Preferences> {
         _ => Preferences.defaultKickLatencyTarget,
       },
       kickLowLatency: store.getBool(PreferenceKeys.kickLowLatency) ?? true,
+      kickRewind: store.getBool(PreferenceKeys.kickRewind) ?? false,
       hardwareDecoding: store.getBool(PreferenceKeys.hardwareDecoding) ?? true,
       maxMbps: store.getInt(PreferenceKeys.maxMbps),
       kickFollows: KickFollow.decodeList(
@@ -200,6 +205,14 @@ final class PreferencesController extends Notifier<Preferences> {
     ref
         .read(sharedPreferencesProvider)
         .setBool(PreferenceKeys.kickLowLatency, value);
+  }
+
+  /// Applies to the next Kick channel opened.
+  void setKickRewind(bool value) {
+    state = state.copyWith(kickRewind: value);
+    ref
+        .read(sharedPreferencesProvider)
+        .setBool(PreferenceKeys.kickRewind, value);
   }
 
   /// Applies to the next video opened: swapping decoders under a running

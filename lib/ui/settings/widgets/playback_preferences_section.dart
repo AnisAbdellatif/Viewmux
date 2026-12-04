@@ -199,6 +199,17 @@ class PlaybackPreferencesSection extends ConsumerWidget {
           ),
         ),
         SettingsField(
+          label: 'Rewind (Kick)',
+          hint:
+              'Keeps the last minute of a Kick broadcast in memory (tens of '
+              'MB) so you can step back up to 45 seconds from the speed '
+              'menu. Needs no account. Applies to the next channel you open.',
+          child: Switch(
+            value: prefs.kickRewind,
+            onChanged: controller.setKickRewind,
+          ),
+        ),
+        SettingsField(
           label: 'Hardware acceleration',
           hint:
               'Decodes video on the GPU. Turn it off if the picture is '

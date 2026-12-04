@@ -1,4 +1,5 @@
 import '../domain/models/cache_limit.dart';
+import '../domain/models/delivery_stats.dart';
 import '../domain/models/media_track.dart';
 
 /// One region of a video libmdk currently holds, as a span of its timeline.
@@ -46,6 +47,8 @@ final class PlaybackStats {
     this.duration = Duration.zero,
     this.liveLag = Duration.zero,
     this.wallClockLatency,
+    this.rewound,
+    this.delivery,
     this.volume = 1,
     this.cacheLimit = const CacheLimit(),
     this.readAheadLimit,
@@ -113,6 +116,13 @@ final class PlaybackStats {
   /// Ingest-to-screen delay from the segments' program date times; null when
   /// the stream carries none or the playlist has not been seen yet.
   final Duration? wallClockLatency;
+
+  /// How far back a broadcast was rewound; null at the live edge.
+  final Duration? rewound;
+
+  /// What the loopback proxy measured, for streams that go through it; null
+  /// for the ones that do not.
+  final DeliveryStats? delivery;
   final double volume;
 
   final CacheLimit cacheLimit;

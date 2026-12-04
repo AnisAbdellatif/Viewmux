@@ -46,6 +46,8 @@ class PlaybackBar extends ConsumerWidget {
           audio: s.audio,
           playbackRate: s.playbackRate,
           catchingUp: s.catchingUp,
+          canRewind: s.video?.canRewind ?? false,
+          rewound: s.rewound,
           qualities: s.qualities,
           track: s.track,
           volume: s.volume,
@@ -103,6 +105,11 @@ class PlaybackBar extends ConsumerWidget {
                 ),
                 catchingUp: playback.catchingUp,
                 goLive: controller.goLive,
+                rewinds: playback.canRewind
+                    ? Preferences.offeredKickRewinds
+                    : const [],
+                rewound: playback.rewound,
+                onRewind: controller.rewind,
                 onSelected: ref
                     .read(preferencesProvider.notifier)
                     .setKickLatencyTarget,

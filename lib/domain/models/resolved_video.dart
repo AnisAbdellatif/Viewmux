@@ -25,6 +25,7 @@ final class ResolvedVideo {
     this.isLive = false,
     this.isLowLatency = false,
     this.wallClock,
+    this.canRewind = false,
   });
 
   /// The site's own name for it: a YouTube video id, a Kick channel slug, or a Kick video's uuid.
@@ -87,6 +88,7 @@ final class ResolvedVideo {
     required bool isLowLatency,
     LiveWallClock? wallClock,
     List<AudioTrack>? audio,
+    bool canRewind = false,
   }) => ResolvedVideo(
     id: id,
     title: title,
@@ -103,7 +105,11 @@ final class ResolvedVideo {
     isLive: isLive,
     isLowLatency: isLowLatency,
     wallClock: wallClock,
+    canRewind: canRewind,
   );
+
+  /// The proxy is keeping the last minute of this broadcast.
+  final bool canRewind;
 
   /// Where the playhead is on the broadcaster's clock; Kick broadcasts only.
   final LiveWallClock? wallClock;

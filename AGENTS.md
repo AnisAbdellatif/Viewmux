@@ -158,16 +158,19 @@ back a player on stock defaults. An earlier version of this project set
 `setBufferRange(max: 8000)` for no stated reason and it contributed to a seek
 bug; if you change these numbers, say why.
 
-**Cache limits bound read-ahead only; nothing behind is kept unless both
-limits are Unlimited.** The per-video time limit keeps the historical forward
+**Native cache limits bound read-ahead only; libmdk keeps nothing behind
+unless both limits are Unlimited.** Desktop Kick VODs separately reuse complete
+HLS segments through the loopback proxy. It retains up to 30 seconds behind the
+playhead plus fetched read-ahead, with one shared 64 MiB payload budget. A miss
+fetches upstream normally. The per-video time limit keeps the historical forward
 half of the saved window. The app-wide size budget is divided equally among
 loaded recordings, including paused and background tabs; live and empty tabs
 do not take a share. The tighter limit wins, with the existing background cap.
 Size converts decimal MB to time using the selected tracks' bitrates, with
 conservative fallback rates. It is not a byte or RSS cap. libmdk's backward
 range cache has no reliable size bound, so either finite limit turns it off.
-The cost: seeking back refetches (~1.4 s to resume, measured on 4K VOD). Null
-(unlimited) keeps `_cacheRanges` ranges, and says so in its hint.
+Outside the proxy's history, seeking back refetches. Null (unlimited) keeps
+`_cacheRanges` native ranges, and says so in its hint.
 
 **The scrubber paints reported ranges, not estimates.** `Slider` draws its
 `secondaryTrackValue` from the thumb, including while dragging, so it can fill
@@ -219,13 +222,81 @@ seek internally."* An accurate seek decodes every frame from the preceding key
 frame to the exact target — on a 4K60 stream the audio starts on time and the
 picture races after it, dropping frames, until it catches up. `_seekFlags` is
 `defaultFlags` less `inCache`; `keyFrame` was lost by accident when `inCache`
-was removed, because they arrived together. Do not strip it again.
+was removed, because they arrived together. Do not strip it again. A muxed
+Kick VOD can try `inCache` for a forward seek when the native packet buffer
+has enough read-ahead beyond the target. A failed attempt falls back to the
+normal seek. Do not use this flag for split audio/video or for backward seeks.
 
 The header also warns that a forward `keyFrame` seek fails with "permission
 denied" when no key frame exists past the target, which is exactly what
 dragging the scrubber to the far right asks for — hence `_endMargin`. The
 `Backward` flag would avoid that outright, but fvp's Dart binding does not
 wrap it.
+
+**A backward seek on HLS lands at the segment start, so it is seeked twice.**
+libmdk seeks backward whenever the target is behind its current position
+(observed, not documented), and FFmpeg's HLS demuxer answers a backward
+key-frame seek with the start of the segment holding the target — not the key
+frame before it. On a Kick recording (10 s segments, key frames every 2 s)
+seeking to 8 s landed at 0.0, 17 s at 10.0, whatever the cap or cache
+settings, and an accurate seek instead took 7.6 s and broke A/V sync.
+`_landBackwardSeek` follows a landing more than 1 s short with a forward
+`keyFrame` seek to the target less 100 ms (a key frame on the target can
+decode a frame or two before it), which lands on the first key frame at or
+after it: 8 → 8.0, 4 → 4.0, 17 → 18.0. It first waits for libmdk's position
+to show the landing, because a stale position made the second seek backward
+too. Cost: the segment is read twice — about 50 ms from the capped proxy's
+retained history, ~1 s uncapped, where Kick VOD is not proxied. Not measured
+on YouTube, whose HLS segments snap the same way and whose plain files may now
+also take the second seek when a key-frame interval exceeds 1 s. A forward
+`keyFrame` seek to a key frame's own time can skip it (30 s landed at 32.0
+with a key frame at 30.0); the forward path is left as it was.
+
+Measure landings with the probe's `returnedMs`/`landedMs`, not `positionMs`:
+the latter is taken once playback is within 5 s of the target, and so read
+3.5 s for a seek to 8 s that had really landed at 0.
+
+**The seek pre-roll releases when the seek returns, not on a stall.** The hold
+used to need `buffered` to be seen below `startBuffer` first (a stale reading
+from before the flush could otherwise release it at once). When libmdk kept
+reporting a large buffer after the seek, that never happened and the only exits
+were the two-second flat-buffer rule or the 12 s deadline: probe traces showed
+backward seeks to 4 s frozen for 2.1 s capped and 10.9 s uncapped with 45-115 s
+buffered. Once the uncached seek's native calls return, the flush is behind us,
+so `_prebufferDrained` is set there and the ticker releases as soon as
+`buffered >= startBuffer`. While those calls run (`_seekInFlight`) the stall
+rule is off — a seek blocked on a download reads as a flat buffer and released
+the hold early, flickering the picture from the segment start; only the
+deadline still applies. Measured after: capped seeks 0.9-1.0 s (was 2.7-2.8 s),
+uncapped 1.1-1.5 s where the data is warm. What is left is real work: the first
+seek call blocks on a segment download (4.6-6.7 s capped for a segment outside
+the proxy's history; 1-2 s uncapped). A capped seek libmdk treats as in-cache
+(`inCache`, forward, within the buffer) took 6.7 s: see the next paragraph. A
+backward seek to an odd second lands on the next key frame (3 s -> 4.0 s), a
+forward `keyFrame` snap.
+
+**Head-of-line blocking explains the slow seeks under a cap.** A timestamped
+proxy request log (probe lines carry `t`, epoch ms) showed it: libmdk's demuxer
+thread sits in a blocking HTTP read of a segment it asked for ahead of the
+playhead, and a seek — even one satisfied from its packet buffer — is handled
+on that same thread, so it waits for the read to end. At 20 Mbps two parallel
+segment reads (`http_multiple`) take ~8.5 s together; a seek to 17 s arriving
+while segments 4 and 5 were mid-download returned 6.6 s later, the moment both
+finished (the 18 MB 'refetch' was those reads, not the seek). Uncapped the same
+reads end in ~1 s, which is why the seek there takes 0.2-0.5 s. The same
+mechanism slows an uncached seek: a seek to 30 s waited for segment 3 while an
+abandoned segment 2 shared the cap with it (3 finished 4.6 s after the seek;
+alone it would have needed about 2.3 s). Tried: `http_multiple` is now off for
+a VOD when the cap is at or below `_singleFlowMbps` (25; one connection reached
+34 Mbps on the measured path, so it still meets such a cap). A capped seek to a
+buffered target then took 0.9 s when the in-flight read was already done and
+3.2-4.0 s when it was not, down from 6.7 s; steady playback under the cap was
+unchanged (buffer 23 s ahead after 30 s, no extra stalls). What remains is one
+10 MB segment at 20 Mbps (~4 s), inherent to the blocking read. Not tried: tell
+the proxy when a seek starts and abort the reads the target does not need (the
+player-facing request then fails, and what FFmpeg's HLS demuxer does with a cut
+segment is unmeasured — it could surface as a playback error). Caps above 25
+keep the second connection, unmeasured.
 
 **Never prepare a live stream at a position.** `open()` calls bare
 `player.prepare()` when `video.isLive`. Position zero on a live HLS playlist is
@@ -725,8 +796,8 @@ plain path, which was reading backlog. Things that must stay true:
   reason: an idle variant is the one a later quality switch asks for.
 - The proxy serves registered tokens only and binds loopback only. Never let
   it fetch a URL taken from the request — that would be an open proxy.
-- Segments are never proxied. If you ever need to, that is a different design
-  with very different costs; the playlist is a few kilobytes a reload.
+- Live segments stay direct unless a bandwidth cap is set. Kick VOD segment
+  caching does not apply to broadcasts.
 - Media sequence numbers are left alone. Prefetched segments take the numbers
   after the last finished one, which is what they are numbered once finished,
   so FFmpeg's reload bookkeeping lines up.
@@ -750,6 +821,63 @@ playlist lists every segment and the viewer can seek to any; googlevideo gets
 the player's own User-Agent, Kick the honest `Viewmux/1.0`. Unverified: that
 YouTube plays correctly through the proxy on every format — test HLS and
 progressive, VOD and live, before relying on it.
+
+**The proxy heals, reads ahead, records and measures — all of it unmeasured
+natively so far.** `LowLatencyHlsProxy` keeps one `_Stream` per wrapped
+playlist (URL, history, read-ahead order, rewind buffer, stats). Tests drive it
+against a loopback CDN (`test/proxy_delivery_test.dart`); none of it has been
+run under libmdk, so say so rather than implying the gains are measured.
+
+- *Healing.* A playlist fetch is repeated (2 more tries, 150 ms back-off, no
+  more once it has already taken longer than the 5 s timeout). A 401/403/410
+  asks `refresh` — `VideoRepository._freshUrl`, which re-resolves the channel
+  and matches the variant by `formatId` — at most once per 10 s per stream,
+  concurrent asks share one answer. A segment is repeated before its first byte
+  (error or 5xx) and, if it breaks halfway with a known length, continued with
+  `Range: bytes=<got>-` and trusted only on a 206. Segments are never refreshed
+  by URL: the new playlist carries new ones. Only transient failures are
+  retried: a 4xx other than the token ones goes to the player.
+- *Read ahead.* For a retained recording the three segments after the one
+  just asked for are fetched on their own connections into the history
+  (`_aheadCount`, `_fetchAhead`), through the same pacing line as everything
+  else. A request for a segment already in flight waits for it. A request that
+  leaves the window of the fetches in flight is a seek: those outside the new
+  window are aborted. Honest-agent (Kick) streams only, and never under a
+  bandwidth cap: the pacing line is shared, and in the probe three read-aheads
+  left the playing segment a quarter of a 20 Mbps cap — playback never started.
+  Measured uncapped on a Kick VOD: no gain over `http_multiple` alone (startup
+  ~1.6 s and seeks 0.6-1.7 s either way), so it is a candidate for removal.
+  A retained segment served to the player also registers in `_inflight`: the
+  player lets go of it on a seek, the download carries on into the history, and
+  the request that comes back for it waits instead of fetching it again beside
+  the first. Under a 20 Mbps cap that duplicate made a backward seek take 15.9 s
+  against 6.0 s. Still unexplained: that seek lands ~4.5 s before its target
+  (position 3.5 s for 8 s, 0.35 s for 3 s) — libmdk seeking back to a segment
+  start, or the prebuffer hold; not yet instrumented.
+- *Rewind (Kick live, `Preferences.kickRewind`, off by default).* `wrap(rewind:
+  true)` routes every live segment through the proxy and records them (60 s,
+  `_dvrMs`); bodies live in the same `_saved` store as recording history, kept
+  while the entry is recorded. `rewind(playlist, back)` returns a playlist URL
+  whose entries start `back` earlier (clamped to the contiguous run still
+  held, at least 5 s) and which never ends, so FFmpeg keeps reloading it and
+  the proxy keeps recording. `FvpPlayer.rewind` reopens on it with
+  `live_start_index=0` and sets `_rewound`, which switches off `_catchUp`;
+  `goLive` and any quality switch reopen the live URL. `_playlist(observe:
+  false)` for a rewound player: the wall clock describes the live edge, not it.
+  `#EXT-X-DISCONTINUITY-SEQUENCE` is not tracked. The menu offers 15/30/45 s
+  and does not grey out what is not yet held; `rewind` returns false then.
+  `liveLag` while rewound is `rewoundLag`, not `_liveEdge - position`: the
+  rewound playlist's end is the proxy's newest recording, which libmdk's read
+  frontier (`mediaInfo.duration`) trails by the rewind, so that difference only
+  shows the buffer. Assumes the rewound playhead starts at zero.
+  Unverified: that libmdk plays the growing playlist seamlessly, and that a
+  prefetched segment's URL is the same once finished (the recorder keys on it).
+- *Stats.* `DeliveryStats` (segments, bytes, cache hits, retries, resumes,
+  refreshes, failures, last response time, recent speed) reaches the stats
+  panel through `ProxyHooks.stats`. Speed is bytes over the time the transfer
+  was running, **minus** the time spent waiting on the viewer's cap, so it is
+  the path rather than the cap; transfers under 128 KiB or 50 ms are ignored.
+  `bytes` includes read-ahead.
 
 **yt-dlp ships in the macOS app and can be updated in-app.** The Xcode phase
 "Bundle yt-dlp" copies `tool/yt-dlp_macos` (fetched and checksummed by
@@ -1511,6 +1639,25 @@ visual widget: add a case to the area's file.
   `/seek`, `/quality`, tabs) and reports `/state` and `/resources`; do not add
   endpoints that reach past what a user can do in the UI. It does not lift ground
   rules 2 and 3: using it still needs the user's go-ahead, and no screenshots.
+- **The playback probe** (`lib/dev/playback_probe.dart`, `flutter run -d macos -t
+  lib/dev/playback_probe.dart --dart-define=PROBE_URL=...`) opens one link and
+  prints a JSON line per measurement; it needs the user's go-ahead like the
+  control server. `PROBE_STEPS=seek:18,rewind:15,wait:10,live,pause,play,quality:480`
+  scripts what happens after the steady period (`PROBE_STEADY`, default 10 s);
+  `PROBE_SEEKS=18,8` is shorthand for the seeks. `PROBE_PREFS=rewind=true,mbps=0,
+  height=1080,startBuffer=2000,cacheSeconds=0,cacheMb=0,lowLatency=false,hw=true`
+  overrides preferences **in memory for that run** (0 is unlimited for `mbps`,
+  `cacheSeconds`, `cacheMb`, no limit for `height`) — never write the user's saved
+  ones to test something. Each line carries the proxy's delivery counters, live
+  lag and rewind figures. `afterSeek` also carries `trace`: `[label, ms since the
+  request, position, buffer]` marks from `FvpPlayer.seekTrace` (pre-roll armed,
+  seek returned, settle, second seek, pre-roll release and why, phase changes,
+  plus the 200 ms ticker's position and buffer), which says where a seek's time
+  went. A `rewind` step waits for the proxy to hold enough and
+  reports how long that took. Rewound `liveLagMs` is measured against the real edge
+  (`rewoundLag`: `rewoundMs` + wall time since the reopen - position), not
+  libmdk's read frontier, so it should read about `rewoundMs` plus the reopen
+  time (it read 4 s while rewound by 15 s before that).
 
 ## Style
 

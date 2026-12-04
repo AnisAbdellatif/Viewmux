@@ -28,6 +28,7 @@ final class PlaybackState {
     this.aspectRatio = 16 / 9,
     this.isLive = false,
     this.catchingUp = false,
+    this.rewound,
     this.deliveryWarning = false,
     this.volume = 1,
     this.decoder,
@@ -50,6 +51,7 @@ final class PlaybackState {
     aspectRatio: player.aspectRatio,
     isLive: player.isLive,
     catchingUp: player.catchingUp,
+    rewound: player.rewound,
     deliveryWarning: player.deliveryWarning,
     volume: player.volume,
     decoder: player.decoder,
@@ -89,6 +91,9 @@ final class PlaybackState {
 
   /// A Kick broadcast is being sped up to reach the latency target.
   final bool catchingUp;
+
+  /// A Kick broadcast was moved back by this much; null at the live edge.
+  final Duration? rewound;
   final bool deliveryWarning;
   final double volume;
 
@@ -139,6 +144,7 @@ final class PlaybackState {
           aspectRatio == other.aspectRatio &&
           isLive == other.isLive &&
           catchingUp == other.catchingUp &&
+          rewound == other.rewound &&
           deliveryWarning == other.deliveryWarning &&
           volume == other.volume &&
           decoder == other.decoder &&
@@ -161,6 +167,7 @@ final class PlaybackState {
     aspectRatio,
     isLive,
     catchingUp,
+    rewound,
     deliveryWarning,
     volume,
     decoder,
@@ -215,6 +222,8 @@ final class PlaybackController extends Notifier<PlaybackState> {
   Future<void> selectAudio(AudioTrack audio) => _player.selectAudio(audio);
 
   void goLive() => _player.goLive();
+
+  Future<bool> rewind(Duration back) => _player.rewind(back);
 
   void togglePlayPause() => _player.togglePlayPause();
 

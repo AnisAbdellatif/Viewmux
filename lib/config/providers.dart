@@ -253,6 +253,7 @@ final videoRepositoryProvider = Provider<VideoRepository>(
       preferencesProvider.select((p) => p.kickLowLatency),
     ),
     capped: ref.watch(preferencesProvider.select((p) => p.maxMbps != null)),
+    rewind: ref.watch(preferencesProvider.select((p) => p.kickRewind)),
   ),
 );
 
@@ -270,11 +271,18 @@ final fvpPlayerProvider = Provider.family<FvpPlayer, int>((ref, tabId) {
   // read, not watch: the preference is the volume a *new* tab starts at, so
   // changing it later must not tear down players that are already running.
   final prefs = ref.read(preferencesProvider);
+  final proxy = ref.watch(lowLatencyHlsProxyProvider);
   final player =
       FvpPlayer(
           ref.watch(_sharedCacheBudgetProvider),
           log: ref.read(playbackLogProvider),
           tabId: tabId,
+          proxy: ProxyHooks(
+            updatePlayhead: proxy.updatePlayhead,
+            stats: proxy.statsFor,
+            rewind: proxy.rewind,
+            capMbps: () => ref.read(preferencesProvider).maxMbps,
+          ),
         )
         ..volume = prefs.defaultVolume
         ..cacheLimit = prefs.cacheLimit

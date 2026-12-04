@@ -84,7 +84,14 @@ class _StatsPanelState extends ConsumerState<StatsPanel> {
       ('Bitrate', _bitrate(stats)),
       if (_audioFormat(stats) case final audio?) ('Audio format', audio),
       if (stats.isLive) ...[
-        ('Behind newest data read', _seconds(stats.liveLag)),
+        if (stats.rewound case final back?)
+          ('Rewound', '${_seconds(back)} behind live'),
+        (
+          stats.rewound == null
+              ? 'Behind newest data read'
+              : 'Behind live edge',
+          _seconds(stats.liveLag),
+        ),
         if (stats.kickLive) ('Playable buffer', _seconds(stats.buffered)),
         ('Automatic live seeks', '${stats.autoLiveSeeks}'),
         if (stats.wallClockLatency case final wall?)
@@ -96,6 +103,22 @@ class _StatsPanelState extends ConsumerState<StatsPanel> {
         // that the packet cache is not retaining anything.
         ('Cached regions', _cached(stats)),
         ('Position', '${_clock(stats.position)} / ${_clock(stats.duration)}'),
+      ],
+      if (stats.delivery case final delivery? when delivery.segments > 0) ...[
+        ('Download speed', _speed(delivery.bytesPerSecond)),
+        if (delivery.firstByte case final wait?)
+          ('Response time', '${wait.inMilliseconds} ms'),
+        (
+          'Segments',
+          '${delivery.segments} · ${delivery.cacheHits} from memory',
+        ),
+        (
+          'Recovered',
+          '${delivery.retries} retries · ${delivery.resumes} resumed · '
+              '${delivery.refreshes} refreshed · ${delivery.failures} failed',
+        ),
+        if (delivery.rewindAvailable > Duration.zero)
+          ('Rewind buffer', _seconds(delivery.rewindAvailable)),
       ],
       ('Stalled (total)', _stalled(stats.stalledTotal, stats.stallCount)),
       (
@@ -275,6 +298,10 @@ class _StatsPanelState extends ConsumerState<StatsPanel> {
 
   static String _stalled(Duration d, int count) =>
       '${_seconds(d)} · $count ${count == 1 ? 'stall' : 'stalls'}';
+
+  static String _speed(double? bytesPerSecond) => bytesPerSecond == null
+      ? 'not measured yet'
+      : '${(bytesPerSecond * 8 / 1e6).toStringAsFixed(1)} Mbps';
 
   static String _seconds(Duration d) =>
       '${(d.inMilliseconds / 1000).toStringAsFixed(1)} s';

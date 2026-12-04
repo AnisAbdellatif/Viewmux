@@ -16,19 +16,20 @@ import '../services/yt_dlp_service.dart';
 /// minutes, and a channel can go offline at any moment; asking again costs
 /// two small requests.
 final class VideoRepository {
-  /// Kick goes through [lowLatency] only when it has a job: prefetch
-  /// segments ([useLowLatency]) or a bandwidth cap ([capped]).
+  /// [lowLatency] also serves the short segment history for Kick recordings.
   VideoRepository({
     required YtDlpService ytDlp,
     required KickApiClient kick,
     LowLatencyHlsProxy? lowLatency,
     bool useLowLatency = true,
     bool capped = false,
+    bool rewind = false,
   }) : _ytDlp = ytDlp,
        _kick = kick,
-       _lowLatency = (useLowLatency || capped) ? lowLatency : null,
+       _lowLatency = lowLatency,
        _prefetch = useLowLatency,
-       _capped = capped;
+       _capped = capped,
+       _rewind = rewind;
 
   /// Comfortably inside googlevideo's expiry window.
   static const _cacheLifetime = Duration(hours: 2);
@@ -44,6 +45,7 @@ final class VideoRepository {
   final LowLatencyHlsProxy? _lowLatency;
   final bool _prefetch;
   final bool _capped;
+  final bool _rewind;
   final _cache = <MediaRef, ResolvedVideo>{};
 
   /// [fresh] skips the cache: a reconnect wants new URLs, since googlevideo
@@ -52,15 +54,12 @@ final class VideoRepository {
     if (media.site == MediaSite.kick) {
       return switch (media.kind) {
         MediaKind.channel => _resolveKick(media.id),
-        // A recording: no low latency (nothing is being encoded), no cache
-        // (one request, and a removed video should say so at once). Only a
-        // cap routes it through the proxy.
         MediaKind.video =>
           _kick
               .resolveVideo(media.id, channel: media.channel)
               .then(
                 (video) => switch (_lowLatency) {
-                  final proxy? when _capped => _viaProxy(video, proxy),
+                  final proxy? => _viaProxy(video, proxy, retainSegments: true),
                   _ => video,
                 },
               ),
@@ -91,9 +90,15 @@ final class VideoRepository {
     ResolvedVideo video,
     LowLatencyHlsProxy proxy, {
     bool honestAgent = true,
+    bool retainSegments = false,
   }) async {
     Future<Uri> route(Uri url, bool hls) => hls
-        ? proxy.wrap(url, prefetch: false, honestAgent: honestAgent)
+        ? proxy.wrap(
+            url,
+            prefetch: false,
+            honestAgent: honestAgent,
+            retainSegments: retainSegments,
+          )
         : proxy.wrapFile(url);
     return video.withVideoTracks(
       [
@@ -113,18 +118,40 @@ final class VideoRepository {
   Future<ResolvedVideo> _resolveKick(String slug) async {
     final video = await _kick.resolve(slug);
     final proxy = _lowLatency;
-    if (proxy == null) return video;
+    if (proxy == null || !(_prefetch || _capped || _rewind)) return video;
     final clock = LiveWallClock();
     return video.withVideoTracks(
       [
         for (final track in video.videoTracks)
           track.withUrl(
-            await proxy.wrap(track.url, prefetch: _prefetch, clock: clock),
+            await proxy.wrap(
+              track.url,
+              prefetch: _prefetch,
+              clock: clock,
+              rewind: _rewind,
+              refresh: () => _freshUrl(slug, track.formatId),
+            ),
           ),
       ],
       isLowLatency: _prefetch,
       wallClock: clock,
+      canRewind: _rewind,
     );
+  }
+
+  /// A variant's playlist URL, re-resolved: Kick's token lasts ten minutes
+  /// and the proxy asks when it is refused. Null when the channel is gone
+  /// or the variant no longer listed — the proxy then fails as before.
+  Future<Uri?> _freshUrl(String slug, String formatId) async {
+    try {
+      final video = await _kick.resolve(slug);
+      for (final track in video.videoTracks) {
+        if (track.formatId == formatId) return track.url;
+      }
+    } on Exception {
+      // Offline or unreachable: nothing to refresh to.
+    }
+    return null;
   }
 
   bool _isStale(ResolvedVideo video) =>

@@ -10,6 +10,9 @@ class LatencyMenu extends StatelessWidget {
     required this.catchingUp,
     required this.onSelected,
     required this.onOpenChanged,
+    this.rewinds = const [],
+    this.rewound,
+    this.onRewind,
     super.key,
   });
 
@@ -18,6 +21,13 @@ class LatencyMenu extends StatelessWidget {
   final bool catchingUp;
   final VoidCallback goLive;
   final ValueChanged<Duration> onSelected;
+
+  /// How far back it offers to go; empty when nothing is being recorded.
+  final List<Duration> rewinds;
+
+  /// How far back playback currently is, or null at the live edge.
+  final Duration? rewound;
+  final ValueChanged<Duration>? onRewind;
 
   /// Fires as the menu opens and closes, so the control bar stays up.
   final ValueChanged<bool> onOpenChanged;
@@ -30,6 +40,19 @@ class LatencyMenu extends StatelessWidget {
       onClose: () => onOpenChanged(false),
       menuChildren: [
         MenuItemButton(onPressed: goLive, child: const Text('Go live')),
+        for (final back in rewinds)
+          MenuItemButton(
+            onPressed: () => onRewind?.call(back),
+            leadingIcon: Icon(
+              Icons.history,
+              size: 18,
+              color: rewound == back
+                  ? theme.colorScheme.primary
+                  : Colors.transparent,
+            ),
+            child: Text('Rewind ${back.inSeconds} s'),
+          ),
+        if (rewinds.isNotEmpty) const Divider(height: 1),
         for (final target in targets)
           MenuItemButton(
             onPressed: () => onSelected(target),
@@ -53,7 +76,11 @@ class LatencyMenu extends StatelessWidget {
         onPressed: () =>
             controller.isOpen ? controller.close() : controller.open(),
         icon: const Icon(Icons.timer_outlined, size: 20),
-        label: Text('${current.inSeconds} s${catchingUp ? ' ▸▸' : ''}'),
+        label: Text(
+          rewound != null
+              ? '−${rewound!.inSeconds} s'
+              : '${current.inSeconds} s${catchingUp ? ' ▸▸' : ''}',
+        ),
       ),
     );
   }

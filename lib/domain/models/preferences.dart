@@ -20,6 +20,7 @@ final class Preferences {
     this.startBuffer = defaultStartBuffer,
     this.kickLatencyTarget = defaultKickLatencyTarget,
     this.kickLowLatency = true,
+    this.kickRewind = false,
     this.hardwareDecoding = true,
     this.maxMbps,
     this.kickFollows = const [],
@@ -88,6 +89,11 @@ final class Preferences {
   /// the connection hiccups.
   final bool kickLowLatency;
 
+  /// Keep the last minute of a Kick broadcast in memory so it can be rewound.
+  /// Off by default: it routes every segment of a broadcast through the
+  /// loopback proxy, which holds about a minute of video (tens of MB).
+  final bool kickRewind;
+
   /// Ask libmdk for the platform's hardware decoders first. Off leaves only
   /// software decoding — slower and hotter, but the way out when a GPU driver
   /// draws garbage or refuses a stream.
@@ -107,6 +113,16 @@ final class Preferences {
   /// How far behind its own newest data a Kick broadcast is sped up to sit;
   /// see `FvpPlayer.latencyTarget`. Matches the web player's default.
   static const defaultKickLatencyTarget = Duration(seconds: 1);
+
+  /// How far back the speed menu offers to rewind a Kick broadcast; the proxy
+  /// keeps a minute, and a rewound player needs the segments it is about to
+  /// read as well.
+  static const offeredKickRewinds = [
+    Duration(seconds: 15),
+    Duration(seconds: 30),
+    Duration(seconds: 45),
+  ];
+
   static const offeredKickLatencyTargets = [
     Duration(seconds: 1),
     Duration(seconds: 2),
@@ -177,6 +193,7 @@ final class Preferences {
     Duration? startBuffer,
     Duration? kickLatencyTarget,
     bool? kickLowLatency,
+    bool? kickRewind,
     bool? hardwareDecoding,
     Object? maxMbps = _keep,
     List<KickFollow>? kickFollows,
@@ -197,6 +214,7 @@ final class Preferences {
     startBuffer: startBuffer ?? this.startBuffer,
     kickLatencyTarget: kickLatencyTarget ?? this.kickLatencyTarget,
     kickLowLatency: kickLowLatency ?? this.kickLowLatency,
+    kickRewind: kickRewind ?? this.kickRewind,
     hardwareDecoding: hardwareDecoding ?? this.hardwareDecoding,
     maxMbps: identical(maxMbps, _keep) ? this.maxMbps : maxMbps as int?,
     kickFollows: kickFollows ?? this.kickFollows,
@@ -227,6 +245,7 @@ final class Preferences {
           startBuffer == other.startBuffer &&
           kickLatencyTarget == other.kickLatencyTarget &&
           kickLowLatency == other.kickLowLatency &&
+          kickRewind == other.kickRewind &&
           hardwareDecoding == other.hardwareDecoding &&
           maxMbps == other.maxMbps &&
           _listEquals(kickFollows, other.kickFollows) &&
@@ -243,6 +262,7 @@ final class Preferences {
     startBuffer,
     kickLatencyTarget,
     kickLowLatency,
+    kickRewind,
     hardwareDecoding,
     maxMbps,
     Object.hashAll(kickFollows),

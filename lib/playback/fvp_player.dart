@@ -10,6 +10,7 @@ import 'package:fvp/mdk.dart' as mdk;
 
 import '../data/repositories/playback_log.dart';
 import '../domain/models/cache_limit.dart';
+import '../domain/models/delivery_stats.dart';
 import '../domain/models/media_ref.dart';
 import '../domain/models/media_track.dart';
 import '../domain/models/playback_event.dart';
@@ -20,7 +21,70 @@ import 'screen_wake.dart';
 import 'shared_cache_budget.dart';
 
 /// What the player is currently doing, for the UI to switch on.
+/// One entry of [FvpPlayer.seekTrace].
+typedef SeekMark = ({String label, int ms, int? positionMs, int? bufferedMs});
+
+/// Caps at or below this are met by one connection, so the second one
+/// libmdk can open (`http_multiple`) is left off.
+const _singleFlowMbps = 25;
+
+/// How long after a seek the trace keeps recording.
+const _seekTraceSpan = Duration(seconds: 15);
+
 enum PlaybackPhase { idle, opening, buffering, playing, paused, ended, failed }
+
+@visibleForTesting
+bool canSeekInPacketBuffer({
+  required int targetMs,
+  required int positionMs,
+  required int bufferedMs,
+  required int minAheadMs,
+}) =>
+    targetMs > positionMs &&
+    targetMs - positionMs < bufferedMs &&
+    targetMs - positionMs + minAheadMs <= bufferedMs;
+
+/// How far behind the broadcast's real edge a rewound player is.
+///
+/// Not `_liveEdge - position`: while rewound that is only how far libmdk has
+/// read ahead of the playhead (about the buffer), because the rewound
+/// playlist's end is the proxy's newest recording, which the demuxer has not
+/// reached. The broadcast moves one second per second, so the gap is what it
+/// was at the start ([rewoundBy]) plus the wall time since, less what was
+/// played; a stall or a pause widens it, a faster rate narrows it.
+@visibleForTesting
+Duration rewoundLag({
+  required Duration rewoundBy,
+  required Duration sinceOpen,
+  required Duration played,
+}) {
+  final lag = rewoundBy + sinceOpen - played;
+  return lag.isNegative ? Duration.zero : lag;
+}
+
+/// What the loopback HLS proxy offers the player, as functions so this layer
+/// does not import the proxy itself.
+final class ProxyHooks {
+  const ProxyHooks({
+    required this.updatePlayhead,
+    required this.stats,
+    required this.rewind,
+    required this.capMbps,
+  });
+
+  /// The playhead of the recording behind a proxied playlist URL.
+  final void Function(Uri playlist, Duration position) updatePlayhead;
+
+  /// What was measured delivering it, or null when it is not one of the proxy's.
+  final DeliveryStats? Function(Uri playlist) stats;
+
+  /// A playlist URL that starts up to the given time before the live edge,
+  /// or null when the proxy holds too little to offer one.
+  final Future<Uri?> Function(Uri playlist, Duration back) rewind;
+
+  /// The viewer's bandwidth cap in Mbit/s, or null; read when a video opens.
+  final int? Function() capMbps;
+}
 
 /// Wraps libmdk's `Player` and exposes it as a listenable the UI can bind to.
 ///
@@ -35,16 +99,43 @@ final class FvpPlayer extends ChangeNotifier {
     this._sharedCacheBudget, {
     required PlaybackLog log,
     required int tabId,
+    required ProxyHooks proxy,
   }) : _log = log,
-       _tabId = tabId {
+       _tabId = tabId,
+       _proxy = proxy {
     _configureGlobals();
     _attach();
   }
 
   final PlaybackLog _log;
   final int _tabId;
+  final ProxyHooks _proxy;
   Stopwatch? _buffering;
   int _seekRequest = 0;
+
+  // Where the time between a seek and the first moving frame goes, for the
+  // playback probe: marks by name, and the ticker's position and buffer while
+  // it runs. Cleared by every seek; nothing reads it in the app.
+  final _seekTrace = <SeekMark>[];
+  Stopwatch? _seekClock;
+
+  // The seek whose native calls are running, if it is an uncached one: the
+  // pre-roll's stall rule must not read that wait as a stalled buffer. A newer
+  // seek replaces it, so an old one's cleanup cannot clear the new one's.
+  int? _seekInFlight;
+
+  List<SeekMark> get seekTrace => List.unmodifiable(_seekTrace);
+
+  void _mark(String label, {int? positionMs, int? bufferedMs}) {
+    final clock = _seekClock;
+    if (clock == null || clock.elapsed > _seekTraceSpan) return;
+    _seekTrace.add((
+      label: label,
+      ms: clock.elapsedMilliseconds,
+      positionMs: positionMs,
+      bufferedMs: bufferedMs,
+    ));
+  }
 
   void _event(
     PlaybackEvent event, {
@@ -106,14 +197,9 @@ final class FvpPlayer extends ChangeNotifier {
   /// The flag was lost by accident when `inCache` was removed, because the two
   /// arrived together inside `defaultFlags`.
   ///
-  /// `inCache` stays out, and that part was deliberate. It restricts a seek to
-  /// packets already buffered — the header requires the target to fall inside
-  /// `(position, position + buffered]`, so it can only ever serve a short jump
-  /// forward. With video and audio arriving as two separate network streams it
-  /// broke asymmetrically: a jump forward landed inside the small audio
-  /// stream's cache but far outside the 4K video stream's, so the audio
-  /// resumed at the new position and the picture froze. Reusing data already
-  /// fetched is the demuxer cache's job now, a level below the seek.
+  /// Only try `inCache` for forward seeks into a Kick VOD's muxed packet
+  /// buffer. With split audio and video it could move one stream and freeze
+  /// the other. Backward seeks use the demuxer's retained ranges, if any.
   static const _seekFlags = mdk.SeekFlag(
     mdk.SeekFlag.fromStart | mdk.SeekFlag.keyFrame,
   );
@@ -125,6 +211,16 @@ final class FvpPlayer extends ChangeNotifier {
   /// what dragging the scrubber to the far right asks for. Landing a couple of
   /// seconds short is what every player does anyway.
   static const _endMargin = Duration(seconds: 2);
+
+  /// How early a backward seek may land before [_landBackwardSeek] corrects
+  /// it: about one key-frame interval is what key-frame seeking costs anyway.
+  static const _backwardSeekSlack = Duration(seconds: 1);
+
+  /// How long [_landBackwardSeek] waits for libmdk to report the first landing.
+  static const _backwardSeekSettle = Duration(seconds: 2);
+
+  /// How far before the target the corrective forward seek aims.
+  static const _keyFrameLead = Duration(milliseconds: 100);
 
   /// How far a broadcast may drift behind the newest data read before the
   /// player jumps back to the live edge.
@@ -224,6 +320,16 @@ final class FvpPlayer extends ChangeNotifier {
   Duration _liveEdge = Duration.zero;
   DateTime? _lastLiveJump;
   DateTime? _livePausedAt;
+
+  /// How far behind the live edge a Kick broadcast was moved with [rewind],
+  /// or null at the edge. While set, nothing here speeds playback up or jumps
+  /// forward: those exist to hold a latency target, and a rewound viewer has
+  /// asked for the opposite. Reset by every [open].
+  Duration? _rewound;
+
+  /// When the rewound playlist was opened, the wall-clock origin of
+  /// [rewoundLag]; its playhead starts at zero. Null at the edge.
+  DateTime? _rewoundAt;
   Duration _latencyTarget = Preferences.defaultKickLatencyTarget;
   Duration _target = Preferences.defaultKickLatencyTarget;
   DateTime? _catchUpFrom, _driftSince;
@@ -386,6 +492,17 @@ final class FvpPlayer extends ChangeNotifier {
   /// Playback is currently sped up to reach the latency target.
   bool get catchingUp => _catchingUp;
 
+  /// See [_rewound].
+  Duration? get rewound => _rewound;
+
+  /// How much of the broadcast the proxy holds for [rewind]; zero when it is
+  /// not keeping any.
+  Duration get rewindAvailable {
+    final track = _track;
+    if (_video?.canRewind != true || track == null) return Duration.zero;
+    return _proxy.stats(track.url)?.rewindAvailable ?? Duration.zero;
+  }
+
   void _resetCatchUp() {
     _catchUpFrom = DateTime.now().add(_catchUpWarmup);
     _driftSince = null;
@@ -398,6 +515,7 @@ final class FvpPlayer extends ChangeNotifier {
   void _catchUp() {
     final from = _catchUpFrom;
     if (_video?.site != MediaSite.kick ||
+        _rewound != null ||
         _phase != PlaybackPhase.playing ||
         from == null ||
         DateTime.now().isBefore(from)) {
@@ -436,8 +554,18 @@ final class FvpPlayer extends ChangeNotifier {
   }
 
   /// How far behind the live edge playback has drifted, or zero for a video.
+  /// Rewound, it is measured against the broadcast's real edge, which libmdk
+  /// cannot see (see [rewoundLag]); at the edge it is how far the playhead
+  /// trails the newest data read.
   Duration get liveLag {
     if (!_isLive) return Duration.zero;
+    if (_rewound case final by? when _rewoundAt != null) {
+      return rewoundLag(
+        rewoundBy: by,
+        sinceOpen: DateTime.now().difference(_rewoundAt!),
+        played: _position,
+      );
+    }
     final lag = _liveEdge - _position;
     return lag.isNegative ? Duration.zero : lag;
   }
@@ -599,12 +727,16 @@ final class FvpPlayer extends ChangeNotifier {
     player.media = player.media.isEmpty ? _discardedMedia : '';
   }
 
+  /// [playlist] replaces the track's URL for this open only — a rewound
+  /// broadcast — and [rewoundBy] says how far back it starts.
   Future<void> open(
     ResolvedVideo video, {
     VideoTrack? track,
     AudioTrack? audio,
     Duration resumeAt = Duration.zero,
     bool autoplay = true,
+    Uri? playlist,
+    Duration? rewoundBy,
   }) async {
     final selected = track ?? video.defaultTrack;
     // Falls back to the original language rather than the loudest or first
@@ -642,6 +774,8 @@ final class FvpPlayer extends ChangeNotifier {
     _reconnectReason = null;
     _starvedSince = null;
     _isLive = video.isLive;
+    _rewound = rewoundBy;
+    _rewoundAt = rewoundBy == null ? null : DateTime.now();
     _liveEdge = Duration.zero;
     _lastLiveJump = null;
     _livePausedAt = null;
@@ -687,9 +821,12 @@ final class FvpPlayer extends ChangeNotifier {
         // first read is not the one that has barely begun. YouTube is left on
         // the default: its live segments are long and its edge is not the
         // problem being solved here.
+        //
+        // A rewound broadcast is a playlist of recorded segments that starts
+        // where the viewer asked: 0 is its first entry.
         player.setProperty(
           'avformat.live_start_index',
-          video.isLowLatency ? '-2' : '-1',
+          rewoundBy != null ? '0' : (video.isLowLatency ? '-2' : '-1'),
         );
       }
     } else {
@@ -708,7 +845,18 @@ final class FvpPlayer extends ChangeNotifier {
       // same everywhere as about making it at all. Only for a video: at the
       // live edge there is no next segment to prefetch, and the broadcast
       // path is kept deliberately bare.
-      player.setProperty('avformat.http_multiple', '1');
+      //
+      // Not under a low bandwidth cap: one connection reaches ~34 Mbps on the
+      // path this was measured on, so below [_singleFlowMbps] the second only
+      // splits the cap between two segments. That makes each arrive later, and
+      // a seek waits behind the demuxer's blocking read of whichever is in
+      // flight (a seek to a buffered 17 s took 6.6 s at 20 Mbps, 3.2 s with one
+      // connection).
+      final cap = _proxy.capMbps();
+      player.setProperty(
+        'avformat.http_multiple',
+        cap != null && cap <= _singleFlowMbps ? '0' : '1',
+      );
     }
     // The player is new every open, so it starts on libmdk's defaults and the
     // policy has to be reapplied rather than assumed to have survived. Same
@@ -723,7 +871,7 @@ final class FvpPlayer extends ChangeNotifier {
     // order. The external track does not appear in `mediaInfo.audio`, which
     // only describes the main media's container, so an empty audio list there
     // says nothing about whether sound is playing.
-    player.media = selected.url.toString();
+    player.media = (playlist ?? selected.url).toString();
     if (selectedAudio case final audio?) {
       player.setMedia(audio.url.toString(), mdk.MediaType.audio);
     }
@@ -879,7 +1027,14 @@ final class FvpPlayer extends ChangeNotifier {
       duration: _duration,
       liveLag: liveLag,
       wallClockLatency: switch (_wallBase) {
-        final base? when _isLive => video.wallClock?.latency(_position - base),
+        // Not while rewound: the clock describes the live edge's playhead.
+        final base? when _isLive && _rewound == null =>
+          video.wallClock?.latency(_position - base),
+        _ => null,
+      },
+      rewound: _rewound,
+      delivery: switch (_track) {
+        final track? => _proxy.stats(track.url),
         _ => null,
       },
       volume: _volume,
@@ -896,9 +1051,46 @@ final class FvpPlayer extends ChangeNotifier {
   /// live — that guard exists to stop arrow keys wandering into a rolling
   /// window, not to stop this.
   void goLive() {
-    if (!_isLive || _video?.site != MediaSite.kick) return;
+    final video = _video;
+    if (!_isLive || video?.site != MediaSite.kick) return;
+    // A rewound broadcast is another playlist: the way back is reopening the
+    // live one, whose playhead is then the edge.
+    if (_rewound != null) {
+      unawaited(_reopen(video!, track: _track, audio: _audio));
+      return;
+    }
     _resetCatchUp();
     _jumpToLive(manual: true);
+  }
+
+  /// Moves a Kick broadcast back by up to [back], as much as the proxy holds
+  /// (see `LowLatencyHlsProxy.rewind`), by reopening on a playlist of what it
+  /// recorded. Returns false when there is nothing to go back to.
+  ///
+  /// Reopening costs a moment of buffering, and a quality switch while
+  /// rewound returns to the live edge. Unverified: that FFmpeg's HLS demuxer
+  /// plays the growing playlist seamlessly across reloads, which the proxy
+  /// tests cannot show.
+  Future<bool> rewind(Duration back) async {
+    final video = _video;
+    final track = _track;
+    if (video == null ||
+        track == null ||
+        !_isLive ||
+        video.site != MediaSite.kick) {
+      return false;
+    }
+    final url = await _proxy.rewind(track.url, back);
+    if (url == null || _disposed || !identical(video, _video)) return false;
+    final held = rewindAvailable;
+    await open(
+      video,
+      track: track,
+      audio: _audio,
+      playlist: url,
+      rewoundBy: held < back ? held : back,
+    );
+    return true;
   }
 
   void _jumpToLive({bool manual = false}) {
@@ -999,28 +1191,76 @@ final class FvpPlayer extends ChangeNotifier {
     final request = ++_seekRequest;
     final elapsed = Stopwatch()..start();
     final targetMs = clamped.inMilliseconds;
+    _seekClock = elapsed;
+    _seekInFlight = null;
+    _seekTrace.clear();
+    _mark('requested');
     _event(PlaybackEvent.seekRequested, targetMs: targetMs);
 
-    // Landing somewhere nothing is held means starting from an empty buffer,
-    // which is the same standing start a fresh video gets — so it gets the
-    // same pre-roll. Landing back inside a cached region does not: the data
-    // is already here, and making the viewer wait for it would be theatre.
-    if (_shouldPrebufferFor(clamped)) {
-      _resumeAfterPrebuffer = true;
-      _prebufferDeadline = DateTime.now().add(_prebufferTimeout);
-      _prebufferIdleTicks = 0;
-      _prebufferDrained = false;
-      _player.state = mdk.PlaybackState.paused;
-      _setPhase(PlaybackPhase.buffering);
+    bool isCurrent() =>
+        !_disposed && generation == _openGeneration && request == _seekRequest;
+
+    var result = -1;
+    if (_video?.site == MediaSite.kick &&
+        _track?.hasAudio == true &&
+        _audio == null &&
+        !_resumeAfterPrebuffer &&
+        canSeekInPacketBuffer(
+          targetMs: targetMs,
+          positionMs: _player.position,
+          bufferedMs: _player.buffered(),
+          minAheadMs: _effectiveStartBuffer.inMilliseconds,
+        )) {
+      // libmdk looks up cached packets before applying the media start offset.
+      result = await _player.seek(
+        position: targetMs + _player.mediaInfo.startTime,
+        flags: const mdk.SeekFlag(
+          mdk.SeekFlag.from0 | mdk.SeekFlag.keyFrame | mdk.SeekFlag.inCache,
+        ),
+      );
+      _mark('cachedSeekReturned:$result');
+      if (!isCurrent()) return;
     }
 
-    // Update immediately so the scrubber tracks the drag rather than snapping
-    // back on the next tick.
-    _position = clamped;
-    notifyListeners();
-    final result = await _player.seek(position: targetMs, flags: _seekFlags);
-    if (_disposed || generation != _openGeneration || request != _seekRequest) {
-      return;
+    if (result < 0) {
+      // Only an uncached landing needs the same pre-roll as a fresh video.
+      if (_shouldPrebufferFor(clamped)) {
+        _resumeAfterPrebuffer = true;
+        _prebufferDeadline = DateTime.now().add(_prebufferTimeout);
+        _prebufferIdleTicks = 0;
+        _prebufferDrained = false;
+        _player.state = mdk.PlaybackState.paused;
+        _setPhase(PlaybackPhase.buffering);
+        _mark('preRollArmed');
+      }
+
+      // Keep the scrubber at the requested position while the demuxer seeks.
+      _position = clamped;
+      notifyListeners();
+      final from = _player.position;
+      _seekInFlight = request;
+      try {
+        result = await _player.seek(position: targetMs, flags: _seekFlags);
+        _mark('seekReturned:$result');
+        if (!isCurrent()) return;
+        if (result >= 0 && targetMs < from) {
+          result = await _landBackwardSeek(targetMs, result, isCurrent);
+        }
+        if (!isCurrent()) return;
+      } finally {
+        if (_seekInFlight == request) _seekInFlight = null;
+      }
+      // The seek has returned, so the flush is behind us and `buffered` no
+      // longer describes the position we left. Without this the pre-roll
+      // could only release through the two-second stall rule when the buffer
+      // never dipped below the threshold — 2 to 11 s of a frozen picture
+      // measured with data already in hand.
+      if (_resumeAfterPrebuffer && !_prebufferDrained) {
+        _prebufferDrained = true;
+        _mark('flushed');
+      }
+      // Ticks spent waiting on the seek itself were not a stalled buffer.
+      _prebufferIdleTicks = 0;
     }
     _event(
       result < 0 ? PlaybackEvent.seekFailed : PlaybackEvent.seekCompleted,
@@ -1028,6 +1268,45 @@ final class FvpPlayer extends ChangeNotifier {
       elapsedMs: elapsed.elapsedMilliseconds,
       seekResult: result,
     );
+  }
+
+  /// Moves a backward seek that landed far short of [targetMs] up to it.
+  ///
+  /// libmdk seeks backward when the target is behind the current position
+  /// (observed, not documented), and FFmpeg's HLS demuxer answers a backward key-frame seek with the start
+  /// of the segment holding the target, not the key frame before it — up to a
+  /// whole segment early (10 s on a Kick recording, whose key frames are 2 s
+  /// apart). A second, forward seek from there lands on the first key frame at
+  /// the target instead. It must wait for libmdk's position to show the first
+  /// landing: libmdk picks the direction from that position, and a stale one
+  /// makes the second seek backward too.
+  Future<int> _landBackwardSeek(
+    int targetMs,
+    int landing,
+    bool Function() isCurrent,
+  ) async {
+    final landedMs = landing - _player.mediaInfo.startTime;
+    if (landedMs + _backwardSeekSlack.inMilliseconds >= targetMs) {
+      return landing;
+    }
+    final settle = Stopwatch()..start();
+    while (_player.position > targetMs) {
+      if (settle.elapsed > _backwardSeekSettle) {
+        _mark('settleTimedOut');
+        return landing;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 16));
+      if (!isCurrent()) return landing;
+    }
+    _mark('settled', positionMs: _player.position);
+    // A key frame exactly at the target can carry a decode time a frame or
+    // two before it, which a forward seek to the target itself would skip.
+    final second = await _player.seek(
+      position: targetMs - _keyFrameLead.inMilliseconds,
+      flags: _seekFlags,
+    );
+    _mark('secondSeekReturned:$second');
+    return second < 0 ? landing : second;
   }
 
   /// Whether a seek to [target] should hold before resuming.
@@ -1170,6 +1449,13 @@ final class FvpPlayer extends ChangeNotifier {
       final infoChanged = (_isLive || !_mediaInfoSettled) && _readMediaInfo();
 
       final position = Duration(milliseconds: _player.position);
+      if (!_isLive &&
+          _video?.site == MediaSite.kick &&
+          position >= Duration.zero) {
+        if (_track case final track?) {
+          _proxy.updatePlayhead(track.url, position);
+        }
+      }
       final kickLive = _isLive && _video?.site == MediaSite.kick;
       final buffered = _isLive && !kickLive
           ? Duration.zero
@@ -1195,23 +1481,42 @@ final class FvpPlayer extends ChangeNotifier {
         // `buffered` still describes the position we just left — comfortably
         // over the threshold. Releasing on that made the whole pre-roll a
         // no-op in the ordinary case, which is why it never masked anything.
-        if (buffered < _effectiveStartBuffer) _prebufferDrained = true;
+        if (buffered < _effectiveStartBuffer && !_prebufferDrained) {
+          _prebufferDrained = true;
+          _mark('bufferDrained', positionMs: position.inMilliseconds);
+        }
         _prebufferIdleTicks = buffered > _buffered
             ? 0
             : _prebufferIdleTicks + 1;
         final deadline = _prebufferDeadline;
-        if ((_prebufferDrained && buffered >= _effectiveStartBuffer) ||
-            // Not gated on the drain: a buffer that never empties is one this
-            // cannot reason about, and two seconds of no movement at all is
-            // long enough to stop guessing.
-            // Counted in time, not ticks: a hidden tab ticks slower.
+        final filled = _prebufferDrained && buffered >= _effectiveStartBuffer;
+        // Not gated on the drain: a buffer that never empties is one this
+        // cannot reason about, and two seconds of no movement at all is
+        // long enough to stop guessing.
+        // Counted in time, not ticks: a hidden tab ticks slower.
+        final stalled =
             _prebufferIdleTicks * _period.inMilliseconds >=
-                _prebufferStallTicks * _tick.inMilliseconds ||
-            (deadline != null && DateTime.now().isAfter(deadline))) {
+            _prebufferStallTicks * _tick.inMilliseconds;
+        final late = deadline != null && DateTime.now().isAfter(deadline);
+        if (((filled || stalled) && _seekInFlight == null) || late) {
+          _mark(
+            filled
+                ? 'preRollFilled'
+                : stalled
+                ? 'preRollStalled'
+                : 'preRollDeadline',
+            positionMs: position.inMilliseconds,
+            bufferedMs: buffered.inMilliseconds,
+          );
           _releasePrebuffer();
         }
       }
 
+      _mark(
+        'tick',
+        positionMs: position.inMilliseconds,
+        bufferedMs: buffered.inMilliseconds,
+      );
       final advanced = position != _position;
       if (advanced) _everPlayed = true;
       _recordStall(advanced);
@@ -1468,6 +1773,7 @@ final class FvpPlayer extends ChangeNotifier {
       phase = PlaybackPhase.buffering;
     }
     if (_phase == phase) return;
+    _mark('phase:${phase.name}');
     if (_catchingUp &&
         _phase == PlaybackPhase.playing &&
         phase == PlaybackPhase.buffering) {
