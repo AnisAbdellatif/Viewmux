@@ -1,6 +1,24 @@
 import 'kick_follow.dart' show parseKickTime;
 import 'media_ref.dart';
 
+/// Who may watch a recording. Kick's `status` is `public`, `sub_only`
+/// (`subscriber_only` on the legacy API) or `private`; legacy `is_private`
+/// is true for both restricted kinds, so `status` decides and the flag is
+/// only the fallback.
+enum KickVideoAccess {
+  public,
+  subscribersOnly,
+  private;
+
+  static KickVideoAccess parse(Object? status, Object? isPrivate) =>
+      switch (status) {
+        'sub_only' || 'subscriber_only' => subscribersOnly,
+        'private' => private,
+        _ when isPrivate == true => private,
+        _ => public,
+      };
+}
+
 /// One past broadcast of a Kick channel (a VOD).
 final class KickVideo {
   const KickVideo({
@@ -15,6 +33,7 @@ final class KickVideo {
     this.views,
     this.category,
     this.thumbnailUrl,
+    this.access = KickVideoAccess.public,
   });
 
   final String uuid;
@@ -32,32 +51,27 @@ final class KickVideo {
   final int? views;
   final String? category;
 
-  /// This video's own preview: a signed address that expires after 300
-  /// seconds, and only the single-video answer has it (a list's is the
-  /// channel's live preview, which kicksdk leaves out). Fetch it at once.
+  /// This video's own preview image URL from `web.kick.com`'s video payload.
   final String? thumbnailUrl;
+
+  final KickVideoAccess access;
 
   MediaRef get ref => MediaRef.kickVideo(uuid, channel: channel);
 
-  /// Reads kicksdk's `ChannelVideo` map (the browser build hands over the
-  /// same shape). [channel] fills in the slug a list item does not carry.
-  /// Null without a uuid.
+  /// Reads kicksdk's `ChannelVideo` map. [channel] fills in the slug a list
+  /// item does not carry. Null without a uuid.
   static KickVideo? fromJson(Map<String, Object?> j, {String? channel}) {
     final uuid = j['uuid'];
     if (uuid is! String || uuid.isEmpty) return null;
-    final title = (j['title'] as String?)?.trim();
     return KickVideo(
       uuid: uuid,
-      title: title == null || title.isEmpty ? 'Untitled broadcast' : title,
+      title: _parseTitle(j['title']),
       channel:
           (j['channel_slug'] as String?)?.toLowerCase() ??
           channel?.toLowerCase(),
       channelName: j['channel_name'] as String?,
       avatarUrl: j['profile_picture'] as String?,
-      source: switch (j['source']) {
-        final String s when s.isNotEmpty => Uri.tryParse(s),
-        _ => null,
-      },
+      source: _parseUri(j['source']),
       startedAt: parseKickTime(j['started_at'] as String?),
       duration: switch (j['duration_ms']) {
         final num ms when ms > 0 => Duration(milliseconds: ms.toInt()),
@@ -65,9 +79,23 @@ final class KickVideo {
       },
       views: (j['views'] as num?)?.toInt(),
       category: j['category'] as String?,
-      thumbnailUrl: j['thumbnail_url'] as String?,
+      thumbnailUrl: _nonEmpty(j['thumbnail_url']),
+      access: KickVideoAccess.parse(j['status'], j['is_private']),
     );
   }
+
+  static String _parseTitle(Object? raw) {
+    final title = (raw as String?)?.trim();
+    return title == null || title.isEmpty ? 'Untitled broadcast' : title;
+  }
+
+  static Uri? _parseUri(Object? raw) => switch (raw) {
+    final String s when s.isNotEmpty => Uri.tryParse(s),
+    _ => null,
+  };
+
+  static String? _nonEmpty(Object? raw) =>
+      raw is String && raw.isNotEmpty ? raw : null;
 
   /// `4:07`, or `1:02:33` past an hour; empty without a duration.
   String get durationLabel {

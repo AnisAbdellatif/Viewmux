@@ -4,6 +4,21 @@ import 'package:viewmux/domain/models/media_ref.dart';
 
 void main() {
   group('KickVideo.fromJson', () {
+    test('reads who may watch from status, falling back to is_private', () {
+      KickVideoAccess access(Map<String, Object?> extra) =>
+          KickVideo.fromJson({'uuid': 'u', ...extra})!.access;
+
+      expect(access({}), KickVideoAccess.public);
+      expect(access({'status': 'public'}), KickVideoAccess.public);
+      expect(access({'status': 'sub_only'}), KickVideoAccess.subscribersOnly);
+      expect(
+        access({'status': 'subscriber_only', 'is_private': true}),
+        KickVideoAccess.subscribersOnly,
+      );
+      expect(access({'status': 'private'}), KickVideoAccess.private);
+      expect(access({'is_private': true}), KickVideoAccess.private);
+    });
+
     test('parses list-shaped map with channel fallback', () {
       final video = KickVideo.fromJson(const {
         'uuid': 'u1',
@@ -60,6 +75,24 @@ void main() {
       expect(video!.title, 'Untitled broadcast');
       expect(video.source, isNull);
       expect(video.durationLabel, '');
+    });
+
+    test('parses thumbnail_url and ignores empty string', () {
+      final withThumb = KickVideo.fromJson(const {
+        'uuid': 'u1',
+        'thumbnail_url':
+            'https://web.kick.com/api/v1/videos/u1/thumbnails/17723000.jpeg',
+      });
+      final emptyThumb = KickVideo.fromJson(const {
+        'uuid': 'u2',
+        'thumbnail_url': '',
+      });
+
+      expect(
+        withThumb!.thumbnailUrl,
+        'https://web.kick.com/api/v1/videos/u1/thumbnails/17723000.jpeg',
+      );
+      expect(emptyThumb!.thumbnailUrl, isNull);
     });
   });
 }

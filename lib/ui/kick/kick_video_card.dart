@@ -73,6 +73,18 @@ class KickVideoCard extends StatelessWidget {
                       foreground: Colors.black,
                     ),
                   ),
+                if (video.access != KickVideoAccess.public)
+                  Positioned(
+                    right: 8,
+                    top: 8,
+                    child: _Badge(
+                      video.access == KickVideoAccess.private
+                          ? 'PRIVATE'
+                          : 'SUB ONLY',
+                      background: Colors.black87,
+                      foreground: kickGreen,
+                    ),
+                  ),
                 if (video.durationLabel.isNotEmpty)
                   Positioned(
                     left: 8,
