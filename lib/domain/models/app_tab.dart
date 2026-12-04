@@ -1,5 +1,5 @@
 /// What a tab shows.
-enum TabKind { player, settings }
+enum TabKind { player, settings, appLogs }
 
 /// A tab in the strip.
 ///
@@ -12,6 +12,8 @@ final class AppTab {
   const AppTab.player(this.id) : kind = TabKind.player;
 
   const AppTab.settings(this.id) : kind = TabKind.settings;
+
+  const AppTab.appLogs(this.id) : kind = TabKind.appLogs;
 
   final int id;
   final TabKind kind;

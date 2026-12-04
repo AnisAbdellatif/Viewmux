@@ -14,6 +14,7 @@ import '../../kick/kick_data.dart';
 import '../../player/controllers/fullscreen_controller.dart';
 import '../../player/controllers/video_loader.dart';
 import '../../player/widgets/kick_channel_view.dart';
+import '../../player/widgets/playback_log_dialog.dart';
 import '../../player/widgets/search_field.dart';
 import '../../player/widgets/watch_view.dart';
 import '../../search/controllers/search_controller.dart';
@@ -96,6 +97,12 @@ class TabView extends ConsumerWidget {
                       // needs the binary, so a missing one warns rather than
                       // locking the field.
                     ),
+                  ),
+                  IconButton(
+                    tooltip: 'Playback log',
+                    onPressed: () =>
+                        showPlaybackLog(context, ref.read(playbackLogProvider)),
+                    icon: const Icon(Icons.receipt_long_outlined),
                   ),
                 ],
               ),

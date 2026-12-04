@@ -14,6 +14,7 @@ import '../data/repositories/channel_repository.dart';
 import '../data/repositories/comments_repository.dart';
 import '../data/repositories/kick_chat_repository.dart';
 import '../data/repositories/kick_follows_repository.dart';
+import '../data/repositories/playback_log.dart';
 import '../data/repositories/search_repository.dart';
 import '../data/repositories/video_repository.dart';
 import '../data/services/google_oauth_service.dart';
@@ -252,6 +253,12 @@ final videoRepositoryProvider = Provider<VideoRepository>(
   ),
 );
 
+final playbackLogProvider = Provider<PlaybackLog>((ref) {
+  final log = PlaybackLog(ref.watch(sharedPreferencesProvider));
+  ref.onDispose(log.dispose);
+  return log;
+});
+
 final _sharedCacheBudgetProvider = Provider((ref) => SharedCacheBudget());
 
 /// One player per tab. libmdk holds native resources, so a tab that is closed
@@ -260,14 +267,19 @@ final fvpPlayerProvider = Provider.family<FvpPlayer, int>((ref, tabId) {
   // read, not watch: the preference is the volume a *new* tab starts at, so
   // changing it later must not tear down players that are already running.
   final prefs = ref.read(preferencesProvider);
-  final player = FvpPlayer(ref.watch(_sharedCacheBudgetProvider))
-    ..volume = prefs.defaultVolume
-    ..cacheLimit = prefs.cacheLimit
-    // PlaybackController keeps this current; set here too so a video opened
-    // before that controller is built still honours it.
-    ..hardwareDecoding = prefs.hardwareDecoding
-    // A tab off screen is read lightly; see FvpPlayer.background.
-    ..background = ref.read(tabsProvider).activeId != tabId;
+  final player =
+      FvpPlayer(
+          ref.watch(_sharedCacheBudgetProvider),
+          log: ref.read(playbackLogProvider),
+          tabId: tabId,
+        )
+        ..volume = prefs.defaultVolume
+        ..cacheLimit = prefs.cacheLimit
+        // PlaybackController keeps this current; set here too so a video opened
+        // before that controller is built still honours it.
+        ..hardwareDecoding = prefs.hardwareDecoding
+        // A tab off screen is read lightly; see FvpPlayer.background.
+        ..background = ref.read(tabsProvider).activeId != tabId;
   ref.listen(
     tabsProvider.select((state) => state.activeId != tabId),
     (_, background) => player.background = background,

@@ -6,6 +6,7 @@ import '../../../config/preferences.dart';
 import '../../../config/providers.dart';
 import '../../../data/services/kick_api_client.dart' show KickChannelOffline;
 import '../../../domain/models/media_ref.dart';
+import '../../../domain/models/playback_event.dart';
 import '../../../domain/models/resolved_video.dart';
 import '../../../domain/models/tab_route.dart';
 import '../../shell/controllers/navigation_controller.dart';
@@ -90,6 +91,7 @@ final class VideoLoader extends AsyncNotifier<ResolvedVideo?> {
           _ => true,
         };
     final controller = ref.read(playbackProvider(tabId).notifier);
+    final log = ref.read(playbackLogProvider);
     // Clears the "reconnecting" screen when the viewer has moved on, so coming
     // back shows the stream as it was; pressing play there stalls into a new
     // reconnect. Not after release: that player is already disposed.
@@ -105,6 +107,13 @@ final class VideoLoader extends AsyncNotifier<ResolvedVideo?> {
           await Future<void>.delayed(_backoff(attempt));
           if (stop()) return;
         }
+        final elapsed = Stopwatch()..start();
+        log.record(
+          tabId,
+          PlaybackEvent.reconnectAttempt,
+          site: previous.site,
+          attempt: attempt + 1,
+        );
         final ResolvedVideo video;
         try {
           video = await ref
@@ -112,13 +121,27 @@ final class VideoLoader extends AsyncNotifier<ResolvedVideo?> {
               .resolve(previous.ref, fresh: true);
         } on Object catch (error) {
           if (stop()) return;
+          log.record(
+            tabId,
+            PlaybackEvent.reconnectResolveFailed,
+            site: previous.site,
+            attempt: attempt + 1,
+            elapsedMs: elapsed.elapsedMilliseconds,
+          );
           controller.setReconnectReason('$error');
           continue;
         }
         if (stop()) return;
-        // The broadcast has ended rather than dropped. Opening its recording
-        // in its place is not what the viewer was watching.
+        log.record(
+          tabId,
+          PlaybackEvent.reconnectResolved,
+          site: video.site,
+          attempt: attempt + 1,
+          elapsedMs: elapsed.elapsedMilliseconds,
+        );
+        // A broadcast ending is not a request to open its recording.
         if (previous.isLive && !video.isLive) {
+          log.record(tabId, PlaybackEvent.broadcastEnded, site: video.site);
           controller.abandonReconnect();
           return;
         }
@@ -175,6 +198,10 @@ final class VideoLoader extends AsyncNotifier<ResolvedVideo?> {
     final previous = state.value;
     final request = ++_request;
     state = const AsyncValue.loading();
+    final log = ref.read(playbackLogProvider);
+    final elapsed = Stopwatch()..start();
+    log.record(tabId, PlaybackEvent.resolveStarted, site: media.site);
+    var resolved = false;
     final result = await AsyncValue.guard(() async {
       final video = await ref
           .read(videoRepositoryProvider)
@@ -184,6 +211,14 @@ final class VideoLoader extends AsyncNotifier<ResolvedVideo?> {
       // just freed: a fresh libmdk player, playing to a tab that no longer
       // exists, that nothing would ever dispose.
       if (_released || request != _request) return video;
+      resolved = true;
+      log.record(
+        tabId,
+        PlaybackEvent.resolved,
+        site: media.site,
+        live: video.isLive,
+        elapsedMs: elapsed.elapsedMilliseconds,
+      );
       final preferences = ref.read(preferencesProvider);
       final track = video.trackWithin(preferences.maxHeight);
       await ref
@@ -196,8 +231,20 @@ final class VideoLoader extends AsyncNotifier<ResolvedVideo?> {
       return video;
     });
     if (_released || request != _request) return;
-    // An offline channel is not a failure: it has a page, with its past
-    // broadcasts. Whatever the tab held stays loaded underneath.
+    if (result.hasError) {
+      final event = resolved
+          ? PlaybackEvent.openFailed
+          : result.error is KickChannelOffline
+          ? PlaybackEvent.channelOffline
+          : PlaybackEvent.resolveFailed;
+      log.record(
+        tabId,
+        event,
+        site: media.site,
+        elapsedMs: elapsed.elapsedMilliseconds,
+      );
+    }
+    // An offline channel has its own page, with any previous video underneath.
     if (result case AsyncError(error: KickChannelOffline(:final slug))) {
       state = AsyncValue.data(previous);
       ref.read(navigationProvider(tabId).notifier).go(KickChannelRoute(slug));

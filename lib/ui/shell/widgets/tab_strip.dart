@@ -93,10 +93,19 @@ class TabStrip extends ConsumerWidget {
                                   selected: tab.id == tabs.activeId,
                                   width: width,
                                 ),
-                                TabKind.settings => _SettingsTab(
+                                TabKind.settings || TabKind.appLogs => _TabChip(
                                   id: tab.id,
                                   selected: tab.id == tabs.activeId,
                                   width: width,
+                                  label: tab.kind == TabKind.settings
+                                      ? 'Settings'
+                                      : 'App logs',
+                                  leading: Icon(
+                                    tab.kind == TabKind.settings
+                                        ? Icons.settings_outlined
+                                        : Icons.receipt_long_outlined,
+                                    size: 13,
+                                  ),
                                 ),
                               },
                             );
@@ -223,31 +232,6 @@ class _PlayerTab extends ConsumerWidget {
               onPressed: ref.read(playbackProvider(id).notifier).toggleMute,
             )
           : null,
-    );
-  }
-}
-
-class _SettingsTab extends StatelessWidget {
-  const _SettingsTab({
-    required this.id,
-    required this.selected,
-    required this.width,
-  });
-
-  final int id;
-  final bool selected;
-  final double width;
-
-  @override
-  Widget build(BuildContext context) {
-    // Deliberately watches nothing: the settings tab has no player, and
-    // reading a player tab's providers for it would build one.
-    return _TabChip(
-      id: id,
-      selected: selected,
-      width: width,
-      label: 'Settings',
-      leading: const Icon(Icons.settings_outlined, size: 13),
     );
   }
 }

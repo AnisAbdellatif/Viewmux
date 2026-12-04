@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../config/providers.dart';
 import '../../../data/services/yt_dlp_updater.dart';
+import '../../../domain/models/playback_event.dart';
 
 enum YtDlpUpdatePhase {
   idle,
@@ -83,6 +84,9 @@ final class YtDlpUpdateController extends Notifier<YtDlpUpdateState> {
       );
     } on Exception catch (e) {
       if (!ref.mounted) return;
+      ref
+          .read(playbackLogProvider)
+          .record(null, PlaybackEvent.ytDlpCheckFailed);
       state = YtDlpUpdateState(
         phase: YtDlpUpdatePhase.failed,
         installed: state.installed,
@@ -107,6 +111,7 @@ final class YtDlpUpdateController extends Notifier<YtDlpUpdateState> {
       if (!ref.mounted) return;
       // The service caches the path it found; rebuilding it picks up the new copy.
       ref.invalidate(ytDlpServiceProvider);
+      ref.read(playbackLogProvider).record(null, PlaybackEvent.ytDlpUpdated);
       state = YtDlpUpdateState(
         phase: YtDlpUpdatePhase.upToDate,
         installed: latest,
@@ -114,6 +119,9 @@ final class YtDlpUpdateController extends Notifier<YtDlpUpdateState> {
       );
     } on Exception catch (e) {
       if (!ref.mounted) return;
+      ref
+          .read(playbackLogProvider)
+          .record(null, PlaybackEvent.ytDlpUpdateFailed);
       state = YtDlpUpdateState(
         phase: YtDlpUpdatePhase.failed,
         installed: state.installed,

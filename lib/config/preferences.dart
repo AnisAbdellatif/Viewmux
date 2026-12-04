@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../data/repositories/playback_log.dart';
 import '../domain/models/cache_limit.dart';
 import '../domain/models/kick_follow.dart';
 import '../domain/models/preferences.dart';
@@ -41,6 +42,7 @@ abstract final class PreferenceKeys {
     maxMbps,
     kickFollows,
     kickTrackerStats,
+    PlaybackLog.key,
   };
 }
 

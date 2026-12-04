@@ -1,3 +1,5 @@
+import 'dart:ui' show PlatformDispatcher;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -5,11 +7,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'config/preferences.dart';
 import 'config/providers.dart';
 import 'data/repositories/channel_points_repository.dart';
+import 'data/repositories/playback_log.dart';
 import 'data/services/kick_rewards_client.dart';
 import 'data/services/legacy_data_migration.dart';
 import 'data/services/managed_browser_service.dart';
 import 'data/services/window_service.dart';
 import 'dev/control_host.dart';
+import 'domain/models/playback_event.dart';
 import 'domain/models/preferences.dart';
 import 'ui/chat/controllers/channel_points_controller.dart';
 import 'ui/kick/kick_data.dart';
@@ -40,9 +44,11 @@ Future<void> main() async {
     managedBrowserHome: managedBrowser.home,
     browserSentinel: Preferences.managedBrowser,
   );
+  var browserProfileSetupFailed = false;
   try {
     await managedBrowser.protectExistingProfile();
   } on BrowserSetupException catch (error) {
+    browserProfileSetupFailed = true;
     debugPrint('Warning: $error');
   }
 
@@ -55,11 +61,29 @@ Future<void> main() async {
     ),
   );
 
+  final log = PlaybackLog(preferences)..record(null, PlaybackEvent.appStarted);
+  if (browserProfileSetupFailed) {
+    log.record(null, PlaybackEvent.browserProfileSetupFailed);
+  }
+  // Preserve Flutter's usual error reporting without persisting raw errors.
+  final flutterError = FlutterError.onError;
+  FlutterError.onError = (details) {
+    flutterError?.call(details);
+    log.record(null, PlaybackEvent.flutterError);
+  };
+  final dispatcher = PlatformDispatcher.instance;
+  final uncaughtError = dispatcher.onError;
+  dispatcher.onError = (error, stack) {
+    log.record(null, PlaybackEvent.uncaughtError);
+    return uncaughtError?.call(error, stack) ?? false;
+  };
+
   runApp(
     ProviderScope(
       overrides: [
         windowServiceProvider.overrideWithValue(windowService),
         sharedPreferencesProvider.overrideWithValue(preferences),
+        playbackLogProvider.overrideWithValue(log),
         kickChannelSourceProvider.overrideWith(
           (ref) => ref.watch(kickApiProvider),
         ),
