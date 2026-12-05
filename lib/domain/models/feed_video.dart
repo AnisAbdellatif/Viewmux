@@ -11,6 +11,7 @@ final class FeedVideo {
     this.thumbnailUrl,
     this.duration,
     this.viewCount,
+    this.likeCount,
     this.isLive = false,
   });
 
@@ -29,6 +30,7 @@ final class FeedVideo {
       _ => null,
     },
     viewCount: (json['viewCount'] as num?)?.toInt(),
+    likeCount: (json['likeCount'] as num?)?.toInt(),
     isLive: json['isLive'] as bool? ?? false,
   );
 
@@ -50,6 +52,10 @@ final class FeedVideo {
   final Duration? duration;
   final int? viewCount;
 
+  /// Only from [withDetails]: a list never carries it. YouTube stopped
+  /// publishing dislikes in 2021, so there is no count for them anywhere.
+  final int? likeCount;
+
   /// A broadcast in progress. Also from the enrichment pass, which is the
   /// only call that asks YouTube about the video itself rather than about the
   /// list it came from.
@@ -69,21 +75,24 @@ final class FeedVideo {
     'thumbnailUrl': thumbnailUrl,
     'durationMs': duration?.inMilliseconds,
     'viewCount': viewCount,
+    'likeCount': likeCount,
     'isLive': isLive,
   };
 
-  FeedVideo enrichedWith({Duration? duration, int? viewCount, bool? isLive}) =>
-      FeedVideo(
-        id: id,
-        title: title,
-        channelId: channelId,
-        channelTitle: channelTitle,
-        publishedAt: publishedAt,
-        thumbnailUrl: thumbnailUrl,
-        duration: duration ?? this.duration,
-        viewCount: viewCount ?? this.viewCount,
-        isLive: isLive ?? this.isLive,
-      );
+  /// This video with what its own page says, which the list it came from
+  /// leaves out (the date and likes) or gets less exactly (the views).
+  FeedVideo withDetails(VideoDetails details) => FeedVideo(
+    id: id,
+    title: title,
+    channelId: channelId,
+    channelTitle: channelTitle,
+    publishedAt: details.publishedAt ?? publishedAt,
+    thumbnailUrl: thumbnailUrl,
+    duration: duration,
+    viewCount: details.viewCount ?? viewCount,
+    likeCount: details.likeCount ?? likeCount,
+    isLive: isLive,
+  );
 
   /// `4:07`, or `1:02:33` past an hour.
   String get durationLabel {
@@ -100,11 +109,12 @@ final class FeedVideo {
   /// `1.2M views`, the way a viewer reads counts rather than as digits.
   String get viewCountLabel => switch (viewCount) {
     null => '',
-    final count when count >= 1000000 =>
-      '${(count / 1000000).toStringAsFixed(count >= 10000000 ? 0 : 1)}M views',
-    final count when count >= 1000 =>
-      '${(count / 1000).toStringAsFixed(count >= 10000 ? 0 : 1)}K views',
-    final count => '$count views',
+    final count => '${compactCount(count)} views',
+  };
+
+  String get likeCountLabel => switch (likeCount) {
+    null => '',
+    final count => '${compactCount(count)} likes',
   };
 
   String get publishedLabel {
@@ -122,3 +132,18 @@ final class FeedVideo {
     };
   }
 }
+
+/// What a video's own page adds to its card; every part may be missing.
+typedef VideoDetails = ({
+  DateTime? publishedAt,
+  int? viewCount,
+  int? likeCount,
+});
+
+/// `1.2M`, `34K`, `512`.
+String compactCount(int count) => switch (count) {
+  >= 1000000 =>
+    '${(count / 1000000).toStringAsFixed(count >= 10000000 ? 0 : 1)}M',
+  >= 1000 => '${(count / 1000).toStringAsFixed(count >= 10000 ? 0 : 1)}K',
+  _ => '$count',
+};

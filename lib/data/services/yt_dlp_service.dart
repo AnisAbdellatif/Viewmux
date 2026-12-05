@@ -306,6 +306,49 @@ final class YtDlpService {
     ];
   }
 
+  /// What a list leaves off a card: the date and likes. One watch-page
+  /// extraction, with the same trimming as [comments]; costs a process launch,
+  /// so callers keep the answer.
+  Future<VideoDetails> videoDetails(String videoId) async {
+    final binary = executable;
+    if (binary == null) throw const YtDlpException('yt-dlp was not found.');
+    if (YoutubeLink.videoIdOf(videoId) != videoId) {
+      throw const YtDlpException('Not a YouTube video id.');
+    }
+    final result = await _run(binary, [
+      '--no-warnings',
+      '--skip-download',
+      '--ignore-no-formats-error',
+      '--extractor-args',
+      'youtube:player_skip=js,configs;skip=dash,hls,translated_subs',
+      '--dump-single-json',
+      'https://www.youtube.com/watch?v=$videoId',
+    ]);
+    if (result.exitCode != 0) {
+      throw YtDlpException(_readableFailure(result.stderr));
+    }
+    final Object? info;
+    try {
+      info = jsonDecode((result.stdout as String).trim());
+    } on FormatException {
+      throw const YtDlpException('yt-dlp returned no video data.');
+    }
+    if (info is! Map<String, Object?>) {
+      throw const YtDlpException('yt-dlp returned no video data.');
+    }
+    final seconds = (info['timestamp'] as num?)?.toInt();
+    final day = info['upload_date'] as String?; // YYYYMMDD, when no timestamp
+    return (
+      publishedAt: seconds != null
+          ? DateTime.fromMillisecondsSinceEpoch(seconds * 1000, isUtc: true)
+          : day != null && day.length == 8
+          ? DateTime.tryParse(day)
+          : null,
+      viewCount: (info['view_count'] as num?)?.toInt(),
+      likeCount: (info['like_count'] as num?)?.toInt(),
+    );
+  }
+
   VideoComment? _comment(Map<String, Object?> entry) {
     final id = entry['id'] as String?;
     if (id == null) return null;

@@ -1,6 +1,8 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/models/feed_video.dart';
+import '../../home/controllers/youtube_home.dart';
 
 /// A responsive grid of video cards, shared by the feed and search results so
 /// the two cannot drift apart.
@@ -42,7 +44,7 @@ class VideoGrid extends StatelessWidget {
           ),
           itemCount: videos.length,
           itemBuilder: (context, index) => VideoCard(
-            video: videos[index],
+            listed: videos[index],
             onTap: () => onOpenVideo(videos[index]),
           ),
         );
@@ -80,21 +82,31 @@ double _captionHeight(BuildContext context) {
       4; // rounding slack
 }
 
-class VideoCard extends StatelessWidget {
-  const VideoCard({required this.video, required this.onTap, super.key});
+class VideoCard extends ConsumerWidget {
+  const VideoCard({required this.listed, required this.onTap, super.key});
 
-  final FeedVideo video;
+  /// As the list gave it; the card fills in the rest itself once built.
+  final FeedVideo listed;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    // Only built cards ask, so a long list costs what is on screen. A live
+    // stream has no date or settled counts to fetch.
+    final video = listed.isLive
+        ? listed
+        : switch (ref.watch(videoDetailsProvider(listed.id))) {
+            AsyncData(value: final details?) => listed.withDetails(details),
+            _ => listed,
+          };
     // Either half can be missing — yt-dlp's search gives no upload date, and
     // a live stream has no view count worth showing — so the separator is
     // only earned when both are there.
     final meta = [
       if (video.viewCountLabel.isNotEmpty) video.viewCountLabel,
       if (video.publishedLabel.isNotEmpty) video.publishedLabel,
+      if (video.likeCountLabel.isNotEmpty) video.likeCountLabel,
     ].join(' · ');
 
     return InkWell(

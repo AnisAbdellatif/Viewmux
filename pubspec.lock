@@ -368,8 +368,8 @@ packages:
   kicksdk:
     dependency: "direct main"
     description:
-      path: "../kicksdk/bindings/dart"
-      relative: true
+      path: "/Users/anisabdellatif/dev/kicksdk/bindings/dart"
+      relative: false
     source: path
     version: "0.4.0-beta.7"
   leak_tracker:
