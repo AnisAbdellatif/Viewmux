@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../../domain/models/feed_video.dart';
+
 /// Dislike counts from Return YouTube Dislike, a third-party service.
 ///
 /// YouTube stopped publishing dislikes in 2021, so this is an estimate that
@@ -14,8 +16,10 @@ final class ReturnYoutubeDislike {
 
   final HttpClient _client;
 
-  /// Null on any failure: offline, rate limited, or a video it has no record of.
-  Future<int?> dislikes(String videoId) async {
+  /// Likes, dislikes and views in one ~100 ms call, long before yt-dlp's page
+  /// extraction finishes; no date. Null on any failure: offline, rate limited,
+  /// or a video it has no record of.
+  Future<VideoDetails?> votes(String videoId) async {
     try {
       final request = await _client.getUrl(
         Uri.https('returnyoutubedislikeapi.com', '/votes', {
@@ -30,10 +34,17 @@ final class ReturnYoutubeDislike {
         return null;
       }
       final body = await response.transform(utf8.decoder).join();
-      return switch (jsonDecode(body)) {
-        {'dislikes': final num count} => count.toInt(),
-        _ => null,
-      };
+      final json = jsonDecode(body);
+      if (json is! Map<String, Object?>) return null;
+      final likes = json['likes'];
+      final dislikes = json['dislikes'];
+      if (likes is! num || dislikes is! num) return null;
+      return (
+        publishedAt: null,
+        viewCount: (json['viewCount'] as num?)?.toInt(),
+        likeCount: likes.toInt(),
+        dislikeCount: dislikes.toInt(),
+      );
     } on Object {
       return null;
     }
