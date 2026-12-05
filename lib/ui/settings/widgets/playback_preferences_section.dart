@@ -5,8 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../config/preferences.dart';
 import '../../../domain/models/cache_limit.dart';
 import '../../../domain/models/preferences.dart';
-import 'cookie_file_field.dart';
-import 'managed_browser_panel.dart';
 import 'settings_layout.dart';
 
 /// The playback preferences.
@@ -61,32 +59,6 @@ class PlaybackPreferencesSection extends ConsumerWidget {
             ],
           ),
         ),
-        SettingsField(
-          label: 'Browser cookies',
-          hint:
-              "Signs yt-dlp in, which is what unlocks member-only formats "
-              "such as 1080p Premium. Leave on None to stay anonymous.",
-          child: DropdownMenu<String?>(
-            initialSelection: prefs.cookieSource,
-            onSelected: controller.setCookieSource,
-            textStyle: theme.textTheme.bodySmall,
-            dropdownMenuEntries: const [
-              DropdownMenuEntry(value: null, label: 'None (anonymous)'),
-              DropdownMenuEntry(
-                value: Preferences.managedBrowser,
-                label: 'Use LibreWolf (recommended)',
-              ),
-              DropdownMenuEntry(
-                value: Preferences.cookieFileSource,
-                label: 'Bring your own cookies',
-              ),
-            ],
-          ),
-        ),
-        if (prefs.cookieSource == Preferences.managedBrowser)
-          const ManagedBrowserPanel(),
-        if (prefs.cookieSource == Preferences.cookieFileSource)
-          const CookieFileField(),
         SettingsField(
           label: 'Cache time per video',
           hint:

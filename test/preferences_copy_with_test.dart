@@ -20,8 +20,6 @@ void main() {
     maxHeight: 1080,
     defaultVolume: 0.5,
     audioLanguage: 'de',
-    cookieSource: Preferences.managedBrowser,
-    cookieFile: '/tmp/cookies.txt',
     cacheLimit: const CacheLimit(window: Duration(minutes: 2)),
     startBuffer: const Duration(seconds: 3),
     kickLowLatency: false,
@@ -42,10 +40,8 @@ void main() {
 
     expect(full.copyWith(defaultVolume: 0.2).defaultVolume, 0.2);
     expect(full.copyWith(audioLanguage: 'fr').audioLanguage, 'fr');
-    expect(full.copyWith(cookieSource: 'x').cookieSource, 'x');
     expect(full.copyWith(maxMbps: null).maxMbps, isNull);
     expect(full.copyWith(kickLowLatency: true).maxMbps, 12);
-    expect(full.copyWith(cookieFile: '/other').cookieFile, '/other');
     expect(
       full.copyWith(cacheLimit: const CacheLimit(megabytes: 100)).cacheLimit,
       const CacheLimit(megabytes: 100),
@@ -64,21 +60,16 @@ void main() {
   });
 
   test('null is a value, not an omission', () {
-    // Each of these means something: no cap, original audio, anonymous, no
-    // cookies file. Passing null must clear the field
+    // Each of these means something: no cap, original audio. Passing null must clear the field
     // rather than leave it alone.
     expect(full.copyWith(maxHeight: null).maxHeight, isNull);
     expect(full.copyWith(audioLanguage: null).audioLanguage, isNull);
-    expect(full.copyWith(cookieSource: null).cookieSource, isNull);
-    expect(full.copyWith(cookieFile: null).cookieFile, isNull);
   });
 
   test('clearing one nullable leaves the rest alone', () {
     final cleared = full.copyWith(maxHeight: null);
     expect(cleared.maxHeight, isNull);
     expect(cleared.audioLanguage, 'de');
-    expect(cleared.cookieSource, Preferences.managedBrowser);
-    expect(cleared.cookieFile, '/tmp/cookies.txt');
     expect(cleared.cacheLimit, const CacheLimit(window: Duration(minutes: 2)));
     expect(cleared.defaultVolume, 0.5);
     expect(cleared.startBuffer, const Duration(seconds: 3));
@@ -93,8 +84,6 @@ void main() {
       full.copyWith(maxHeight: null),
       full.copyWith(defaultVolume: 0.9),
       full.copyWith(audioLanguage: null),
-      full.copyWith(cookieSource: null),
-      full.copyWith(cookieFile: null),
       full.copyWith(cacheLimit: const CacheLimit(window: null)),
       full.copyWith(startBuffer: Duration.zero),
       full.copyWith(kickLowLatency: true),

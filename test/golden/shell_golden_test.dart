@@ -17,6 +17,7 @@ import 'package:viewmux/domain/models/media_track.dart';
 import 'package:viewmux/domain/models/tab_route.dart';
 import 'package:viewmux/ui/auth/controllers/kick_auth_controller.dart';
 import 'package:viewmux/ui/home/widgets/home_view.dart';
+import 'package:viewmux/ui/home/controllers/youtube_home.dart';
 import 'package:viewmux/ui/home/widgets/kick_home_view.dart';
 import 'package:viewmux/ui/home/widgets/provider_picker.dart';
 import 'package:viewmux/ui/player/controllers/video_loader.dart';
@@ -250,13 +251,28 @@ void main() {
   });
 
   group('Home', () {
-    testWidgets('empty tab', (tester) async {
+    testWidgets('YouTube homepage', (tester) async {
       await _shot(
         tester,
         'shell_home_view',
-        const HomeView(),
-        size: const Size(600, 420),
-        overrides: [canResolveProvider.overrideWithValue(true)],
+        HomeView(onOpenVideo: (_) {}),
+        size: const Size(1000, 620),
+        overrides: [
+          canResolveProvider.overrideWithValue(true),
+          youtubeSignedInProvider.overrideWithValue(true),
+          // The real one would read the keychain and run yt-dlp.
+          subscriptionsProvider.overrideWith((_) async => const []),
+          homeVideosProvider(null).overrideWith(
+            (_) async => const [
+              FeedVideo(
+                id: 'abcdefghijk',
+                title: 'A day on the coast',
+                channelTitle: 'Coastal walks',
+                channelId: 'coast',
+              ),
+            ],
+          ),
+        ],
       );
     });
 
@@ -264,7 +280,7 @@ void main() {
       await _shot(
         tester,
         'shell_home_view_no_ytdlp',
-        const HomeView(),
+        HomeView(onOpenVideo: (_) {}),
         size: const Size(600, 420),
         overrides: [canResolveProvider.overrideWithValue(false)],
       );

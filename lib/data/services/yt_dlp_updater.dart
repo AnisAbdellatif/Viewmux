@@ -33,13 +33,37 @@ final class YtDlpUpdater {
   static String get _asset => switch (Abi.current()) {
     Abi.windowsX64 => 'yt-dlp.exe',
     Abi.windowsArm64 => 'yt-dlp_arm64.exe',
-    Abi.macosArm64 || Abi.macosX64 => 'yt-dlp_macos',
+    // The unpacked-folder build, not the single-file `yt-dlp_macos`: that one
+    // re-extracts itself to a fresh temp directory on every run and macOS
+    // re-checks the result each time, which measured 4 s before yt-dlp even
+    // started. A folder at a fixed path is checked once (0.2 s after that).
+    Abi.macosArm64 || Abi.macosX64 => 'yt-dlp_macos.zip',
     Abi.linuxArm64 => 'yt-dlp_linux_aarch64',
     _ => 'yt-dlp_linux',
   };
 
+  String get _dir => '${home.path}/yt-dlp';
+
+  /// Where an install puts the binary.
+  String get _target => Platform.isMacOS
+      ? '$_dir/macos/yt-dlp_macos'
+      : '$_dir/${Platform.isWindows ? 'yt-dlp.exe' : 'yt-dlp'}';
+
+  /// The single-file copy earlier versions installed on macOS.
+  String get _legacy => '$_dir/yt-dlp';
+
+  /// What to run: the installed copy, or on macOS the older single-file one
+  /// until it has been replaced.
   String get managedPath =>
-      '${home.path}/yt-dlp/${Platform.isWindows ? 'yt-dlp.exe' : 'yt-dlp'}';
+      Platform.isMacOS &&
+          !File(_target).existsSync() &&
+          File(_legacy).existsSync()
+      ? _legacy
+      : _target;
+
+  /// True while the slow single-file copy is what runs, so the update check
+  /// offers a replacement even when the version is current.
+  bool get usesLegacyLayout => managedPath == _legacy && _legacy != _target;
 
   /// The newest release tag (e.g. `2026.08.19`). Read from the redirect that
   /// `/releases/latest` answers with, which costs no API quota.
@@ -60,8 +84,9 @@ final class YtDlpUpdater {
         );
       }
       return tag;
-    } on SocketException {
-      throw const YtDlpUpdateException('Could not reach GitHub.');
+    } on SocketException catch (e) {
+      // The cause (DNS, offline, reset) is what tells the viewer what to fix.
+      throw YtDlpUpdateException('Could not reach GitHub: ${e.message}');
     } on TimeoutException {
       throw const YtDlpUpdateException('GitHub did not answer in time.');
     } finally {
@@ -101,15 +126,14 @@ final class YtDlpUpdater {
     return false;
   }
 
-  /// Downloads [version], verifies it and swaps it into [managedPath].
-  /// Nothing is replaced unless the new binary matched its checksum and ran.
+  /// Downloads [version], verifies it and swaps it into place. Nothing is
+  /// replaced unless the new binary matched its checksum and ran.
   Future<void> install(
     String version, {
     void Function(double? progress)? onProgress,
   }) async {
-    final target = File(managedPath);
-    await target.parent.create(recursive: true);
-    final partial = File('${target.path}.part');
+    await Directory(_dir).create(recursive: true);
+    final partial = File('$_dir/download.part');
     final base = '$_releases/download/$version';
     final client = _client();
     try {
@@ -132,13 +156,19 @@ final class YtDlpUpdater {
         );
       }
 
-      if (!Platform.isWindows) await Process.run('chmod', ['+x', partial.path]);
-      if (await versionOf(partial.path) == null) {
-        throw const YtDlpUpdateException(
-          'The downloaded yt-dlp would not run.',
-        );
+      if (Platform.isMacOS) {
+        await _installMacos(partial);
+      } else {
+        if (!Platform.isWindows) {
+          await Process.run('chmod', ['+x', partial.path]);
+        }
+        if (await versionOf(partial.path) == null) {
+          throw const YtDlpUpdateException(
+            'The downloaded yt-dlp would not run.',
+          );
+        }
+        await partial.rename(_target);
       }
-      await partial.rename(target.path);
     } on SocketException {
       throw const YtDlpUpdateException('The download connection dropped.');
     } on TimeoutException {
@@ -147,6 +177,36 @@ final class YtDlpUpdater {
       client.close(force: true);
       if (partial.existsSync()) partial.deleteSync();
     }
+  }
+
+  /// Unpacks the macOS folder build beside the live one and swaps it in.
+  ///
+  /// Running it once before the swap is not only the "does it run" check: the
+  /// first launch of a new binary costs about 3 s while macOS assesses it, and
+  /// paying that here, during the install, keeps it out of the viewer's first
+  /// search or comment load.
+  Future<void> _installMacos(File archive) async {
+    final staging = Directory('$_dir/macos.new');
+    if (staging.existsSync()) staging.deleteSync(recursive: true);
+    final unpacked = await Process.run('ditto', [
+      '-x',
+      '-k',
+      archive.path,
+      staging.path,
+    ]);
+    final binary = '${staging.path}/yt-dlp_macos';
+    if (unpacked.exitCode != 0 || !File(binary).existsSync()) {
+      throw const YtDlpUpdateException('Could not unpack the download.');
+    }
+    await Process.run('chmod', ['+x', binary]);
+    if (await versionOf(binary) == null) {
+      staging.deleteSync(recursive: true);
+      throw const YtDlpUpdateException('The downloaded yt-dlp would not run.');
+    }
+    final live = Directory('$_dir/macos');
+    if (live.existsSync()) live.deleteSync(recursive: true);
+    await staging.rename(live.path);
+    if (File(_legacy).existsSync()) File(_legacy).deleteSync();
   }
 
   HttpClient _client() => HttpClient()

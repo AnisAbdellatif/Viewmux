@@ -124,18 +124,6 @@ final class ManagedBrowserService {
     return version.isEmpty ? null : version;
   }
 
-  /// True once the profile holds a cookie database — as close to "signed in"
-  /// as can be told without reading the cookies themselves.
-  bool get hasProfile =>
-      File('${profileDirectory.path}/cookies.sqlite').existsSync();
-
-  /// The `--cookies-from-browser` argument for this profile.
-  ///
-  /// `firefox:` because that is yt-dlp's reader for Gecko profiles, and a path
-  /// rather than a profile name so it can never collide with one of the
-  /// viewer's own.
-  String get cookiesArgument => 'firefox:${profileDirectory.path}';
-
   /// Protects an existing profile, including one just migrated from BetterYT.
   Future<void> protectExistingProfile() async {
     if (!_hasUnixPermissions) return;
@@ -380,6 +368,16 @@ user_pref("security.enterprise_roots.enabled", true);
       throw const BrowserSetupException('Could not reach the checksum host.');
     } finally {
       client.close(force: true);
+    }
+  }
+
+  /// Deletes the profile's cookie database, once a session has been moved to
+  /// the keychain, so the keychain holds the only copy. Call it with the
+  /// browser closed.
+  Future<void> forgetCookies() async {
+    for (final suffix in ['', '-wal', '-shm']) {
+      final file = File('${profileDirectory.path}/cookies.sqlite$suffix');
+      if (await file.exists()) await file.delete();
     }
   }
 

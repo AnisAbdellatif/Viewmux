@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/models/video_comment.dart';
-import '../../auth/controllers/auth_controller.dart';
 import '../controllers/comments_controller.dart';
 
 /// Comments under the video, as slivers so they share the watch page's single
@@ -17,10 +16,6 @@ class CommentsSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (!ref.watch(isSignedInProvider)) {
-      return const _Notice('Sign in to read comments.');
-    }
-
     final comments = ref.watch(commentsProvider(videoId));
     final controller = ref.read(commentsProvider(videoId).notifier);
 

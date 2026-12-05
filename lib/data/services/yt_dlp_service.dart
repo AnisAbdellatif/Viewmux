@@ -3,9 +3,12 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../../domain/models/feed_video.dart';
+import '../../domain/models/subscribed_channel.dart';
+import '../../domain/models/video_comment.dart';
 import '../../domain/models/media_track.dart';
 import '../../domain/models/resolved_video.dart';
 import '../../domain/youtube_link.dart';
+import 'youtube_session_service.dart';
 
 /// Raised when yt-dlp itself is missing or cannot resolve a URL.
 ///
@@ -23,11 +26,8 @@ final class YtDlpException implements Exception {
 /// Resolves a YouTube page URL to playable stream URLs by shelling out to
 /// yt-dlp.
 final class YtDlpService {
-  YtDlpService({
-    String? executable,
-    this.managedExecutable,
-    this.cookieArguments = const [],
-  }) : _configuredExecutable = executable;
+  YtDlpService({String? executable, this.managedExecutable, this.session})
+    : _configuredExecutable = executable;
 
   /// The copy `YtDlpUpdater` keeps in the user's data directory. Tried before
   /// the bundled one: it only exists once the viewer took an update, so it is
@@ -36,16 +36,22 @@ final class YtDlpService {
   /// in-app update).
   final String? managedExecutable;
 
-  /// Command-line arguments that sign yt-dlp in, or empty to stay anonymous.
-  /// Built by `cookieArgumentsProvider`, which knows the difference between a
-  /// browser profile and an exported cookies.txt; this only passes them on.
-  final List<String> cookieArguments;
+  /// The viewer's YouTube sign-in, or null to stay anonymous. Only the calls
+  /// that need an account use it; see [_runSignedIn].
+  final YoutubeSessionService? session;
 
   /// Overrides discovery, e.g. `--dart-define=YTDLP_PATH=/opt/bin/yt-dlp`.
   static const _definedPath = String.fromEnvironment('YTDLP_PATH');
 
   /// How long a single yt-dlp run may take before it is killed.
   static const _deadline = Duration(seconds: 60);
+
+  /// [_run] with the sign-in lent to it, when there is one.
+  Future<ProcessResult> _runSignedIn(String binary, List<String> arguments) {
+    final jar = session;
+    if (jar == null) return _run(binary, arguments);
+    return jar.withJar((cookies) => _run(binary, [...arguments, ...cookies]));
+  }
 
   /// [Process.run] with a deadline. yt-dlp can hang — a locked cookie
   /// database, a stalled connection — and the loader waits on it with its
@@ -135,10 +141,9 @@ final class YtDlpService {
     // Every format in one call, so changing quality later is a local choice
     // rather than another process launch. yt-dlp's JSON field selection keeps
     // this to the handful of fields actually used.
-    final result = await _run(binary, [
+    final result = await _runSignedIn(binary, [
       '--no-warnings',
       '--no-playlist',
-      ...cookieArguments,
       '--print',
       '%(.{id,title,duration,uploader,channel_id,live_status})j',
       '--print',
@@ -201,30 +206,229 @@ final class YtDlpService {
   /// `--flat-playlist` keeps it to one page fetch: without it yt-dlp would
   /// resolve the formats of every result, which is a request each.
   Future<List<FeedVideo>> searchVideos(String query, {int limit = 25}) async {
-    final binary = executable;
     final trimmed = query.trim();
-    if (binary == null || trimmed.isEmpty) return const [];
+    if (trimmed.isEmpty || executable == null) return const [];
+    return _videoList('ytsearch$limit:$trimmed', limit);
+  }
 
+  Future<List<FeedVideo>> homeVideos({String? channelId}) {
+    if (channelId != null && !_channelId.hasMatch(channelId)) {
+      throw const YtDlpException('Invalid YouTube channel.');
+    }
+    return _videoList(
+      channelId == null
+          ? ':ytrec'
+          // The channel root, not /videos: stream-only channels have no Videos
+          // tab, and yt-dlp picks whichever tab the channel does have.
+          : 'https://www.youtube.com/channel/$channelId',
+      25,
+    );
+  }
+
+  /// The signed-in viewer's subscriptions, read through the same cookies as
+  /// the recommendations so one sign-in covers both. Needs those cookies: the
+  /// page is empty (or an error) without them.
+  Future<List<SubscribedChannel>> subscribedChannels() async {
+    final lines = await _flatLines(
+      'https://www.youtube.com/feed/channels',
+      1000,
+    );
+    return [for (final line in lines) ?_channel(line)];
+  }
+
+  SubscribedChannel? _channel(String line) {
+    final Map<String, Object?> entry;
+    try {
+      entry = jsonDecode(line) as Map<String, Object?>;
+    } on FormatException {
+      return null;
+    }
+    final id = entry['channel_id'] as String? ?? entry['id'] as String?;
+    if (id == null || !_channelId.hasMatch(id)) return null;
+    final avatar = switch (entry['thumbnails']) {
+      [..., {'url': final String url}] => _https(url),
+      _ => null,
+    };
+    return (
+      id: id,
+      title: entry['title'] as String? ?? entry['uploader'] as String? ?? id,
+      avatar: avatar,
+    );
+  }
+
+  static final _channelId = RegExp(r'^UC[A-Za-z0-9_-]{22}$');
+
+  /// The first [count] top-level comments, best first, through yt-dlp's own
+  /// comment extractor. Deliberately without the cookies: comments are public,
+  /// and every use of the session is a chance for YouTube to rotate it.
+  ///
+  /// Measured on a warm yt-dlp: ~2 s, against ~7 s for the first version of
+  /// this call. Almost all of the difference was not the comments: the player
+  /// JS, the DASH/HLS manifests and the translated subtitles are fetched and
+  /// parsed for a format list this call throws away, so `player_skip` and
+  /// `skip` turn them off. There is no page token; a later page is a larger
+  /// [count] and the caller drops what it already has.
+  Future<List<VideoComment>> comments(
+    String videoId, {
+    required int count,
+  }) async {
+    final binary = executable;
+    if (binary == null) throw const YtDlpException('yt-dlp was not found.');
+    if (YoutubeLink.videoIdOf(videoId) != videoId) {
+      throw const YtDlpException('Not a YouTube video id.');
+    }
     final result = await _run(binary, [
       '--no-warnings',
-      '--flat-playlist',
-      '--dump-json',
-      ...cookieArguments,
-      // Colons are the separator in yt-dlp's own scheme, and everything after
-      // the first one is the query, so a query containing one is safe.
-      'ytsearch$limit:$trimmed',
+      '--skip-download',
+      '--ignore-no-formats-error',
+      '--write-comments',
+      // max_comments,max_parents,max_replies,max_replies_per_thread: no replies.
+      '--extractor-args',
+      'youtube:max_comments=$count,$count,0,0;comment_sort=top;'
+          'player_skip=js,configs;skip=dash,hls,translated_subs',
+      '--dump-single-json',
+      'https://www.youtube.com/watch?v=$videoId',
     ]);
     if (result.exitCode != 0) {
       throw YtDlpException(_readableFailure(result.stderr));
     }
-
-    // One JSON object per line, and a malformed line is one missing result
-    // rather than a failed search.
+    final Object? info;
+    try {
+      info = jsonDecode((result.stdout as String).trim());
+    } on FormatException {
+      throw const YtDlpException('yt-dlp returned no comment data.');
+    }
     return [
-      for (final line in const LineSplitter().convert(
-        (result.stdout as String).trim(),
-      ))
-        if (line.trim().isNotEmpty) ?_searchResult(line),
+      if (info is Map<String, Object?>)
+        for (final entry in info['comments'] as List<Object?>? ?? const [])
+          if (entry is Map<String, Object?> && entry['parent'] == 'root')
+            ?_comment(entry),
+    ];
+  }
+
+  VideoComment? _comment(Map<String, Object?> entry) {
+    final id = entry['id'] as String?;
+    if (id == null) return null;
+    final seconds = (entry['timestamp'] as num?)?.toInt();
+    return VideoComment(
+      id: id,
+      author: entry['author'] as String? ?? 'Someone',
+      text: entry['text'] as String? ?? '',
+      publishedAt: seconds == null
+          ? DateTime.now()
+          : DateTime.fromMillisecondsSinceEpoch(seconds * 1000, isUtc: true),
+      authorAvatarUrl: _https(entry['author_thumbnail']),
+      likeCount: (entry['like_count'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  /// A channel's picture, which yt-dlp reports only on the channel page — the
+  /// thumbnails of a video's own answer are the video's. Null when the channel
+  /// has none. Costs a process launch, so callers keep the answer.
+  Future<String?> channelAvatar(String channelId) async {
+    final binary = executable;
+    if (binary == null) throw const YtDlpException('yt-dlp was not found.');
+    if (!_channelId.hasMatch(channelId)) return null;
+    final result = await _run(binary, [
+      '--no-warnings',
+      '--flat-playlist',
+      // Item 0 is nothing: only the channel's own metadata is wanted.
+      '--playlist-items',
+      '0',
+      '--dump-single-json',
+      'https://www.youtube.com/channel/$channelId',
+    ]);
+    if (result.exitCode != 0) {
+      throw YtDlpException(_readableFailure(result.stderr));
+    }
+    try {
+      final info = jsonDecode((result.stdout as String).trim());
+      if (info is! Map<String, Object?>) return null;
+      for (final thumbnail
+          in info['thumbnails'] as List<Object?>? ?? const []) {
+        if (thumbnail is Map<String, Object?> &&
+            thumbnail['id'] == 'avatar_uncropped') {
+          return _https(thumbnail['url']);
+        }
+      }
+    } on FormatException {
+      // Falls through: no picture is not an error.
+    }
+    return null;
+  }
+
+  /// yt-dlp reports some image URLs protocol-relative (`//yt3...`).
+  static String? _https(Object? url) {
+    if (url is! String) return null;
+    final uri = Uri.tryParse(url.startsWith('//') ? 'https:$url' : url);
+    return uri != null && uri.scheme == 'https' ? '$uri' : null;
+  }
+
+  /// The cookie jar yt-dlp reads from a Firefox-family profile directory, as
+  /// Netscape text. yt-dlp is the reader because it already handles Gecko's
+  /// database on every OS, which a hand-rolled SQLite read would not.
+  Future<String> exportCookies(String profile) async {
+    final binary = executable;
+    if (binary == null) throw const YtDlpException('yt-dlp was not found.');
+    final dir = await Directory.systemTemp.createTemp('viewmux_export_');
+    try {
+      final out = File('${dir.path}/cookies.txt');
+      // Any cheap request will do; yt-dlp saves the jar it loaded on exit.
+      final result = await _run(binary, [
+        '--cookies-from-browser',
+        'firefox:$profile',
+        '--cookies',
+        out.path,
+        '--flat-playlist',
+        '--playlist-items',
+        '0',
+        'https://www.youtube.com/feed/channels',
+      ]);
+      if (!out.existsSync()) {
+        throw YtDlpException(_readableFailure(result.stderr));
+      }
+      return await out.readAsString();
+    } finally {
+      await dir.delete(recursive: true);
+    }
+  }
+
+  Future<List<FeedVideo>> _videoList(String source, int limit) async => [
+    for (final line in await _flatLines(source, limit)) ?_searchResult(line),
+  ];
+
+  /// One JSON object per line, and a malformed line is one missing entry
+  /// rather than a failed request.
+  Future<List<String>> _flatLines(String source, int limit) async {
+    final binary = executable;
+    if (binary == null) throw const YtDlpException('yt-dlp was not found.');
+    final result = await _runSignedIn(binary, [
+      '--flat-playlist',
+      '--playlist-end',
+      '$limit',
+      '--dump-json',
+      source,
+    ]);
+    final lines = const LineSplitter().convert(
+      (result.stdout as String).trim(),
+    );
+    // yt-dlp only warns about a dead session and carries on signed out, which
+    // for a feed means nothing, or an error about a page that does not exist.
+    // Search still works signed out, so only a failure or an empty answer is
+    // blamed on it.
+    if ((result.exitCode != 0 || lines.every((l) => l.trim().isEmpty)) &&
+        (result.stderr as String).contains('cookies are no longer valid')) {
+      throw const YtDlpException(
+        'Your YouTube sign-in has expired. Open Settings and sign in to '
+        'YouTube again.',
+      );
+    }
+    if (result.exitCode != 0) {
+      throw YtDlpException(_readableFailure(result.stderr));
+    }
+    return [
+      for (final line in lines)
+        if (line.trim().isNotEmpty) line,
     ];
   }
 
@@ -236,7 +440,7 @@ final class YtDlpService {
       return null;
     }
     final id = entry['id'] as String?;
-    if (id == null || id.isEmpty) return null;
+    if (id == null || YoutubeLink.videoIdOf(id) != id) return null;
 
     return FeedVideo(
       id: id,
@@ -468,9 +672,9 @@ final class YtDlpService {
     if (line.isEmpty) return 'yt-dlp could not resolve that video.';
     // Cookie extraction is the most common new failure once it is switched on,
     // and the raw message rarely says which knob to turn.
-    if (cookieArguments.isNotEmpty && line.toLowerCase().contains('cookie')) {
-      return '$line\n\nCheck Settings → Browser cookies: the profile or '
-          'cookies.txt may be missing, or the sign-in may have expired.';
+    if (session != null && line.toLowerCase().contains('cookie')) {
+      return '$line\n\nCheck Settings → YouTube Account: the sign-in may have '
+          'expired.';
     }
     return line;
   }

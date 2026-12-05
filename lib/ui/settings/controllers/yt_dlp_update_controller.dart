@@ -39,7 +39,9 @@ final class YtDlpUpdateController extends Notifier<ToolUpdateState> {
       final latest = await ref.read(ytDlpUpdaterProvider).latestVersion();
       if (!ref.mounted) return;
       final outdated =
-          installed == null || YtDlpUpdater.isNewer(latest, installed);
+          installed == null ||
+          YtDlpUpdater.isNewer(latest, installed) ||
+          ref.read(ytDlpUpdaterProvider).usesLegacyLayout;
       state = ToolUpdateState(
         phase: outdated ? ToolUpdatePhase.available : ToolUpdatePhase.upToDate,
         installed: installed,

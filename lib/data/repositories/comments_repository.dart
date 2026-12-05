@@ -1,6 +1,5 @@
 import '../../domain/models/video_comment.dart';
-import '../services/youtube_api_client.dart';
-import 'auth_repository.dart';
+import '../services/yt_dlp_service.dart';
 
 /// Raised when a video's comments cannot be shown for a reason the viewer
 /// should simply be told, rather than treated as a failure.
@@ -13,77 +12,39 @@ final class CommentsUnavailableException implements Exception {
   String toString() => message;
 }
 
-/// Top-level comments on a video.
+/// Top-level comments on a video, read through yt-dlp.
 ///
-/// One unit of quota per page, so unlike search this can be paged freely —
-/// the limit is the viewer's patience, not the budget.
+/// yt-dlp has no page token, so a page is "the first N comments" with N
+/// growing; each page costs a full run (~2 s), and only what is new is
+/// returned so the controller can keep appending.
 final class CommentsRepository {
-  CommentsRepository({
-    required AuthRepository auth,
-    required YoutubeApiClient api,
-  }) : _auth = auth,
-       _api = api;
+  CommentsRepository({required YtDlpService ytDlp}) : _ytDlp = ytDlp;
 
   static const _pageSize = 20;
 
-  final AuthRepository _auth;
-  final YoutubeApiClient _api;
+  /// shortcut: each "Show more" re-runs yt-dlp for a longer prefix, so the cost
+  /// grows with depth. Past this the button goes away; raise it, or cache the
+  /// fetched prefix, if viewers reach the end.
+  static const _maxComments = 200;
 
+  final YtDlpService _ytDlp;
+
+  /// [pageToken] is the number of comments the next page should reach.
   Future<CommentPage> load(String videoId, {String? pageToken}) async {
-    final Map<String, Object?> json;
-    try {
-      json = await _api.get(
-        'commentThreads',
-        session: await _auth.authorize(),
-        parameters: {
-          'part': 'snippet',
-          'videoId': videoId,
-          'maxResults': '$_pageSize',
-          'order': 'relevance',
-          // Null-aware map entry: dropped entirely on the first page.
-          'pageToken': ?pageToken,
-        },
+    final upTo = int.tryParse(pageToken ?? '') ?? _pageSize;
+    final all = await _ytDlp.comments(videoId, count: upTo);
+    if (all.isEmpty && upTo == _pageSize) {
+      // yt-dlp reports a video with comments turned off and one nobody has
+      // commented on identically, so the message has to cover both.
+      throw const CommentsUnavailableException(
+        'This video has no comments, or they are turned off.',
       );
-    } on YoutubeApiException catch (error) {
-      // A creator turning comments off is the single most common outcome here
-      // and is not an error worth an alarming message.
-      if (error.message.toLowerCase().contains('disabled')) {
-        throw const CommentsUnavailableException(
-          'Comments are turned off for this video.',
-        );
-      }
-      rethrow;
     }
-
     return CommentPage(
-      comments: [
-        for (final item
-            in (json['items'] as List<Object?>? ?? const [])
-                .cast<Map<String, Object?>>())
-          ?_commentFrom(item),
-      ],
-      nextPageToken: json['nextPageToken'] as String?,
-    );
-  }
-
-  VideoComment? _commentFrom(Map<String, Object?> item) {
-    final thread = item['snippet'] as Map<String, Object?>?;
-    final top = thread?['topLevelComment'] as Map<String, Object?>?;
-    final snippet = top?['snippet'] as Map<String, Object?>?;
-    if (snippet == null) return null;
-
-    return VideoComment(
-      id: top?['id'] as String? ?? item['id'] as String? ?? '',
-      author: snippet['authorDisplayName'] as String? ?? 'Someone',
-      // textOriginal rather than textDisplay: the latter is HTML, and this is
-      // rendered as plain text.
-      text: snippet['textOriginal'] as String? ?? '',
-      publishedAt:
-          DateTime.tryParse(snippet['publishedAt'] as String? ?? '') ??
-          DateTime.now(),
-      authorAvatarUrl: snippet['authorProfileImageUrl'] as String?,
-      likeCount: (snippet['likeCount'] as num?)?.toInt() ?? 0,
-      replyCount: (thread?['totalReplyCount'] as num?)?.toInt() ?? 0,
+      comments: all.skip(upTo - _pageSize).toList(),
+      nextPageToken: all.length >= upTo && upTo < _maxComments
+          ? '${upTo + _pageSize}'
+          : null,
     );
   }
 }

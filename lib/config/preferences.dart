@@ -13,8 +13,6 @@ abstract final class PreferenceKeys {
   static const maxHeight = 'playback.maxHeight';
   static const defaultVolume = 'playback.defaultVolume';
   static const audioLanguage = 'playback.audioLanguage';
-  static const cookieSource = 'playback.cookieSource';
-  static const cookieFile = 'playback.cookieFile';
   static const cacheSeconds = 'playback.cacheSeconds';
   static const cacheMegabytes = 'playback.cacheMegabytes';
   static const startBufferMs = 'playback.startBufferMs';
@@ -34,8 +32,6 @@ abstract final class PreferenceKeys {
     maxHeight,
     defaultVolume,
     audioLanguage,
-    cookieSource,
-    cookieFile,
     cacheSeconds,
     cacheMegabytes,
     startBufferMs,
@@ -74,8 +70,6 @@ base class PreferencesController extends Notifier<Preferences> {
       maxHeight: store.getInt(PreferenceKeys.maxHeight),
       defaultVolume: store.getDouble(PreferenceKeys.defaultVolume) ?? 1,
       audioLanguage: store.getString(PreferenceKeys.audioLanguage),
-      cookieSource: store.getString(PreferenceKeys.cookieSource),
-      cookieFile: store.getString(PreferenceKeys.cookieFile),
       cacheLimit: CacheLimit(
         window: switch (store.getInt(PreferenceKeys.cacheSeconds)) {
           0 => null,
@@ -142,18 +136,6 @@ base class PreferencesController extends Notifier<Preferences> {
     } else {
       store.setString(PreferenceKeys.audioLanguage, value);
     }
-  }
-
-  /// Null means resolve streams anonymously.
-  void setCookieSource(String? value) {
-    state = state.copyWith(cookieSource: value);
-    _writeOrRemove(PreferenceKeys.cookieSource, value);
-  }
-
-  void setCookieFile(String? value) {
-    final path = (value == null || value.trim().isEmpty) ? null : value.trim();
-    state = state.copyWith(cookieFile: path);
-    _writeOrRemove(PreferenceKeys.cookieFile, path);
   }
 
   /// Unlike the others this reaches into tabs that are already playing —
@@ -286,17 +268,6 @@ base class PreferencesController extends Notifier<Preferences> {
 
   bool isKickFollowed(String slug) =>
       state.kickFollows.any((f) => f.slug == slug.toLowerCase());
-
-  /// Absent, not empty — so "unset" survives a restart rather than reading
-  /// back as a deliberate empty value.
-  void _writeOrRemove(String key, String? value) {
-    final store = ref.read(sharedPreferencesProvider);
-    if (value == null) {
-      store.remove(key);
-    } else {
-      store.setString(key, value);
-    }
-  }
 }
 
 final preferencesProvider =

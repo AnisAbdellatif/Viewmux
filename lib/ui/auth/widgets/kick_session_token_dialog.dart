@@ -2,10 +2,30 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 /// Shows [token] only after a warning has been accepted.
-Future<void> showKickSessionTokenDialog(BuildContext context, String token) {
+///
+/// Also used for the YouTube session cookies, which are the same kind of
+/// secret: [title], [warning] and [reveal] say what this one is.
+Future<void> showKickSessionTokenDialog(
+  BuildContext context,
+  String token, {
+  String title = 'Your Kick session token',
+  String warning =
+      'This token is your Kick login. Anyone who has it can act as '
+      'you on Kick — read your account, follow channels, chat — '
+      'without a password, and Kick will not ask them for one.\n\n'
+      'Never paste it into a website, chat or screenshot, and make '
+      'sure nobody can see this screen or your recording. If it '
+      'leaks, log out of Kick everywhere to invalidate it.',
+  String reveal = 'Show token',
+}) {
   return showDialog<void>(
     context: context,
-    builder: (context) => _KickSessionTokenDialog(token: token),
+    builder: (context) => _KickSessionTokenDialog(
+      token: token,
+      title: title,
+      warning: warning,
+      reveal: reveal,
+    ),
   );
 }
 
@@ -13,9 +33,17 @@ Future<void> showKickSessionTokenDialog(BuildContext context, String token) {
 /// the widget tree until the viewer has pressed "Show token", so it cannot be
 /// glimpsed over a shoulder or caught by a screen share before that.
 class _KickSessionTokenDialog extends StatefulWidget {
-  const _KickSessionTokenDialog({required this.token});
+  const _KickSessionTokenDialog({
+    required this.token,
+    required this.title,
+    required this.warning,
+    required this.reveal,
+  });
 
   final String token;
+  final String title;
+  final String warning;
+  final String reveal;
 
   @override
   State<_KickSessionTokenDialog> createState() =>
@@ -29,23 +57,20 @@ class _KickSessionTokenDialogState extends State<_KickSessionTokenDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return AlertDialog(
-      title: Text(_revealed ? 'Your Kick session token' : 'Before you look'),
+      title: Text(_revealed ? widget.title : 'Before you look'),
       content: SizedBox(
         width: 460,
         child: _revealed
-            ? SelectableText(
-                widget.token,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  fontFamily: 'monospace',
+            ? SingleChildScrollView(
+                child: SelectableText(
+                  widget.token,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontFamily: 'monospace',
+                  ),
                 ),
               )
             : Text(
-                'This token is your Kick login. Anyone who has it can act as '
-                'you on Kick — read your account, follow channels, chat — '
-                'without a password, and Kick will not ask them for one.\n\n'
-                'Never paste it into a website, chat or screenshot, and make '
-                'sure nobody can see this screen or your recording. If it '
-                'leaks, log out of Kick everywhere to invalidate it.',
+                widget.warning,
                 style: TextStyle(color: theme.colorScheme.error),
               ),
       ),
@@ -64,7 +89,7 @@ class _KickSessionTokenDialogState extends State<_KickSessionTokenDialog> {
         else
           FilledButton(
             onPressed: () => setState(() => _revealed = true),
-            child: const Text('Show token'),
+            child: Text(widget.reveal),
           ),
       ],
     );
