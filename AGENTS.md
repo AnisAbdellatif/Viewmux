@@ -531,13 +531,17 @@ both null in flat mode (the card's own fetch above fills it in), so `FeedVideo.p
 that line must drop it when empty — "just now" on a ten-year-old video is
 worse than no date.
 
-**A card's date, likes and dislikes are fetched when it is built.** The flat
-list has none of them, so `videoDetailsProvider` (not autoDispose, keyed by id)
-runs one watch-page yt-dlp extraction per built card, three at a time (`_slots`),
-for `timestamp` and `like_count`. Dislikes are not YouTube's to give since 2021:
-`ReturnYoutubeDislike` asks returnyoutubedislikeapi.com (video id only leaves the
-machine; an estimate; rate limited) and its failure costs only the dislike figure.
-Live cards skip all of it.
+**A card's counts and date come from two places, fast one first.** The flat
+list has neither, so a built card asks `videoVotesProvider` (Return YouTube
+Dislike: likes, dislikes and views in ~100 ms; video id only leaves the machine;
+dislikes are an estimate since YouTube stopped publishing them in 2021; rate
+limited, so a failure is just no pill) and `videoDetailsProvider` (one watch-page
+yt-dlp run, ~1.3 s with `player_client=web_safari`, five at a time via `_slots`,
+for `timestamp`/`upload_date` and the counts if the vote service failed). Both are
+keyed by id and not autoDispose. `VideoCard` merges them, votes winning, and
+always reserves the pill's row so the card does not jump. Live cards skip both.
+The avatar is an initial in a colour taken from the channel id: yt-dlp has no
+channel picture in a list and a per-card fetch is a process each.
 
 **One field, two meanings.** The bar takes a query or a link, and
 `YoutubeLink.videoIdOf` decides which. Both the field and the stream resolver

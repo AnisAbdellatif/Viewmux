@@ -320,7 +320,7 @@ final class YtDlpService {
       '--skip-download',
       '--ignore-no-formats-error',
       '--extractor-args',
-      'youtube:player_skip=js,configs;skip=dash,hls,translated_subs',
+      'youtube:player_client=web_safari;player_skip=js,configs;skip=dash,hls,translated_subs',
       '--dump-single-json',
       'https://www.youtube.com/watch?v=$videoId',
     ]);

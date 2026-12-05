@@ -263,6 +263,14 @@ void main() {
           // The real one would read the keychain and run yt-dlp.
           subscriptionsProvider.overrideWith((_) async => const []),
           videoDetailsProvider.overrideWith((_, _) async => null),
+        videoVotesProvider.overrideWith(
+          (_, _) async => (
+            publishedAt: null,
+            viewCount: null,
+            likeCount: 12400,
+            dislikeCount: 530,
+          ),
+        ),
           homeVideosProvider(null).overrideWith(
             (_) async => const [
               FeedVideo(

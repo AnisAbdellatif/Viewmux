@@ -119,16 +119,6 @@ final class FeedVideo {
     final count => '${compactCount(count)} views',
   };
 
-  String get dislikeCountLabel => switch (dislikeCount) {
-    null => '',
-    final count => '${compactCount(count)} dislikes',
-  };
-
-  String get likeCountLabel => switch (likeCount) {
-    null => '',
-    final count => '${compactCount(count)} likes',
-  };
-
   String get publishedLabel {
     if (isLive) return 'Streaming now';
     final at = publishedAt;

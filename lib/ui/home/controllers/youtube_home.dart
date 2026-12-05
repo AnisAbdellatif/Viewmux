@@ -20,37 +20,34 @@ final subscriptionsProvider = FutureProvider<List<SubscribedChannel>>(
   retry: (_, _) => null,
 );
 
-/// A card's date, likes and dislikes. Asked for by the cards a viewer scrolls
-/// to, not the whole list: each is a yt-dlp run. Not autoDispose, so scrolling
-/// back and switching tabs are free; a failure is just a card without them.
-/// The dislike estimate is a separate service and its failure costs only it.
+/// A card's date, and the counts if the vote service had none. Asked for by the
+/// cards a viewer scrolls to, not the whole list: each is a yt-dlp run. Not
+/// autoDispose, so scrolling back and switching tabs are free; a failure is
+/// just a card without them.
 final videoDetailsProvider = FutureProvider.family<VideoDetails?, String>((
   ref,
   id,
 ) async {
   final ytDlp = ref.watch(ytDlpServiceProvider);
-  final dislikes = ref.watch(returnYoutubeDislikeProvider).dislikes(id);
-  VideoDetails? details;
   await _slots.acquire();
   try {
-    details = await ytDlp.videoDetails(id);
+    return await ytDlp.videoDetails(id);
   } on Object {
-    // fall through to whatever the estimate gives
+    return null;
   } finally {
     _slots.release();
   }
-  final estimate = await dislikes;
-  if (details == null && estimate == null) return null;
-  return (
-    publishedAt: details?.publishedAt,
-    viewCount: details?.viewCount,
-    likeCount: details?.likeCount,
-    dislikeCount: estimate,
-  );
 }, retry: (_, _) => null);
 
-/// Three yt-dlp runs at a time, so a screenful of cards does not start thirty.
-final _slots = _Slots(3);
+/// Likes, dislikes and views, from Return YouTube Dislike: an order of
+/// magnitude faster than [videoDetailsProvider], so the card shows them first.
+final videoVotesProvider = FutureProvider.family<VideoDetails?, String>(
+  (ref, id) => ref.watch(returnYoutubeDislikeProvider).votes(id),
+  retry: (_, _) => null,
+);
+
+/// Five yt-dlp runs at a time, so a screenful of cards does not start thirty.
+final _slots = _Slots(5);
 
 final class _Slots {
   _Slots(this._free);
