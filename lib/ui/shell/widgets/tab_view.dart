@@ -8,6 +8,7 @@ import '../../../domain/models/feed_video.dart';
 import '../../../domain/models/media_ref.dart';
 import '../../../domain/models/tab_route.dart';
 import '../../../domain/media_link.dart';
+import '../../home/controllers/youtube_home.dart';
 import '../../home/widgets/home_view.dart';
 import '../../home/widgets/kick_home_view.dart';
 import '../../home/widgets/provider_picker.dart';
@@ -129,7 +130,9 @@ class TabView extends ConsumerWidget {
           Expanded(
             child: switch (navigation.current) {
               HomeRoute() => ProviderPickerView(tabId: tabId),
-              ProviderHomeRoute(site: MediaSite.youtube) => const HomeView(),
+              ProviderHomeRoute(site: MediaSite.youtube) => HomeView(
+                onOpenVideo: (video) => _open(ref, video),
+              ),
               ProviderHomeRoute(site: MediaSite.kick) => KickHomeView(
                 tabId: tabId,
               ),
@@ -164,7 +167,10 @@ class TabView extends ConsumerWidget {
         ref.invalidate(kickLiveStatusProvider(slug));
         ref.invalidate(kickChannelAboutProvider(slug));
         ref.invalidate(kickChannelVideosProvider(slug));
-      case HomeRoute() || ProviderHomeRoute():
+      case ProviderHomeRoute(site: MediaSite.youtube):
+        ref.invalidate(homeVideosProvider);
+        ref.invalidate(subscriptionsProvider);
+      case HomeRoute():
         break;
     }
   }
