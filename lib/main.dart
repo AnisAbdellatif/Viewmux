@@ -1,5 +1,6 @@
 import 'dart:ui' show PlatformDispatcher;
 
+import 'package:fvp/mdk.dart' as mdk;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -25,6 +26,13 @@ import 'ui/shell/widgets/app_shell.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // A hot restart cannot dispose the libmdk players the old isolate left
+  // running, and their log callback stays bound to that dead isolate: fvp
+  // prints "postCObject error" for every line they log until a new handler
+  // replaces it, which FvpPlayer only does when the first player is built.
+  // Binding a placeholder now stops the spam; FvpPlayer's real one replaces it.
+  mdk.setLogHandler((_, _) {});
 
   // Flutter's default holds up to 100 MB of decoded images, sized for apps
   // that show photos. Everything here is a 360 px search thumbnail (about
