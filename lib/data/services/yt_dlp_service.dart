@@ -346,6 +346,7 @@ final class YtDlpService {
           : null,
       viewCount: (info['view_count'] as num?)?.toInt(),
       likeCount: (info['like_count'] as num?)?.toInt(),
+      dislikeCount: null, // not YouTube's to give; see ReturnYoutubeDislike
     );
   }
 

@@ -24,6 +24,7 @@ import '../data/services/managed_browser_service.dart';
 import '../data/services/process_sampler.dart';
 import '../data/services/secure_storage_service.dart';
 import '../data/services/window_service.dart';
+import '../data/services/return_youtube_dislike.dart';
 import '../data/services/yt_dlp_service.dart';
 import '../data/services/yt_dlp_updater.dart';
 import '../data/services/youtube_session_service.dart';
@@ -55,6 +56,10 @@ final managedBrowserServiceProvider = Provider<ManagedBrowserService>(
 
 /// Rebuilt when the sign-in changes, which drops VideoRepository's cache too —
 /// otherwise a video resolved anonymously would keep its old formats.
+final returnYoutubeDislikeProvider = Provider<ReturnYoutubeDislike>(
+  (ref) => ReturnYoutubeDislike(),
+);
+
 final ytDlpServiceProvider = Provider<YtDlpService>((ref) {
   final signedIn = ref.watch(youtubeSignedInProvider);
   return YtDlpService(
