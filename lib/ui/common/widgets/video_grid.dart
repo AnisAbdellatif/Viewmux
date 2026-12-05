@@ -107,6 +107,7 @@ class VideoCard extends ConsumerWidget {
       if (video.viewCountLabel.isNotEmpty) video.viewCountLabel,
       if (video.publishedLabel.isNotEmpty) video.publishedLabel,
       if (video.likeCountLabel.isNotEmpty) video.likeCountLabel,
+      if (video.dislikeCountLabel.isNotEmpty) video.dislikeCountLabel,
     ].join(' · ');
 
     return InkWell(

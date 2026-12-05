@@ -12,6 +12,7 @@ final class FeedVideo {
     this.duration,
     this.viewCount,
     this.likeCount,
+    this.dislikeCount,
     this.isLive = false,
   });
 
@@ -31,6 +32,7 @@ final class FeedVideo {
     },
     viewCount: (json['viewCount'] as num?)?.toInt(),
     likeCount: (json['likeCount'] as num?)?.toInt(),
+    dislikeCount: (json['dislikeCount'] as num?)?.toInt(),
     isLive: json['isLive'] as bool? ?? false,
   );
 
@@ -52,9 +54,12 @@ final class FeedVideo {
   final Duration? duration;
   final int? viewCount;
 
-  /// Only from [withDetails]: a list never carries it. YouTube stopped
-  /// publishing dislikes in 2021, so there is no count for them anywhere.
+  /// Only from [withDetails]: a list never carries it.
   final int? likeCount;
+
+  /// An estimate from Return YouTube Dislike: YouTube stopped publishing the
+  /// real count in 2021. Absent when that service has no answer.
+  final int? dislikeCount;
 
   /// A broadcast in progress. Also from the enrichment pass, which is the
   /// only call that asks YouTube about the video itself rather than about the
@@ -76,6 +81,7 @@ final class FeedVideo {
     'durationMs': duration?.inMilliseconds,
     'viewCount': viewCount,
     'likeCount': likeCount,
+    'dislikeCount': dislikeCount,
     'isLive': isLive,
   };
 
@@ -91,6 +97,7 @@ final class FeedVideo {
     duration: duration,
     viewCount: details.viewCount ?? viewCount,
     likeCount: details.likeCount ?? likeCount,
+    dislikeCount: details.dislikeCount ?? dislikeCount,
     isLive: isLive,
   );
 
@@ -110,6 +117,11 @@ final class FeedVideo {
   String get viewCountLabel => switch (viewCount) {
     null => '',
     final count => '${compactCount(count)} views',
+  };
+
+  String get dislikeCountLabel => switch (dislikeCount) {
+    null => '',
+    final count => '${compactCount(count)} dislikes',
   };
 
   String get likeCountLabel => switch (likeCount) {
@@ -138,6 +150,7 @@ typedef VideoDetails = ({
   DateTime? publishedAt,
   int? viewCount,
   int? likeCount,
+  int? dislikeCount,
 });
 
 /// `1.2M`, `34K`, `512`.

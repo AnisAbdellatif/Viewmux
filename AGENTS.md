@@ -525,11 +525,19 @@ or two, so never wire it to a keystroke, a debounce or a suggestion dropdown.
 `SearchRepository` caches per query for the session and `searchProvider` is
 deliberately **not** `autoDispose`, so history is free.
 
-**yt-dlp's search returns no upload date.** `timestamp` and `upload_date` are
-both null in flat mode, so `FeedVideo.publishedAt` is nullable and
+**yt-dlp's flat lists return no upload date.** `timestamp` and `upload_date` are
+both null in flat mode (the card's own fetch above fills it in), so `FeedVideo.publishedAt` is nullable and
 `publishedLabel` returns an empty string rather than a guess. Anything drawing
 that line must drop it when empty — "just now" on a ten-year-old video is
 worse than no date.
+
+**A card's date, likes and dislikes are fetched when it is built.** The flat
+list has none of them, so `videoDetailsProvider` (not autoDispose, keyed by id)
+runs one watch-page yt-dlp extraction per built card, three at a time (`_slots`),
+for `timestamp` and `like_count`. Dislikes are not YouTube's to give since 2021:
+`ReturnYoutubeDislike` asks returnyoutubedislikeapi.com (video id only leaves the
+machine; an estimate; rate limited) and its failure costs only the dislike figure.
+Live cards skip all of it.
 
 **One field, two meanings.** The bar takes a query or a link, and
 `YoutubeLink.videoIdOf` decides which. Both the field and the stream resolver
