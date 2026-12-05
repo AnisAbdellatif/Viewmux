@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../../domain/models/feed_video.dart';
+import '../../domain/models/subscribed_channel.dart';
 import '../../domain/models/media_track.dart';
 import '../../domain/models/resolved_video.dart';
 import '../../domain/youtube_link.dart';
@@ -201,30 +202,87 @@ final class YtDlpService {
   /// `--flat-playlist` keeps it to one page fetch: without it yt-dlp would
   /// resolve the formats of every result, which is a request each.
   Future<List<FeedVideo>> searchVideos(String query, {int limit = 25}) async {
-    final binary = executable;
     final trimmed = query.trim();
-    if (binary == null || trimmed.isEmpty) return const [];
+    if (trimmed.isEmpty || executable == null) return const [];
+    return _videoList('ytsearch$limit:$trimmed', limit);
+  }
 
+  Future<List<FeedVideo>> homeVideos({String? channelId}) {
+    if (channelId != null && !_channelId.hasMatch(channelId)) {
+      throw const YtDlpException('Invalid YouTube channel.');
+    }
+    return _videoList(
+      channelId == null
+          ? ':ytrec'
+          // The channel root, not /videos: stream-only channels have no Videos
+          // tab, and yt-dlp picks whichever tab the channel does have.
+          : 'https://www.youtube.com/channel/$channelId',
+      25,
+    );
+  }
+
+  /// The signed-in viewer's subscriptions, read through the same cookies as
+  /// the recommendations so one sign-in covers both. Needs those cookies: the
+  /// page is empty (or an error) without them.
+  Future<List<SubscribedChannel>> subscribedChannels() async {
+    final lines = await _flatLines(
+      'https://www.youtube.com/feed/channels',
+      1000,
+    );
+    return [for (final line in lines) ?_channel(line)];
+  }
+
+  SubscribedChannel? _channel(String line) {
+    final Map<String, Object?> entry;
+    try {
+      entry = jsonDecode(line) as Map<String, Object?>;
+    } on FormatException {
+      return null;
+    }
+    final id = entry['channel_id'] as String? ?? entry['id'] as String?;
+    if (id == null || !_channelId.hasMatch(id)) return null;
+    // The feed hands back protocol-relative thumbnail URLs.
+    final avatar = switch (entry['thumbnails']) {
+      [..., {'url': final String url}] => Uri.tryParse(
+        url.startsWith('//') ? 'https:$url' : url,
+      ),
+      _ => null,
+    };
+    return (
+      id: id,
+      title: entry['title'] as String? ?? entry['uploader'] as String? ?? id,
+      avatar: avatar?.scheme == 'https' ? '$avatar' : null,
+    );
+  }
+
+  static final _channelId = RegExp(r'^UC[A-Za-z0-9_-]{22}$');
+
+  Future<List<FeedVideo>> _videoList(String source, int limit) async => [
+    for (final line in await _flatLines(source, limit)) ?_searchResult(line),
+  ];
+
+  /// One JSON object per line, and a malformed line is one missing entry
+  /// rather than a failed request.
+  Future<List<String>> _flatLines(String source, int limit) async {
+    final binary = executable;
+    if (binary == null) throw const YtDlpException('yt-dlp was not found.');
     final result = await _run(binary, [
       '--no-warnings',
       '--flat-playlist',
+      '--playlist-end',
+      '$limit',
       '--dump-json',
       ...cookieArguments,
-      // Colons are the separator in yt-dlp's own scheme, and everything after
-      // the first one is the query, so a query containing one is safe.
-      'ytsearch$limit:$trimmed',
+      source,
     ]);
     if (result.exitCode != 0) {
       throw YtDlpException(_readableFailure(result.stderr));
     }
-
-    // One JSON object per line, and a malformed line is one missing result
-    // rather than a failed search.
     return [
       for (final line in const LineSplitter().convert(
         (result.stdout as String).trim(),
       ))
-        if (line.trim().isNotEmpty) ?_searchResult(line),
+        if (line.trim().isNotEmpty) line,
     ];
   }
 
@@ -236,7 +294,7 @@ final class YtDlpService {
       return null;
     }
     final id = entry['id'] as String?;
-    if (id == null || id.isEmpty) return null;
+    if (id == null || YoutubeLink.videoIdOf(id) != id) return null;
 
     return FeedVideo(
       id: id,
