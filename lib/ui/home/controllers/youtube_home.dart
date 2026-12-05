@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../config/providers.dart';
@@ -17,3 +19,48 @@ final subscriptionsProvider = FutureProvider<List<SubscribedChannel>>(
   (ref) => ref.watch(ytDlpServiceProvider).subscribedChannels(),
   retry: (_, _) => null,
 );
+
+/// A card's date and likes. Asked for by the cards a viewer scrolls to, not
+/// the whole list: each is a yt-dlp run. Not autoDispose, so scrolling back
+/// and switching tabs are free; a failure is just a card without them.
+final videoDetailsProvider = FutureProvider.family<VideoDetails?, String>((
+  ref,
+  id,
+) async {
+  final ytDlp = ref.watch(ytDlpServiceProvider);
+  await _slots.acquire();
+  try {
+    return await ytDlp.videoDetails(id);
+  } on Object {
+    return null;
+  } finally {
+    _slots.release();
+  }
+}, retry: (_, _) => null);
+
+/// Three yt-dlp runs at a time, so a screenful of cards does not start thirty.
+final _slots = _Slots(3);
+
+final class _Slots {
+  _Slots(this._free);
+  int _free;
+  final _waiting = <Completer<void>>[];
+
+  Future<void> acquire() {
+    if (_free > 0) {
+      _free--;
+      return Future.value();
+    }
+    final waiter = Completer<void>();
+    _waiting.add(waiter);
+    return waiter.future;
+  }
+
+  void release() {
+    if (_waiting.isEmpty) {
+      _free++;
+    } else {
+      _waiting.removeAt(0).complete();
+    }
+  }
+}

@@ -262,6 +262,7 @@ void main() {
           youtubeSignedInProvider.overrideWithValue(true),
           // The real one would read the keychain and run yt-dlp.
           subscriptionsProvider.overrideWith((_) async => const []),
+          videoDetailsProvider.overrideWith((_, _) async => null),
           homeVideosProvider(null).overrideWith(
             (_) async => const [
               FeedVideo(
