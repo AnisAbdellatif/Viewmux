@@ -56,7 +56,7 @@ lib/
   ui/player/widgets/            views; minimal logic, no business rules
   ui/shell/                     tabs: strip, shell, TabsController
   ui/settings/                  the settings tab
-  ui/auth/                      Google sign-in state
+  ui/auth/                      Kick sign-in state
   ui/home/                      the empty-tab landing page
   ui/search/                    search results
   ui/comments/                  comments under a video
@@ -399,11 +399,11 @@ it opened via a `decoder.video` event, surfaced in **stats for nerds**
 line is gone and its space went to the video.
 
 **yt-dlp has the channel's name and id, never its picture.** The `thumbnails`
-it returns are the video's. `ChannelRepository` fetches avatars from
-`channels.list` at a unit a call, caches them for the session, and returns null
-on any failure — signed out, out of quota, offline. Every caller must draw
-something without one, because signed-out playback is a supported state and
-will never have one.
+it returns are the video's. `ChannelRepository` reads the avatar from the
+channel page (`YtDlpService.channelAvatar`, the `avatar_uncropped` thumbnail of
+a `--flat-playlist --playlist-items 0` run, ~2.5 s), caches it for the session,
+and returns null on any failure — offline, no yt-dlp. Every caller must draw
+something without one.
 
 **A stale yt-dlp fails quietly, and distro packages are stale.** Ubuntu
 26.04's package was 2026.03.17 against upstream 2026.08.19, and the difference
@@ -460,13 +460,48 @@ reads outside its allow-list, which turns a typo into an error rather than a
 silent null. Clearing a preference must `remove` the key, not write a zero.
 
 **Never put secrets in preferences.** `SharedPreferences` is plain text on disk.
-`SecureStorageService` wraps the OS keychain; the Google refresh token is the
-only thing in it so far. Access tokens are deliberately *not* persisted — they
-last an hour and are cheap to re-mint.
+`SecureStorageService` wraps the OS keychain; the Kick session token and the
+YouTube cookie jar live in it.
 
-**Sign-in gates the feed and search, never playback.** Pasting a YouTube URL
-works signed out and must keep working: an expired token should never take the
-player away. Signed out is an ordinary state, not an error.
+**YouTube has one sign-in: a cookie jar yt-dlp reads, and nothing else.**
+There is no Google OAuth, no Data API and no API key — they were removed once
+every use had a yt-dlp equivalent. Cookies gate the personalised pages
+(recommendations, the subscription list) and member-only formats, never
+playback: pasting a YouTube URL works signed out and must keep working. Comments
+and channel avatars are public and are fetched *without* the cookies, because
+every use of the session is a chance for YouTube to rotate it.
+
+**The session lives in the keychain, not in a profile.** `YoutubeSessionService`
+(`youtube.cookies`, a Netscape jar of the YouTube and Google lines only) is
+filled once: after the viewer signs in in the managed browser and presses "I've
+signed in", `YtDlpService.exportCookies` has yt-dlp dump the profile's jar,
+`save` refuses one with no login cookie (`SID`, `__Secure-3PSID`, `SAPISID`),
+and `ManagedBrowserService.forgetCookies` deletes the profile's cookie database
+so the keychain holds the only copy. A cookies.txt can be imported the same way
+(no path is stored). yt-dlp cannot read the keychain, so `withJar` lends it a
+copy in a private temp directory for one run (`--cookies`), deletes it, and
+writes back what yt-dlp changed — it saves rotated cookies — unless the file is
+not a whole jar or a sign-out/new sign-in got there first. The jar is on disk
+only for the seconds of a run. Only `resolve` and the feeds use it; comments
+and avatars stay anonymous. `ytDlpServiceProvider` rebuilds when
+`youtubeSignedInProvider` flips, which drops `VideoRepository`'s cache. The
+old `cookieSource`/`cookieFile` preferences are gone; a viewer who signed in
+under the old design has a profile but no keychain entry, and presses Connect
+and "I've signed in" once. Unverified on Windows and Linux.
+
+**A YouTube session dies without warning.** Within the
+hour of a fresh sign-in yt-dlp began printing "The provided YouTube account
+cookies are no longer valid. They have likely been rotated" and every feed went
+empty (the old check that `cookies.sqlite` existed said "Signed in" through it,
+and the card now says Connected for as long as the keychain holds a jar, which is
+no better). Cause unproven: reopening
+the profile in LibreWolf, or YouTube rotating a session used from a different
+client, are both candidates. yt-dlp only *warns* — a feed comes back empty, or
+as "Failed to resolve url" — so `_flatLines` reads stderr for the phrase when the
+answer is empty or failed and throws "Your YouTube sign-in has expired". Do not
+turn that into a silent empty state, and do not add `--no-warnings` back to
+`_flatLines`: it would hide the warning the check reads. Search is not blamed, since it
+works signed out.
 
 **Never open a URL through `cmd /c start` on Windows.** `cmd` treats `&` as a
 command separator, so a URL with query parameters arrives truncated at the
@@ -474,21 +509,14 @@ first one — an OAuth URL launched that way loses `response_type` and Google
 rejects it as malformed. Use `rundll32 url.dll,FileProtocolHandler`, which
 takes the URL as a single argument with no shell in the way.
 
-**OAuth credentials are never committed.** `GoogleOAuthConfig` reads
-`--dart-define`s or a git-ignored `oauth_client.json` — the file Google Cloud
-hands you, accepted unedited. If it is missing the UI says so rather than
-offering a sign-in button that cannot work.
-
-**The Data API is now only for comments and avatars.** Quota is its
-constraint, not rate limits: 10,000 units a day, reads cost 1. What is left
-costs 1 a call, so the budget is no longer a design pressure — but
-`search.list` cost **100**, and anything added to `YoutubeApiClient` should be
-counted before it is wired up.
-
-**Search goes through yt-dlp, not the API, and that is the point.**
+**Everything YouTube goes through yt-dlp, and that is the point.**
 `YtDlpService.searchVideos` runs `ytsearch<n>:<query>` with `--flat-playlist`.
 It needs no account, costs no quota, and returns the duration and view count
-`search.list` omitted — which is why `VideoDetailsService` no longer exists.
+the old `search.list` omitted — which is why `VideoDetailsService` no longer
+exists. Recommendations (`:ytrec`), subscriptions (`/feed/channels`, with
+avatars; needs the cookies) and a channel's videos (the channel root URL, not
+`/videos`: stream-only channels have no Videos tab) use the same flat-playlist
+path.
 `--flat-playlist` is not optional: without it yt-dlp resolves every result's
 formats, a request each.
 
@@ -508,18 +536,6 @@ worse than no date.
 go through it — two answers that disagreed would mean a pasted URL searching
 for itself.
 
-**Reading comments needs `youtube.force-ssl`, not `youtube.readonly`.**
-`commentThreads.list` rejects a readonly token with "insufficient
-authentication scopes"; everything else the app calls is fine on readonly.
-force-ssl also permits posting and deleting, which this app never does — it is
-an over-grant Google's scope design forces, not a capability anyone wanted.
-Don't widen the scope list any further without the same kind of reason.
-
-**Adding a scope invalidates existing sign-ins.** A refresh token minted before
-the change keeps working and stays too narrow, so the user has to sign out and
-back in. The API client translates that error into those instructions rather
-than showing Google's wording, which gives no hint.
-
 **Comments are not loaded until asked for.** `CommentsController.build()`
 returns `null` — the state meaning "nobody has pressed the button" — and
 `load()` is what fetches. Do not move the fetch back into `build()`: watching
@@ -527,15 +543,35 @@ the provider would then spend a request on every video opened, including the
 ones nobody scrolls down on. `AsyncData(value: null)` must stay the first arm
 of the section's switch, ahead of the arms that would also match it.
 
-**Comments are cheap once asked for; page them freely.** `commentThreads.list`
-costs 1 unit, unlike search's 100, so "Show more" is a plain button with no
-budget worry. A creator turning comments off comes back as a 403 and is
-translated into a sentence rather than an error — it is the commonest outcome,
-not a failure, so it gets no retry button; `canRetry` makes that distinction.
+**Comments cost a yt-dlp run per page, and most of that run is not the
+comments.** `YtDlpService.comments` uses `--write-comments` with
+`max_comments=N,N,0,0;comment_sort=top` (no replies, so no reply counts). A page
+is the first N comments with N growing by 20, so only what is new is returned
+and the controller drops repeats; there is no token. Measured 7 s at first,
+2.2 s now: ~4 s of it was the single-file macOS yt-dlp unpacking itself on every
+launch (see the updater below), and the rest was fetching the player JS, the
+DASH/HLS manifests and the translated subtitles for formats this call discards,
+which `player_skip=js,configs;skip=dash,hls,translated_subs` turns off. Capped
+at 200 (`_maxComments`), since each "Show more" re-runs for a longer prefix. A
+video with comments turned off and one nobody has commented on look identical,
+so one sentence covers both and gets no retry button; `canRetry` makes that
+distinction. Comments need no sign-in.
+
+**On macOS yt-dlp is the folder build, never the single-file one.**
+`YtDlpUpdater` installs `yt-dlp_macos.zip` into `<home>/yt-dlp/macos/`. The
+single-file `yt-dlp_macos` extracts itself to a fresh temp directory on every
+run and macOS re-assesses the result each time: `--version` took ~4 s, against
+0.18 s for the folder at a fixed path (first run ~3.4 s, once). Every yt-dlp
+call pays that, so it is the single biggest cost in search, resolve and
+comments. The install runs the binary once before swapping it in, so the
+one-time cost is paid during the update, not on a viewer's first search. An older
+single-file copy at `<home>/yt-dlp/yt-dlp` is still found, and
+`usesLegacyLayout` makes the update check offer a replacement even when the
+version is current.
 
 **Live streams get no comment section at all.** Their conversation is live
-chat, which `commentThreads.list` does not carry — it would return whatever was
-posted before the broadcast, or nothing. `WatchView` shows a one-line notice in
+chat, which yt-dlp's comment extractor does not carry — it would return whatever
+was posted before the broadcast, or nothing. `WatchView` shows a one-line notice in
 its place rather than a button that fetches something misleading.
 
 **The watch page is a row, and the video is not in an aspect box.** The stage
@@ -606,7 +642,7 @@ ones, and falls back to plain only if switching would cost a language the
 viewer could otherwise pick. `_isPlayableProtocol` is for video, `_isPlainHttp`
 is now only the fallback test for audio; do not collapse them.
 
-**The managed browser is the supported way to get cookies.**
+**The managed browser is the supported way to sign in.**
 `ManagedBrowserService` downloads **LibreWolf** on demand into the user's app
 data (never vendored — a browser is far too large for the repo, and
 redistributing one raises questions downloading does not) and runs it against a
@@ -641,9 +677,9 @@ level the machine's other browsers already have, and no further.
 
 The version is resolved from LibreWolf's Forgejo API each time rather than
 pinned; a pinned version rots into a dead link. `Preferences.managedBrowser` is
-a sentinel, not a yt-dlp browser name — `cookieArgumentsProvider` translates it to
-`firefox:<profile path>`, since `firefox` is yt-dlp's reader for *any* Gecko
-profile and a path cannot collide with a profile of the user's own.
+a sentinel kept only for `LegacyDataMigration`. The export uses `firefox:<profile
+path>`, since `firefox` is yt-dlp's reader for *any* Gecko profile and a path
+cannot collide with a profile of the user's own.
 
 **Audio: never pick by bitrate alone.** YouTube publishes dubs as extra audio
 formats on the same video — a popular upload can carry a hundred, all at almost

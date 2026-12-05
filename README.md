@@ -5,7 +5,7 @@ Paste a YouTube or Kick link, watch it. A desktop player built on **fvp**
 
 Formerly **BetterYT**. A Viewmux build carries over what an older one left
 behind on first launch — settings on Windows and the managed browser with its
-signed-in profile — but not a Google sign-in, which needs doing again.
+signed-in profile.
 
 ## Why the low-level fvp API
 
@@ -110,7 +110,7 @@ Linux needs four things, and the first two will stop the build outright:
 
 - **`libsecret-1-dev`** and a running secret service (gnome-keyring or
   KWallet). `flutter_secure_storage` is compiled into the Linux bundle and
-  links against libsecret; the OAuth refresh token lives there.
+  links against libsecret; the Kick session token lives there.
 - **GTK 3 development packages** — `libgtk-3-dev`, plus the usual
   `clang cmake ninja-build pkg-config` that any Flutter Linux build wants.
 - **Network access on the first build.** fvp does not vendor libmdk: its
@@ -158,23 +158,25 @@ Deliberately **not** in that list:
 
 Two Linux differences at runtime. The app icon is **not** compiled in the way
 it is on Windows — run `sh linux/packaging/install.sh` once after building, or
-you get the stock GTK icon. And **Settings → Browser cookies** cannot set up a
+you get the stock GTK icon. And **Settings → YouTube Account** cannot set up a
 LibreWolf for you: the portable build LibreWolf publishes is Windows-only, so
 install LibreWolf or Firefox from your package manager and Viewmux will find
 it.
 
-### Signing in (optional)
+### Signing in to YouTube (optional)
+Nothing needs an account. Playback, search, comments, quality, caching and live
+streams all work signed out. Signing in to YouTube adds your **recommendations**,
+your **subscriptions** list and member-only formats such as 1080p Premium.
 
-Nothing needs an account any more. Playback, search, quality, caching and live
-streams all work signed out — search moved off the Data API onto yt-dlp, so the
-only things left that need Google are **comments** and **channel avatars**.
+Under Settings → **YouTube Account**, press **Connect**, download the browser if
+asked, sign in to YouTube in the window that opens, close it and press **I've
+signed in**. Viewmux reads the session from that profile into your OS keychain
+and deletes the profile's copy; **Disconnect** removes it. There is no Google
+Cloud project, no OAuth client and no API key.
 
-If you want those, the app reads a Google Cloud OAuth *Desktop app* client from
-`oauth_client.json` beside the executable, or from `--dart-define`s. That file
-is **not in the repo and must never be** — it carries a `client_secret` — so
-create your own in the Google Cloud console, enable the YouTube Data API v3,
-and add both scopes: `youtube.readonly` and `youtube.force-ssl`. The second is
-not optional; Google rejects a read-only token for `commentThreads.list`.
+YouTube can invalidate that session without telling anyone. When it does,
+recommendations and subscriptions say "Your YouTube sign-in has expired";
+signing in again fixes it.
 
 ## Layout
 
@@ -245,29 +247,26 @@ The bar at the top takes a query or a link and works out which it got. Results
 open in the same tab, and clicking one plays it there. Each tab keeps its own
 history — back, forward and home, plus Alt+Left and Alt+Right.
 
-Search goes through **yt-dlp, not the Data API**, so it needs no account and
-costs no quota. `search.list` used to cost 100 of the 10,000 daily units — about
-a hundred searches for everything an account does — and required signing in.
-yt-dlp reads the results page instead, and returns the duration and view count
-that `search.list` omits, which used to need a second call.
+Everything YouTube goes through **yt-dlp**, with no Data API, no quota and no
+account. Search reads the results page and returns the duration and view count
+the old `search.list` omitted.
 
 It still runs on submit only, never on a keystroke: it launches a process and
 takes a second or two. Results are cached per query for the session, so going
 back through history does not run it again.
 
-One thing the API had that this does not: **upload dates**. yt-dlp returns none
+One thing the old API had that this does not: **upload dates**. yt-dlp returns none
 for search results, so cards show views but no age rather than an invented one.
 
-There is no subscription feed. A tab opens on a page telling you to paste a
-link or type a search, which is the whole of what it has to say.
+Choosing YouTube on a new tab opens its home page: your recommendations in a
+grid, and your subscriptions down the left (a menu on a narrow window).
+Selecting a channel shows its latest videos. Both need the signed-in browser
+profile above; without it the page says so.
 
 ### Comments
-
-Reading comments requires the `youtube.force-ssl` scope — Google rejects a
-read-only token for `commentThreads.list`. That scope also permits posting and
-deleting, which this app never does; there is no narrower one that can read
-comments. Add it to your OAuth consent screen, then sign out and back in, since
-an existing token keeps its original scopes.
+Read through yt-dlp, so they need no sign-in. A page takes about two seconds,
+because each one is a yt-dlp run; "Show more" runs it again for a longer list
+and stops at 200. Replies are not shown, and so their counts are not either.
 
 The channel's avatar, its name and the video title sit over the top-left of
 the picture, fading in and out with the rest of the overlay. The quality,
@@ -283,12 +282,11 @@ the rest.
 Nothing is fetched until the column is opened, since most videos get watched
 without anyone reading them — and opening it *is* the request, so it loads on
 arrival rather than making you press a second button inside it. Top-level
-comments only, next page appended by "Show more". Each page costs a single
-quota unit, so paging is free in practice. Replies are counted but not
-fetched. A video with comments turned off says so plainly.
+comments only, next page appended by "Show more". A video with comments turned
+off, or with none, says so plainly.
 
 Live streams have no Comments pill at all: their conversation is live chat,
-which the Data API does not serve here, and a button that only ever explains
+which yt-dlp's comment extractor does not carry, and a button that only ever explains
 itself is worse than no button.
 
 ### Controls
@@ -313,22 +311,22 @@ in. On a 35 Mbps line the 28 Mbps 4K playlist has almost none and will stutter,
 while the 17.2 Mbps file of the very same picture plays cleanly. If 2160p60
 stutters, take the lower-bitrate row before dropping a resolution.
 
-Settings can point yt-dlp at a browser's YouTube cookies, which is what unlocks
-member-only formats such as 1080p Premium. Off by default: it reads that
-browser's cookie store and sends your session with every stream request.
-The recommended option is **Viewmux's browser**: Settings downloads
-LibreWolf's portable build (~160 MB) into your app data, unpacks it without
-installing anything system-wide, and opens YouTube in a profile that belongs to
-this app. Sign in there once and yt-dlp reads cookies from that profile only —
-your own browsers are untouched, and "Remove" signs out by deleting the profile.
+Signing in to YouTube is what unlocks recommendations, subscriptions and
+member-only formats such as 1080p Premium. Off until you connect: the session
+is sent with every stream request. **Connect** has Settings download
+LibreWolf's portable build (~160 MB) into your app data, unpack it without
+installing anything system-wide, and open YouTube in a profile that belongs to
+this app. The session is copied into your OS keychain; yt-dlp is handed a
+temporary copy for each run, which is deleted when the run ends. Your own
+browsers are untouched, and "Remove browser" deletes the download.
 
 LibreWolf because it is Gecko (so the cookie database is readable, unlike
 Chromium's), it ships an actual portable zip (Mozilla publishes none), and it
 keeps cookies between sessions by default.
 
-Or **bring your own cookies**: export a Netscape-format `cookies.txt` from a
-browser you are signed into YouTube with, and point Settings at it. That jar
-goes stale when the session does.
+Or **Import cookies.txt**: export a Netscape-format `cookies.txt` from a
+browser you are signed into YouTube with and give Settings its path. The file is
+read once and stored in the keychain; it goes stale when the session does.
 
 Pointing at your own installed browsers was removed: Chromium encrypts its
 cookie store so nothing else can read it, and the only workaround force-closed

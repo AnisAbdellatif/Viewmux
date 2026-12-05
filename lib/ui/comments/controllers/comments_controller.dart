@@ -58,7 +58,13 @@ final class CommentsController extends AsyncNotifier<CommentPage?> {
           .load(videoId, pageToken: current.nextPageToken);
       state = AsyncValue.data(
         CommentPage(
-          comments: [...current.comments, ...next.comments],
+          // Top-ranked order can shift between runs, so drop repeats.
+          comments: [
+            ...current.comments,
+            ...next.comments.where(
+              (c) => !current.comments.any((seen) => seen.id == c.id),
+            ),
+          ],
           nextPageToken: next.nextPageToken,
         ),
       );

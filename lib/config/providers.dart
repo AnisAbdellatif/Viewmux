@@ -9,7 +9,6 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../data/repositories/auth_repository.dart';
 import '../data/repositories/channel_repository.dart';
 import '../data/repositories/comments_repository.dart';
 import '../data/repositories/kick_chat_repository.dart';
@@ -17,7 +16,6 @@ import '../data/repositories/kick_follows_repository.dart';
 import '../data/repositories/playback_log.dart';
 import '../data/repositories/search_repository.dart';
 import '../data/repositories/video_repository.dart';
-import '../data/services/google_oauth_service.dart';
 import '../data/services/kick_api_client.dart';
 import '../data/services/kick_session_service.dart';
 import '../data/services/kick_tracker_client.dart';
@@ -26,12 +24,12 @@ import '../data/services/managed_browser_service.dart';
 import '../data/services/process_sampler.dart';
 import '../data/services/secure_storage_service.dart';
 import '../data/services/window_service.dart';
-import '../data/services/youtube_api_client.dart';
 import '../data/services/yt_dlp_service.dart';
 import '../data/services/yt_dlp_updater.dart';
+import '../data/services/youtube_session_service.dart';
+import '../ui/auth/controllers/youtube_account_controller.dart';
 import '../domain/models/kick_account.dart';
 import '../domain/models/kick_follow.dart';
-import '../domain/models/preferences.dart';
 import '../playback/fvp_player.dart';
 import '../playback/shared_cache_budget.dart';
 import '../ui/auth/controllers/kick_auth_controller.dart';
@@ -55,96 +53,56 @@ final managedBrowserServiceProvider = Provider<ManagedBrowserService>(
   (ref) => ManagedBrowserService(),
 );
 
-/// Turns the stored choice into the arguments yt-dlp actually wants.
-///
-/// The two sources need different flags — a browser profile is
-/// `--cookies-from-browser`, an exported file is `--cookies` — so this returns
-/// arguments rather than a single value, and the service just passes them on.
-///
-/// `firefox:` for the managed browser because that is yt-dlp's reader for any
-/// Gecko profile, and a path rather than a profile name so it can never
-/// collide with a profile the viewer uses themselves.
-///
-/// Selects the two fields it reads rather than watching every preference.
-/// The list it returns is new each time, so any rebuild reads as a change —
-/// and following a Kick channel would otherwise rebuild yt-dlp's service and
-/// throw away `VideoRepository`'s cache with it.
-final cookieArgumentsProvider = Provider<List<String>>((ref) {
-  final (:source, :file) = ref.watch(
-    preferencesProvider.select(
-      (preferences) =>
-          (source: preferences.cookieSource, file: preferences.cookieFile),
-    ),
-  );
-  return switch (source) {
-    Preferences.managedBrowser => [
-      '--cookies-from-browser',
-      ref.watch(managedBrowserServiceProvider).cookiesArgument,
-    ],
-    Preferences.cookieFileSource => switch (file) {
-      final path? => ['--cookies', path],
-      _ => const [],
-    },
-    _ => const [],
-  };
-});
-
-/// Watches the arguments rather than reading them: changing the cookie source
-/// rebuilds the service, which rebuilds VideoRepository and drops its cache —
+/// Rebuilt when the sign-in changes, which drops VideoRepository's cache too —
 /// otherwise a video resolved anonymously would keep its old formats.
-final ytDlpServiceProvider = Provider<YtDlpService>(
-  (ref) => YtDlpService(
+final ytDlpServiceProvider = Provider<YtDlpService>((ref) {
+  final signedIn = ref.watch(youtubeSignedInProvider);
+  return YtDlpService(
     managedExecutable: ref.watch(ytDlpUpdaterProvider).managedPath,
-    cookieArguments: ref.watch(cookieArgumentsProvider),
-  ),
-);
+    session: signedIn ? ref.watch(youtubeSessionServiceProvider) : null,
+  );
+});
 
 final ytDlpUpdaterProvider = Provider<YtDlpUpdater>(
   (ref) => YtDlpUpdater(home: ref.watch(managedBrowserServiceProvider).home),
 );
 
+/// The YouTube sign-in, kept in the keychain.
+final youtubeSessionServiceProvider = Provider<YoutubeSessionService>(
+  (ref) => YoutubeSessionService(storage: ref.watch(secureStorageProvider)),
+);
+
+final youtubeAccountProvider =
+    AsyncNotifierProvider<YoutubeAccountController, YoutubeAccount>(
+      YoutubeAccountController.new,
+    );
+
+/// Whether yt-dlp is signed in to YouTube. False while the keychain is still
+/// being read, so the first frame is anonymous and then flips once.
+final youtubeSignedInProvider = Provider<bool>(
+  (ref) => ref.watch(
+    youtubeAccountProvider.select((a) => a.value?.signedIn ?? false),
+  ),
+);
+
 /// Encrypted storage for anything that must not sit in plain-text
-/// preferences — currently the Google refresh token.
+/// preferences: the Kick session token and the YouTube cookie jar.
 final secureStorageProvider = Provider<SecureStorageService>(
   (ref) => SecureStorageService(),
 );
 
-final googleOAuthProvider = Provider<GoogleOAuthService>(
-  (ref) => GoogleOAuthService(),
-);
-
-final youtubeApiProvider = Provider<YoutubeApiClient>(
-  (ref) => const YoutubeApiClient(),
-);
-
-final authRepositoryProvider = Provider<AuthRepository>(
-  (ref) => AuthRepository(
-    oauth: ref.watch(googleOAuthProvider),
-    storage: ref.watch(secureStorageProvider),
-    api: ref.watch(youtubeApiProvider),
-  ),
-);
-
 final commentsRepositoryProvider = Provider<CommentsRepository>(
-  (ref) => CommentsRepository(
-    auth: ref.watch(authRepositoryProvider),
-    api: ref.watch(youtubeApiProvider),
-  ),
+  (ref) => CommentsRepository(ytDlp: ref.watch(ytDlpServiceProvider)),
 );
 
 final channelRepositoryProvider = Provider<ChannelRepository>(
-  (ref) => ChannelRepository(
-    auth: ref.watch(authRepositoryProvider),
-    api: ref.watch(youtubeApiProvider),
-  ),
+  (ref) => ChannelRepository(ytDlp: ref.watch(ytDlpServiceProvider)),
 );
 
 /// A channel's avatar, or null when there isn't one to be had.
 ///
-/// Signed out there is no avatar: `channels.list` needs the API and playback
-/// deliberately does not. That case is left to the repository to swallow
-/// rather than tested here — the composition root has no business reaching
-/// up into a UI controller to ask whether someone is signed in.
+/// A failed lookup (offline, no yt-dlp) is swallowed by the repository: an
+/// avatar is decoration and never blocks playback.
 final channelAvatarProvider = FutureProvider.family<String?, String>(
   (ref, channelId) => ref.watch(channelRepositoryProvider).avatarUrl(channelId),
 );

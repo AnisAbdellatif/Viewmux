@@ -14,8 +14,6 @@ final class Preferences {
     this.maxHeight,
     this.defaultVolume = 1,
     this.audioLanguage,
-    this.cookieSource,
-    this.cookieFile,
     this.cacheLimit = const CacheLimit(),
     this.startBuffer = defaultStartBuffer,
     this.kickLatencyTarget = defaultKickLatencyTarget,
@@ -40,18 +38,6 @@ final class Preferences {
   /// video was published in. YouTube's dubs are not obviously dubs until you
   /// hear them, so the original is the default.
   final String? audioLanguage;
-
-  /// Where yt-dlp gets YouTube cookies, or null to stay anonymous. Signing in
-  /// is what unlocks member-only formats such as 1080p Premium.
-  ///
-  /// One of [managedBrowser] or [cookieFileSource] — not a yt-dlp browser
-  /// name. Both are translated into command-line arguments before yt-dlp sees
-  /// them.
-  final String? cookieSource;
-
-  /// Path to a Netscape-format cookies.txt, used when [cookieSource] is
-  /// [cookieFileSource].
-  final String? cookieFile;
 
   final CacheLimit cacheLimit;
 
@@ -152,9 +138,6 @@ final class Preferences {
   /// The browser Viewmux downloads and manages itself.
   static const managedBrowser = 'viewmux-browser';
 
-  /// A cookies.txt the viewer exported themselves.
-  static const cookieFileSource = 'cookie-file';
-
   /// Languages YouTube dubs into most often. Not exhaustive — a video may
   /// offer one that is not here, which the player's own audio menu can still
   /// select for that video.
@@ -187,8 +170,6 @@ final class Preferences {
     Object? maxHeight = _keep,
     double? defaultVolume,
     Object? audioLanguage = _keep,
-    Object? cookieSource = _keep,
-    Object? cookieFile = _keep,
     CacheLimit? cacheLimit,
     Duration? startBuffer,
     Duration? kickLatencyTarget,
@@ -204,12 +185,6 @@ final class Preferences {
     audioLanguage: identical(audioLanguage, _keep)
         ? this.audioLanguage
         : audioLanguage as String?,
-    cookieSource: identical(cookieSource, _keep)
-        ? this.cookieSource
-        : cookieSource as String?,
-    cookieFile: identical(cookieFile, _keep)
-        ? this.cookieFile
-        : cookieFile as String?,
     cacheLimit: cacheLimit ?? this.cacheLimit,
     startBuffer: startBuffer ?? this.startBuffer,
     kickLatencyTarget: kickLatencyTarget ?? this.kickLatencyTarget,
@@ -239,8 +214,6 @@ final class Preferences {
           maxHeight == other.maxHeight &&
           defaultVolume == other.defaultVolume &&
           audioLanguage == other.audioLanguage &&
-          cookieSource == other.cookieSource &&
-          cookieFile == other.cookieFile &&
           cacheLimit == other.cacheLimit &&
           startBuffer == other.startBuffer &&
           kickLatencyTarget == other.kickLatencyTarget &&
@@ -256,8 +229,6 @@ final class Preferences {
     maxHeight,
     defaultVolume,
     audioLanguage,
-    cookieSource,
-    cookieFile,
     cacheLimit,
     startBuffer,
     kickLatencyTarget,

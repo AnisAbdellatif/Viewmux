@@ -10,10 +10,8 @@ import 'package:viewmux/ui/settings/controllers/tool_update_state.dart';
 import 'package:viewmux/ui/settings/controllers/yt_dlp_update_controller.dart';
 import 'package:viewmux/config/preferences.dart';
 import 'package:viewmux/domain/models/kick_account.dart';
-import 'package:viewmux/domain/models/preferences.dart';
 import 'package:viewmux/config/providers.dart';
 import 'package:viewmux/data/services/yt_dlp_service.dart';
-import 'package:viewmux/domain/models/auth_session.dart';
 import 'package:viewmux/domain/models/video_comment.dart';
 import 'package:viewmux/ui/auth/widgets/kick_session_token_dialog.dart';
 import 'package:viewmux/ui/auth/widgets/kick_session_warning_dialog.dart';
@@ -22,10 +20,10 @@ import 'package:viewmux/ui/comments/widgets/comments_panel.dart';
 import 'package:viewmux/ui/comments/widgets/comments_section.dart';
 import 'package:viewmux/ui/settings/controllers/managed_browser_controller.dart';
 import 'package:viewmux/ui/settings/widgets/account_section.dart';
-import 'package:viewmux/ui/settings/widgets/managed_browser_panel.dart';
+import 'package:viewmux/ui/auth/controllers/youtube_account_controller.dart';
+import 'package:viewmux/ui/settings/widgets/youtube_account_card.dart';
 import 'package:viewmux/ui/settings/widgets/settings_view.dart';
 import 'package:viewmux/data/repositories/comments_repository.dart';
-import 'package:viewmux/ui/auth/controllers/auth_controller.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
 import '../support/fake_preferences_store.dart';
@@ -37,18 +35,13 @@ import 'golden_harness.dart';
 
 final _never = Completer<void>().future;
 
-const _profile = AccountProfile(channelId: 'UC123', title: 'Anis Abdellatif');
 const _kickToken = 'kick_session_0123456789abcdef';
 final _kick = KickAccount(
   sessionToken: _kickToken,
   username: 'compte_ta3_aloo',
   connectedAt: DateTime.utc(2026, 11, 1),
 );
-const _browserBase = BrowserSetupState(
-  canInstall: true,
-  installed: false,
-  signedIn: false,
-);
+const _browserBase = BrowserSetupState(canInstall: true, installed: false);
 
 // Ages are relative to now so the "3d ago" labels never drift.
 VideoComment _comment(
@@ -98,11 +91,10 @@ CommentPage _page({String? next}) => CommentPage(
 
 List<Override> _settingsOverrides({
   Map<String, Object> prefs = const {},
-  bool configured = true,
-  Future<AccountProfile?> Function()? auth,
   KickAccount? kick,
   bool kickLoading = false,
   BrowserSetupState browser = _browserBase,
+  YoutubeAccount youtube = const YoutubeAccount(),
 }) => [
   sharedPreferencesProvider.overrideWithValue(FakePreferencesStore(prefs)),
   // Any executable file will do; the row shows its path.
@@ -115,19 +107,14 @@ List<Override> _settingsOverrides({
       latest: '2026.11.23',
     ),
   ),
-  authConfiguredProvider.overrideWithValue(configured),
-  authProvider.overrideWithBuild((ref, n) => (auth ?? () async => null)()),
   kickAuthProvider.overrideWithBuild(
     (ref, n) => kickLoading ? _never.then((_) => null) : kick,
   ),
   managedBrowserProvider.overrideWithBuild((ref, n) => browser),
+  youtubeAccountProvider.overrideWithBuild((ref, n) => youtube),
 ];
 
-List<Override> _commentsOverrides(
-  FutureOr<CommentPage?> Function() build, {
-  bool signedIn = true,
-}) => [
-  authProvider.overrideWithBuild((ref, n) async => signedIn ? _profile : null),
+List<Override> _commentsOverrides(FutureOr<CommentPage?> Function() build) => [
   commentsProvider.overrideWithBuild((ref, n) => build()),
 ];
 
@@ -165,7 +152,6 @@ Widget _inScroll(Widget sliver) => SizedBox(
 const _section = CommentsSection(videoId: 'abc');
 void main() {
   const settingsSize = Size(820, 2250);
-  const managed = {PreferenceKeys.cookieSource: Preferences.managedBrowser};
 
   Future<void> settings(
     WidgetTester tester,
@@ -191,28 +177,9 @@ void main() {
       t,
       'settings_view_signed_in_managed_browser',
       _settingsOverrides(
-        prefs: managed,
-        auth: () async => _profile,
         kick: _kick,
-        browser: const BrowserSetupState(
-          canInstall: true,
-          installed: true,
-          signedIn: true,
-        ),
-      ),
-    ),
-  );
-
-  testWidgets(
-    'settings view, cookie file source',
-    (t) => settings(
-      t,
-      'settings_view_cookie_file',
-      _settingsOverrides(
-        prefs: {
-          PreferenceKeys.cookieSource: Preferences.cookieFileSource,
-          PreferenceKeys.cookieFile: '/home/anis/cookies.txt',
-        },
+        youtube: const YoutubeAccount(signedIn: true),
+        browser: const BrowserSetupState(canInstall: true, installed: true),
       ),
     ),
   );
@@ -244,27 +211,7 @@ void main() {
     (t) => account(
       t,
       'settings_account_signed_in',
-      _settingsOverrides(auth: () async => _profile, kick: _kick),
-    ),
-  );
-
-  testWidgets(
-    'account, google not configured',
-    (t) => account(
-      t,
-      'settings_account_not_configured',
-      _settingsOverrides(configured: false),
-    ),
-  );
-
-  testWidgets(
-    'account, google sign-in failed',
-    (t) => account(
-      t,
-      'settings_account_google_error',
-      _settingsOverrides(
-        auth: () => Future.error('access_denied: user cancelled'),
-      ),
+      _settingsOverrides(kick: _kick),
     ),
   );
 
@@ -273,106 +220,93 @@ void main() {
     (t) => account(
       t,
       'settings_account_loading',
-      _settingsOverrides(
-        auth: () async {
-          await _never;
-          return null;
-        },
-        kickLoading: true,
-      ),
+      _settingsOverrides(kickLoading: true),
       settle: false,
     ),
   );
 
-  // --- managed browser panel ---
+  // --- YouTube account card ---
 
-  Future<void> browser(
+  Future<void> youtubeCard(
     WidgetTester tester,
-    String name,
-    BrowserSetupState state, {
+    String name, {
+    YoutubeAccount account = const YoutubeAccount(),
+    BrowserSetupState browser = const BrowserSetupState(
+      canInstall: true,
+      installed: false,
+    ),
     bool settle = true,
   }) => expectGolden(
     tester,
     name,
-    const SizedBox(width: 560, child: ManagedBrowserPanel()),
-    size: const Size(600, 200),
+    const SizedBox(width: 640, child: YoutubeAccountCard()),
+    size: const Size(700, 300),
+    alignment: Alignment.topLeft,
     settle: settle,
-    overrides: [managedBrowserProvider.overrideWithBuild((ref, n) => state)],
-  );
-
-  BrowserSetupState browserState({
-    bool canInstall = true,
-    bool installed = false,
-    bool signedIn = false,
-    bool busy = false,
-    double? progress,
-    String? error,
-  }) => BrowserSetupState(
-    canInstall: canInstall,
-    installed: installed,
-    signedIn: signedIn,
-    busy: busy,
-    progress: progress,
-    error: error,
+    overrides: [
+      managedBrowserProvider.overrideWithBuild((ref, n) => browser),
+      youtubeAccountProvider.overrideWithBuild((ref, n) => account),
+    ],
   );
 
   testWidgets(
-    'browser, not installed',
-    (t) => browser(t, 'settings_browser_not_installed', browserState()),
+    'youtube, not connected',
+    (t) => youtubeCard(t, 'settings_youtube_not_connected'),
   );
 
   testWidgets(
-    'browser, cannot install here',
-    (t) => browser(
+    'youtube, cannot install the browser here',
+    (t) => youtubeCard(
       t,
-      'settings_browser_cannot_install',
-      browserState(canInstall: false),
+      'settings_youtube_cannot_install',
+      browser: const BrowserSetupState(canInstall: false, installed: false),
     ),
   );
 
   testWidgets(
-    'browser, downloading',
-    (t) => browser(
+    'youtube, downloading the browser',
+    (t) => youtubeCard(
       t,
-      'settings_browser_downloading',
-      browserState(busy: true, progress: 0.42),
-      settle: false,
-    ),
-  );
-
-  testWidgets(
-    'browser, unpacking',
-    (t) => browser(
-      t,
-      'settings_browser_unpacking',
-      browserState(busy: true),
-      settle: false,
-    ),
-  );
-
-  testWidgets(
-    'browser, installed, not signed in',
-    (t) =>
-        browser(t, 'settings_browser_installed', browserState(installed: true)),
-  );
-
-  testWidgets(
-    'browser, ready',
-    (t) => browser(
-      t,
-      'settings_browser_ready',
-      browserState(installed: true, signedIn: true),
-    ),
-  );
-
-  testWidgets(
-    'browser, install failed',
-    (t) => browser(
-      t,
-      'settings_browser_error',
-      browserState(
-        error: 'BrowserSetupException: the LibreWolf download failed its checksum.',
+      'settings_youtube_downloading',
+      browser: const BrowserSetupState(
+        canInstall: true,
+        installed: false,
+        busy: true,
+        progress: 0.42,
       ),
+      settle: false,
+    ),
+  );
+
+  testWidgets(
+    'youtube, reading the session',
+    (t) => youtubeCard(
+      t,
+      'settings_youtube_reading',
+      account: const YoutubeAccount(busy: true),
+      browser: const BrowserSetupState(canInstall: true, installed: true),
+    ),
+  );
+
+  testWidgets(
+    'youtube, connected',
+    (t) => youtubeCard(
+      t,
+      'settings_youtube_connected',
+      account: const YoutubeAccount(signedIn: true),
+      browser: const BrowserSetupState(canInstall: true, installed: true),
+    ),
+  );
+
+  testWidgets(
+    'youtube, connect failed',
+    (t) => youtubeCard(
+      t,
+      'settings_youtube_error',
+      account: const YoutubeAccount(
+        error: 'No YouTube sign-in found in those cookies. Sign in to YouTube first.',
+      ),
+      browser: const BrowserSetupState(canInstall: true, installed: true),
     ),
   );
 
@@ -414,15 +348,6 @@ void main() {
     size: size,
     settle: settle,
     overrides: overrides,
-  );
-
-  testWidgets(
-    'comments, signed out',
-    (t) => comments(
-      t,
-      'settings_comments_signed_out',
-      _commentsOverrides(() => _never.then((_) => _page()), signedIn: false),
-    ),
   );
 
   testWidgets(

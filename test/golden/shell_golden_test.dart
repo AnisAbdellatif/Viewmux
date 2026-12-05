@@ -18,7 +18,6 @@ import 'package:viewmux/domain/models/tab_route.dart';
 import 'package:viewmux/ui/auth/controllers/kick_auth_controller.dart';
 import 'package:viewmux/ui/home/widgets/home_view.dart';
 import 'package:viewmux/ui/home/controllers/youtube_home.dart';
-import 'package:viewmux/ui/auth/controllers/auth_controller.dart';
 import 'package:viewmux/ui/home/widgets/kick_home_view.dart';
 import 'package:viewmux/ui/home/widgets/provider_picker.dart';
 import 'package:viewmux/ui/player/controllers/video_loader.dart';
@@ -260,8 +259,9 @@ void main() {
         size: const Size(1000, 620),
         overrides: [
           canResolveProvider.overrideWithValue(true),
-          authProvider.overrideWithBuild((_, _) async => null),
-          cookieArgumentsProvider.overrideWithValue(['--cookies', 'fixture']),
+          youtubeSignedInProvider.overrideWithValue(true),
+          // The real one would read the keychain and run yt-dlp.
+          subscriptionsProvider.overrideWith((_) async => const []),
           homeVideosProvider(null).overrideWith(
             (_) async => const [
               FeedVideo(
@@ -282,10 +282,7 @@ void main() {
         'shell_home_view_no_ytdlp',
         HomeView(onOpenVideo: (_) {}),
         size: const Size(600, 420),
-        overrides: [
-          canResolveProvider.overrideWithValue(false),
-          authProvider.overrideWithBuild((_, _) async => null),
-        ],
+        overrides: [canResolveProvider.overrideWithValue(false)],
       );
     });
 

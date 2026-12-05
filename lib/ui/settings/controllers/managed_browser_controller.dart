@@ -7,7 +7,6 @@ final class BrowserSetupState {
   const BrowserSetupState({
     required this.canInstall,
     required this.installed,
-    required this.signedIn,
     this.busy = false,
     this.progress,
     this.error,
@@ -20,9 +19,6 @@ final class BrowserSetupState {
 
   final bool installed;
 
-  /// A profile with a cookie database exists — as close to "signed in" as can
-  /// be told without reading the cookies themselves.
-  final bool signedIn;
   final bool busy;
 
   /// 0–1 while downloading; null while unpacking, which reports nothing.
@@ -43,7 +39,6 @@ final class ManagedBrowserController extends Notifier<BrowserSetupState> {
     return BrowserSetupState(
       canInstall: browser.canInstall,
       installed: browser.isInstalled,
-      signedIn: browser.hasProfile,
       busy: busy,
       progress: progress,
       error: error,
@@ -78,7 +73,6 @@ final class ManagedBrowserController extends Notifier<BrowserSetupState> {
     state = BrowserSetupState(
       canInstall: state.canInstall,
       installed: state.installed,
-      signedIn: state.signedIn,
       busy: true,
       progress: progress,
     );

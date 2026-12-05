@@ -29,7 +29,7 @@ class _HomeState extends ConsumerState<HomeView> {
   @override
   Widget build(BuildContext context) {
     // A different account's subscriptions would not contain the open channel.
-    ref.listen(cookieArgumentsProvider, (_, _) {
+    ref.listen(youtubeSignedInProvider, (_, _) {
       if (channel != null) select(null);
     });
     final active = channel;
@@ -114,10 +114,10 @@ class _HomeState extends ConsumerState<HomeView> {
         'Download yt-dlp in Settings.',
       );
     }
-    if (active == null && ref.watch(cookieArgumentsProvider).isEmpty) {
+    if (active == null && !ref.watch(youtubeSignedInProvider)) {
       return setup(
         'Get your YouTube recommendations',
-        'Choose YouTube cookies in Settings and sign in to YouTube in that browser profile, or select a signed-in cookies file.',
+        'Sign in to YouTube under Settings → YouTube Account to see your recommendations.',
       );
     }
     final provider = homeVideosProvider(active?.id);
@@ -187,7 +187,7 @@ class _Sidebar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final signedIn = ref.watch(cookieArgumentsProvider).isNotEmpty;
+    final signedIn = ref.watch(youtubeSignedInProvider);
     final channels = signedIn ? ref.watch(subscriptionsProvider) : null;
     final list = channels?.value ?? const <SubscribedChannel>[];
     return Column(
@@ -223,12 +223,19 @@ class _Sidebar extends ConsumerWidget {
           )
         else if (channels.isLoading)
           const LinearProgressIndicator()
-        else if (channels.hasError)
+        else if (channels.hasError) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+            child: Text(
+              '${channels.error}',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
           TextButton(
             onPressed: () => ref.invalidate(subscriptionsProvider),
             child: const Text('Retry subscriptions'),
-          )
-        else if (list.isEmpty)
+          ),
+        ] else if (list.isEmpty)
           const Padding(
             padding: EdgeInsets.all(12),
             child: Text('No subscriptions found'),
