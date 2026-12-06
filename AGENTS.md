@@ -543,6 +543,15 @@ draws the vote pill over the thumbnail (nothing until a count is known, so the c
 The avatar is an initial in a colour taken from the channel id: yt-dlp has no
 channel picture in a list and a per-card fetch is a process each.
 
+**A card's watched bar is Viewmux's own record, not YouTube's.**
+`WatchHistoryController` (`config/watch_history.dart`, preference
+`youtube.watchProgress`, 500 newest videos) is fed by `PlaybackController` for
+YouTube recordings only, at most every 5 s plus on pause and end; a first
+5 seconds is an open, not watching. The cards `select` their own entry. YouTube's
+watch history is deliberately not read. 95% counts as watched. Channel pictures
+on cards are `cardAvatarProvider`: one yt-dlp run per distinct channel, two at a
+time, initial until it lands.
+
 **One field, two meanings.** The bar takes a query or a link, and
 `YoutubeLink.videoIdOf` decides which. Both the field and the stream resolver
 go through it — two answers that disagreed would mean a pasted URL searching

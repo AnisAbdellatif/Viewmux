@@ -46,6 +46,26 @@ final videoVotesProvider = FutureProvider.family<VideoDetails?, String>(
   retry: (_, _) => null,
 );
 
+/// A card's channel picture. The picture itself is [channelAvatarProvider]'s
+/// (one yt-dlp run per channel, kept for the session); this only lines the runs
+/// up two at a time so a screenful of channels does not start thirty, and so
+/// avatars never take the slots the card details need.
+final cardAvatarProvider = FutureProvider.family<String?, String>((
+  ref,
+  channelId,
+) async {
+  await _avatarSlots.acquire();
+  try {
+    return await ref.watch(channelAvatarProvider(channelId).future);
+  } on Object {
+    return null;
+  } finally {
+    _avatarSlots.release();
+  }
+}, retry: (_, _) => null);
+
+final _avatarSlots = _Slots(2);
+
 /// Five yt-dlp runs at a time, so a screenful of cards does not start thirty.
 final _slots = _Slots(5);
 

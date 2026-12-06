@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../config/preferences.dart';
 import '../../../config/providers.dart';
+import '../../../config/watch_history.dart';
+import '../../../domain/models/media_ref.dart';
 import '../../../domain/models/media_track.dart';
 import '../../../domain/models/resolved_video.dart';
 import '../../../playback/fvp_player.dart';
@@ -198,13 +200,38 @@ final class PlaybackController extends Notifier<PlaybackState> {
     player.hardwareDecoding = ref.watch(
       preferencesProvider.select((preferences) => preferences.hardwareDecoding),
     );
-    void sync() => state = PlaybackState.of(player);
+    void sync() {
+      state = PlaybackState.of(player);
+      _rememberProgress(state);
+    }
+
     player.addListener(sync);
     ref.onDispose(() => player.removeListener(sync));
     return PlaybackState.of(player);
   }
 
   FvpPlayer get _player => ref.read(fvpPlayerProvider(tabId));
+
+  /// Feeds the cards' watched bar. Only YouTube recordings: a broadcast has no
+  /// end to be partway to, and Kick has no cards that show it.
+  void _rememberProgress(PlaybackState s) {
+    final video = s.video;
+    if (video == null ||
+        video.isLive ||
+        video.site != MediaSite.youtube ||
+        video.kind != MediaKind.video) {
+      return;
+    }
+    ref
+        .read(watchHistoryProvider.notifier)
+        .record(
+          video.id,
+          s.position,
+          s.duration,
+          force:
+              s.phase == PlaybackPhase.paused || s.phase == PlaybackPhase.ended,
+        );
+  }
 
   Future<void> open(
     ResolvedVideo video, {
