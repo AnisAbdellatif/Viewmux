@@ -539,7 +539,7 @@ limited, so a failure is just no pill) and `videoDetailsProvider` (one watch-pag
 yt-dlp run, ~1.3 s with `player_client=web_safari`, five at a time via `_slots`,
 for `timestamp`/`upload_date` and the counts if the vote service failed). Both are
 keyed by id and not autoDispose. `VideoCard` merges them, votes winning, and
-always reserves the pill's row so the card does not jump. Live cards skip both.
+draws the vote pill over the thumbnail (nothing until a count is known, so the card never moves). Live cards skip both.
 The avatar is an initial in a colour taken from the channel id: yt-dlp has no
 channel picture in a list and a per-card fetch is a process each.
 
