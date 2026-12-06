@@ -1,4 +1,5 @@
 import 'dart:math' show max;
+import 'dart:ui' show FontFeature, ImageFilter;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -55,56 +56,46 @@ class VideoGrid extends StatelessWidget {
   }
 }
 
-/// Height of everything below a card's thumbnail: the gap, the avatar row
-/// (a two-line title, the channel and the meta line beside the avatar) and the
-/// reaction pill.
+/// Height of everything below a card's thumbnail: the gap, then the avatar row
+/// (a two-line title, the channel and the meta line beside the avatar).
 ///
-/// Each line is measured from the style that actually renders it — the theme's
-/// own `height` multiplier, not an assumed one, since Material varies it per
-/// role (`labelSmall` is 16/11, `bodySmall` 16/12). Guessing a single factor
-/// is what made these cards overflow by two pixels.
-///
-/// Put through the viewer's text scale so a larger system font grows the card
-/// rather than clipping the last line, and given a little slack because the
-/// real thing lands on fractional pixels. The pill's row is always reserved,
+/// Each line is a fixed size from the design (title 16/22, the others 14/20),
+/// put through the viewer's text scale so a larger system font grows the card
+/// rather than clipping the last line. The meta line's row is always reserved,
 /// drawn or not, so the card does not jump when the counts arrive.
 double _captionHeight(BuildContext context) {
-  final theme = Theme.of(context).textTheme;
   final scaler = MediaQuery.textScalerOf(context);
-
-  double lineHeight(TextStyle? style, {double? factor, int lines = 1}) {
-    final size = scaler.scale(style?.fontSize ?? 14);
-    return size * (factor ?? style?.height ?? 1.4) * lines;
-  }
-
   final text =
-      // The title overrides the theme with height: 1.25, so measure it that way.
-      lineHeight(theme.bodyMedium, factor: 1.25, lines: 2) +
+      _titleHeight(context) +
       2 +
-      lineHeight(theme.bodySmall) + // channel
-      lineHeight(theme.labelSmall); // views · age
-  return 12 + // gap under the thumbnail
-      max(_avatarSize, text) +
-      8 +
-      _pillHeight +
-      4; // rounding slack
+      scaler.scale(_captionLine) +
+      scaler.scale(_captionLine);
+  return 12 + max(_avatarSize, text) + 4; // rounding slack
 }
 
 const _avatarSize = 36.0;
 const _avatarGap = 12.0;
-const _pillHeight = 26.0;
+const _captionLine = 20.0; // channel and meta lines, line box
+const _thumbRadius = 12.0;
+const _thumbRadiusHovered = 4.0;
 
 TextStyle? _titleStyle(ThemeData theme) => theme.textTheme.bodyMedium?.copyWith(
+  fontSize: 16,
   fontWeight: FontWeight.w600,
-  height: 1.25,
+  height: 22 / 16,
 );
 
-double _titleHeight(BuildContext context) {
-  final style = _titleStyle(Theme.of(context));
-  return MediaQuery.textScalerOf(context).scale(style?.fontSize ?? 14) *
-      1.25 *
-      2;
-}
+TextStyle? _captionStyle(ThemeData theme) =>
+    theme.textTheme.bodySmall?.copyWith(
+      fontSize: 14,
+      height: _captionLine / 14,
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+
+// Two title lines are always reserved, so the channel and the meta line sit at
+// the same height on every card in a row whether its title wraps or not.
+double _titleHeight(BuildContext context) =>
+    MediaQuery.textScalerOf(context).scale(22) * 2;
 
 class VideoCard extends ConsumerStatefulWidget {
   const VideoCard({required this.listed, required this.onTap, super.key});
@@ -155,15 +146,16 @@ class _VideoCardState extends ConsumerState<VideoCard> {
               aspectRatio: 16 / 9,
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 140),
-                curve: Curves.easeOut,
-                // YouTube's own hover: the corners square off a little.
+                curve: Curves.ease,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(_hovered ? 6 : 14),
+                  borderRadius: BorderRadius.circular(
+                    _hovered ? _thumbRadiusHovered : _thumbRadius,
+                  ),
                   boxShadow: [
                     if (_hovered)
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.35),
-                        blurRadius: 14,
+                        color: Colors.black.withValues(alpha: 0.28),
+                        blurRadius: 18,
                         offset: const Offset(0, 6),
                       ),
                   ],
@@ -178,12 +170,26 @@ class _VideoCardState extends ConsumerState<VideoCard> {
                         final url? => Image.network(
                           url,
                           fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) =>
-                              const Icon(Icons.broken_image_outlined),
+                          errorBuilder: (_, _, _) => const _ThumbIcon(
+                            Icons.broken_image_outlined,
+                            label: 'Thumbnail failed to load',
+                          ),
                         ),
-                        _ => const Icon(Icons.movie_outlined),
+                        _ => const _ThumbIcon(Icons.image_outlined),
                       },
                     ),
+                    // Votes ride on the thumbnail, bottom-left. Nothing until a
+                    // count is known; a broadcast never has them.
+                    if (!video.isLive &&
+                        (video.likeCount != null || video.dislikeCount != null))
+                      Positioned(
+                        left: 8,
+                        bottom: 8,
+                        child: _ReactionPill(
+                          likes: video.likeCount,
+                          dislikes: video.dislikeCount,
+                        ),
+                      ),
                     // A broadcast has no duration to show, so the same corner
                     // carries the reason why.
                     if (video.isLive)
@@ -194,13 +200,7 @@ class _VideoCardState extends ConsumerState<VideoCard> {
                         bottom: 8,
                         child: _ThumbnailChip(
                           color: Colors.black.withValues(alpha: 0.82),
-                          child: Text(
-                            video.durationLabel,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
+                          child: Text(video.durationLabel, style: _chipStyle),
                         ),
                       ),
                   ],
@@ -217,9 +217,6 @@ class _VideoCardState extends ConsumerState<VideoCard> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Two lines are always reserved, so the channel and
-                      // the meta line sit at the same height on every card in
-                      // a row whether its title wraps or not.
                       SizedBox(
                         height: _titleHeight(context),
                         child: Align(
@@ -237,35 +234,18 @@ class _VideoCardState extends ConsumerState<VideoCard> {
                         video.channelTitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
+                        style: _captionStyle(theme),
                       ),
                       Text(
                         video.isLive ? video.publishedLabel : meta,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
+                        style: _captionStyle(theme),
                       ),
                     ],
                   ),
                 ),
               ],
-            ),
-            const SizedBox(height: 8),
-            // Lined up with the text, not the avatar, so the pill reads as
-            // part of the caption.
-            Padding(
-              padding: const EdgeInsets.only(left: _avatarSize + _avatarGap),
-              child: SizedBox(
-                height: _pillHeight,
-                child: _ReactionPill(
-                  likes: video.likeCount,
-                  dislikes: video.dislikeCount,
-                ),
-              ),
             ),
           ],
         ),
@@ -285,8 +265,35 @@ class _VideoCardState extends ConsumerState<VideoCard> {
   }
 }
 
-/// Likes and dislikes as one rounded pill. Nothing until a count is known, and
-/// then only the halves that are.
+/// The 12 px semi-bold label type the thumbnail's chips share.
+const _chipStyle = TextStyle(
+  color: Colors.white,
+  fontSize: 12,
+  height: 16 / 12,
+  fontWeight: FontWeight.w600,
+  fontFeatures: [FontFeature.tabularFigures()],
+);
+
+/// Centred stand-in for a thumbnail that is missing or failed.
+class _ThumbIcon extends StatelessWidget {
+  const _ThumbIcon(this.icon, {this.label});
+
+  final IconData icon;
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Icon(
+      icon,
+      size: 40,
+      semanticLabel: label,
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+    ),
+  );
+}
+
+/// Likes and dislikes as one dark, blurred capsule over the thumbnail's
+/// bottom-left corner. Only the halves whose count is known are drawn.
 class _ReactionPill extends StatelessWidget {
   const _ReactionPill({required this.likes, required this.dislikes});
 
@@ -295,45 +302,46 @@ class _ReactionPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (likes == null && dislikes == null) return const SizedBox.shrink();
-    final theme = Theme.of(context);
-    final style = theme.textTheme.labelMedium?.copyWith(
-      color: theme.colorScheme.onSurfaceVariant,
-      fontWeight: FontWeight.w600,
+    Widget half(IconData icon, int count, {required bool first}) => Padding(
+      padding: EdgeInsets.only(left: first ? 10 : 9, right: first ? 9 : 10),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: Colors.white),
+          const SizedBox(width: 5),
+          Text(compactCount(count), style: _chipStyle),
+        ],
+      ),
     );
-    Widget half(IconData icon, int count) => Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 15, color: theme.colorScheme.onSurfaceVariant),
-        const SizedBox(width: 5),
-        Text(compactCount(count), style: style),
-      ],
-    );
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainerHighest.withValues(
-            alpha: 0.6,
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.72),
           ),
-          borderRadius: BorderRadius.circular(_pillHeight / 2),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 11),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (likes case final count?) half(Icons.thumb_up_outlined, count),
-              if (likes != null && dislikes != null)
-                Container(
-                  width: 1,
-                  height: 14,
-                  margin: const EdgeInsets.symmetric(horizontal: 10),
-                  color: theme.colorScheme.outlineVariant,
-                ),
-              if (dislikes case final count?)
-                half(Icons.thumb_down_outlined, count),
-            ],
+          child: SizedBox(
+            height: 24,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (likes case final count?)
+                  half(Icons.thumb_up, count, first: true),
+                if (likes != null && dislikes != null)
+                  ColoredBox(
+                    color: Colors.white.withValues(alpha: 0.35),
+                    child: const SizedBox(width: 1, height: 12),
+                  ),
+                // The dislike count is an estimate (YouTube stopped publishing
+                // it); the tooltip says so.
+                if (dislikes case final count?)
+                  Tooltip(
+                    message: 'Estimated',
+                    child: half(Icons.thumb_down, count, first: likes == null),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -353,7 +361,7 @@ class _ChannelAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hue = (seed.isEmpty ? name : seed).hashCode.abs() % 360;
-    final color = HSLColor.fromAHSL(1, hue.toDouble(), 0.45, 0.42).toColor();
+    final color = HSLColor.fromAHSL(1, hue.toDouble(), 0.45, 0.36).toColor();
     final initial = name.trim().isEmpty
         ? '?'
         : String.fromCharCode(name.trim().runes.first).toUpperCase();
@@ -364,8 +372,11 @@ class _ChannelAvatar extends StatelessWidget {
         child: Center(
           child: Text(
             initial,
-            style: Theme.of(context).textTheme.titleSmall
-                ?.copyWith(color: Colors.white, fontWeight: FontWeight.w700),
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
       ),
@@ -387,7 +398,7 @@ class _ThumbnailChip extends StatelessWidget {
       borderRadius: BorderRadius.circular(4),
     ),
     child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       child: child,
     ),
   );
@@ -399,15 +410,8 @@ class _LiveChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => _ThumbnailChip(
-    color: const Color(0xFFCC0000),
-    child: Text(
-      'LIVE',
-      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-        color: Colors.white,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 0.5,
-      ),
-    ),
+    color: const Color(0xFFC4001A),
+    child: Text('LIVE', style: _chipStyle.copyWith(letterSpacing: 0.72)),
   );
 }
 
