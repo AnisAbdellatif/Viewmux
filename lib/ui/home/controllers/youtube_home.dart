@@ -46,6 +46,18 @@ final videoVotesProvider = FutureProvider.family<VideoDetails?, String>(
   retry: (_, _) => null,
 );
 
+/// How far into each video the viewer got on youtube.com, from the account's
+/// watch history. One request for the session (a few pages), shared by every
+/// card, and empty when signed out or on any failure. Not autoDispose, so
+/// scrolling and switching tabs are free; it is refetched when the sign-in
+/// changes.
+final youtubeProgressProvider = FutureProvider<Map<String, double>>((
+  ref,
+) async {
+  if (!ref.watch(youtubeSignedInProvider)) return const {};
+  return ref.watch(youtubeProgressServiceProvider).fetch();
+}, retry: (_, _) => null);
+
 /// A card's channel picture. The picture itself is [channelAvatarProvider]'s
 /// (one yt-dlp run per channel, kept for the session); this only lines the runs
 /// up two at a time so a screenful of channels does not start thirty, and so
