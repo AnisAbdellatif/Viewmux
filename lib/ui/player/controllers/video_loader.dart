@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../config/preferences.dart';
 import '../../../config/providers.dart';
+import '../../../config/watch_history.dart';
+import '../../home/controllers/youtube_home.dart' show youtubeProgressProvider;
 import '../../../data/services/kick_api_client.dart' show KickChannelOffline;
 import '../../../domain/models/media_ref.dart';
 import '../../../domain/models/playback_event.dart';
@@ -194,6 +196,26 @@ final class VideoLoader extends AsyncNotifier<ResolvedVideo?> {
     state = AsyncValue.data(state.value);
   }
 
+  /// Where a YouTube recording was left: Viewmux's own record first (exact),
+  /// else the account's red bar as a fraction of the length, if it has already
+  /// loaded (never waited for: opening must not depend on it). Finished videos
+  /// start over.
+  Duration _resumePoint(ResolvedVideo video) {
+    if (video.isLive ||
+        video.site != MediaSite.youtube ||
+        video.kind != MediaKind.video) {
+      return Duration.zero;
+    }
+    final local = ref.read(watchHistoryProvider)[video.id];
+    if (local != null) return local.watched ? Duration.zero : local.position;
+    final fraction = ref.read(youtubeProgressProvider).value?[video.id];
+    final length = video.duration;
+    if (fraction == null || length == null || fraction >= watchedFraction) {
+      return Duration.zero;
+    }
+    return length * fraction;
+  }
+
   Future<void> load(MediaRef media, {bool fresh = false}) async {
     final previous = state.value;
     final request = ++_request;
@@ -227,6 +249,7 @@ final class VideoLoader extends AsyncNotifier<ResolvedVideo?> {
             video,
             track: track,
             audio: video.audioFor(track, language: preferences.audioLanguage),
+            resumeAt: _resumePoint(video),
           );
       return video;
     });
