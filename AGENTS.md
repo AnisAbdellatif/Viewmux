@@ -401,8 +401,9 @@ line is gone and its space went to the video.
 **yt-dlp has the channel's name and id, never its picture.** The `thumbnails`
 it returns are the video's. `ChannelRepository` reads the avatar from the
 channel page (`YtDlpService.channelAvatar`, the `avatar_uncropped` thumbnail of
-a `--flat-playlist --playlist-items 0` run, ~2.5 s), caches it for the session,
-and returns null on any failure — offline, no yt-dlp. Every caller must draw
+a `--flat-playlist --playlist-items 0` run, ~0.65 s measured), caches it for the session
+and persists found URLs (`youtube.channelAvatars`, 500 newest, https only) so
+they show at once after a relaunch, and returns null on any failure — offline, no yt-dlp. Every caller must draw
 something without one.
 
 **A stale yt-dlp fails quietly, and distro packages are stale.** Ubuntu
@@ -561,7 +562,7 @@ Viewmux's own record, fed by `PlaybackController` for YouTube recordings, becaus
 playback here never reports to YouTube; at most every 5 s plus pause and end,
 and a video's first 5 seconds are an open, not watching. 95% counts as watched
 (`watchedFraction`). Cards `select` their own entry from both. Channel pictures
-on cards are `cardAvatarProvider`: one yt-dlp run per distinct channel, two at a
+on cards are `cardAvatarProvider`: one yt-dlp run per distinct channel, six at a
 time, initial until it lands.
 
 **One field, two meanings.** The bar takes a query or a link, and

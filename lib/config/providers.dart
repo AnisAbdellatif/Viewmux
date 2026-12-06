@@ -109,7 +109,10 @@ final commentsRepositoryProvider = Provider<CommentsRepository>(
 );
 
 final channelRepositoryProvider = Provider<ChannelRepository>(
-  (ref) => ChannelRepository(ytDlp: ref.watch(ytDlpServiceProvider)),
+  (ref) => ChannelRepository(
+    ytDlp: ref.watch(ytDlpServiceProvider),
+    store: ref.watch(sharedPreferencesProvider),
+  ),
 );
 
 /// A channel's avatar, or null when there isn't one to be had.
