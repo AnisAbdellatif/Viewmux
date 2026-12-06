@@ -123,17 +123,19 @@ final class FeedVideo {
     if (isLive) return 'Streaming now';
     final at = publishedAt;
     if (at == null) return '';
-    final age = DateTime.now().difference(at);
-    return switch (age) {
-      final a when a.inDays >= 365 => '${a.inDays ~/ 365}y ago',
-      final a when a.inDays >= 30 => '${a.inDays ~/ 30}mo ago',
-      final a when a.inDays >= 1 => '${a.inDays}d ago',
-      final a when a.inHours >= 1 => '${a.inHours}h ago',
-      final a when a.inMinutes >= 1 => '${a.inMinutes}m ago',
-      _ => 'just now',
-    };
+    return agoLabel(at);
   }
 }
+
+/// `3d ago`, `2mo ago`: how long since [at], to the largest unit.
+String agoLabel(DateTime at) => switch (DateTime.now().difference(at)) {
+  final a when a.inDays >= 365 => '${a.inDays ~/ 365}y ago',
+  final a when a.inDays >= 30 => '${a.inDays ~/ 30}mo ago',
+  final a when a.inDays >= 1 => '${a.inDays}d ago',
+  final a when a.inHours >= 1 => '${a.inHours}h ago',
+  final a when a.inMinutes >= 1 => '${a.inMinutes}m ago',
+  _ => 'just now',
+};
 
 /// What a video's own page adds to its card; every part may be missing.
 typedef VideoDetails = ({

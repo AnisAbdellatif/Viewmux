@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../config/providers.dart';
+import '../../../domain/models/feed_video.dart' show agoLabel;
 import '../controllers/playback_controller.dart';
 
 /// Who made it and what it is, over the top-left of the picture.
@@ -75,9 +76,12 @@ class VideoTitleBar extends ConsumerWidget {
         ),
       );
     }
-    final label = channel == null || channel.isEmpty
-        ? video.title
-        : '$channel  -  ${video.title}';
+    final age = video.publishedAt;
+    final label = [
+      if (channel != null && channel.isNotEmpty) channel,
+      video.title,
+      if (age != null && !video.isLive) agoLabel(age),
+    ].join('  -  ');
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),

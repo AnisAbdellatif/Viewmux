@@ -26,6 +26,7 @@ final class ResolvedVideo {
     this.bio,
     this.duration,
     this.chapters = const [],
+    this.publishedAt,
     this.isLive = false,
     this.isLowLatency = false,
     this.wallClock,
@@ -55,6 +56,9 @@ final class ResolvedVideo {
 
   /// Absent for a live stream, which has no length to report yet.
   final Duration? duration;
+
+  /// When it was uploaded, where the site says; null when it does not.
+  final DateTime? publishedAt;
 
   /// The uploader's chapters, in order; empty when there are none.
   final List<Chapter> chapters;
@@ -110,6 +114,7 @@ final class ResolvedVideo {
     bio: bio,
     duration: duration,
     chapters: chapters,
+    publishedAt: publishedAt,
     isLive: isLive,
     isLowLatency: isLowLatency,
     wallClock: wallClock,

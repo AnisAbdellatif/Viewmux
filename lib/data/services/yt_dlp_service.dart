@@ -145,7 +145,7 @@ final class YtDlpService {
       '--no-warnings',
       '--no-playlist',
       '--print',
-      '%(.{id,title,duration,uploader,channel_id,live_status,chapters})j',
+      '%(.{id,title,duration,uploader,channel_id,live_status,chapters,timestamp,upload_date})j',
       '--print',
       '%(formats.:.{format_id,url,vcodec,acodec,height,fps,tbr,protocol,'
           'language,language_preference,format_note})j',
@@ -185,6 +185,7 @@ final class YtDlpService {
         _ => null,
       },
       chapters: _chapters(meta['chapters']),
+      publishedAt: _published(meta),
       // Only `is_live`. `post_live` — the window after a broadcast ends and
       // before its recording is published — is a finished video that happens
       // to be still processing, and badging it LIVE is the same mistake as
@@ -194,6 +195,18 @@ final class YtDlpService {
       audioTracks: _audioTracks(formats),
       resolvedAt: DateTime.now(),
     );
+  }
+
+  /// `timestamp` (epoch seconds) when yt-dlp has it, else `upload_date`
+  /// (`YYYYMMDD`, UTC midnight: day precision is all it knows).
+  static DateTime? _published(Map<String, Object?> meta) {
+    if (meta['timestamp'] case final num t) {
+      return DateTime.fromMillisecondsSinceEpoch((t * 1000).round());
+    }
+    if (meta['upload_date'] case final String d when d.length == 8) {
+      return DateTime.tryParse('${d}T00:00:00Z');
+    }
+    return null;
   }
 
   /// yt-dlp's `chapters`: `{start_time, end_time, title}`. Anything malformed
