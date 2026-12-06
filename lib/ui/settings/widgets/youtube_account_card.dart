@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../config/providers.dart';
+import '../../../data/services/youtube_session_service.dart';
 import '../../auth/controllers/youtube_account_controller.dart';
 import '../../auth/widgets/kick_session_token_dialog.dart';
 import '../controllers/managed_browser_controller.dart';
@@ -55,6 +56,7 @@ class _YoutubeAccountCardState extends ConsumerState<YoutubeAccountCard> {
       jar,
       title: 'Your YouTube session cookies',
       reveal: 'Show cookies',
+      summary: _CookieSummaryView(YoutubeSessionService.summarize(jar)),
       warning:
           'These cookies are your YouTube login. Anyone who has them can '
           'act as you on YouTube and Google — read your account, '
@@ -236,6 +238,44 @@ class _YoutubeAccountCardState extends ConsumerState<YoutubeAccountCard> {
             ],
           ),
         },
+      ],
+    );
+  }
+}
+
+/// What the jar holds, one line per cookie and no values.
+class _CookieSummaryView extends StatelessWidget {
+  const _CookieSummaryView(this.cookies);
+
+  final List<CookieSummary> cookies;
+
+  static String _date(DateTime d) => d.toIso8601String().substring(0, 10);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final mono = theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace');
+    final login = cookies.where((c) => c.login).length;
+    final dated = cookies.map((c) => c.expires).nonNulls;
+    final soonest = dated.isEmpty
+        ? null
+        : dated.reduce((a, b) => a.isBefore(b) ? a : b);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '${cookies.length} cookies · '
+          '${login == 0 ? 'no login cookie, this will not sign in' : '$login login'}'
+          '${soonest == null ? '' : ' · first expires ${_date(soonest)}'}',
+          style: theme.textTheme.bodyMedium,
+        ),
+        const SizedBox(height: 8),
+        for (final c in cookies)
+          Text(
+            '${c.login ? '● ' : '  '}${c.name}  ${c.host}  '
+            '${c.expires == null ? 'session' : _date(c.expires!)}',
+            style: c.login ? mono?.copyWith(fontWeight: FontWeight.bold) : mono,
+          ),
       ],
     );
   }

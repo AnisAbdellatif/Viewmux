@@ -79,4 +79,16 @@ void main() {
     await service.clear();
     expect(await service.withJar((args) async => args), isEmpty);
   });
+
+  test('summarize lists cookies without values, login ones first', () {
+    final rows = YoutubeSessionService.summarize(
+      '$_header${_line('.youtube.com', 'PREF', 'secret')}'
+      '#HttpOnly_.google.com\tTRUE\t/\tTRUE\t0\tSID\tsecret\n',
+    );
+    expect(rows.map((r) => r.name), ['SID', 'PREF']);
+    expect(rows.first.host, '.google.com');
+    expect(rows.first.expires, isNull);
+    expect(rows.first.login, isTrue);
+    expect(rows.last.expires, isNotNull);
+  });
 }

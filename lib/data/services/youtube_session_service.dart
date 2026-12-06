@@ -106,6 +106,33 @@ final class YoutubeSessionService {
         : '# Netscape HTTP Cookie File\n${kept.join('\n')}\n';
   }
 
+  /// One line per cookie of [netscape], values left out: what "Show cookies"
+  /// lists so the viewer can see what the jar holds without reading 7 KB of
+  /// tokens. Login cookies first, then by host and name.
+  static List<CookieSummary> summarize(String netscape) {
+    final out = <CookieSummary>[];
+    for (final line in netscape.split('\n')) {
+      final f = line.trimRight().split('\t');
+      if (f.length != 7) continue;
+      final seconds = int.tryParse(f[4]) ?? 0;
+      out.add((
+        host: f[0].replaceFirst('#HttpOnly_', ''),
+        name: f[5],
+        // 0 is a session cookie: it ends with the browser, so no date.
+        expires: seconds > 0
+            ? DateTime.fromMillisecondsSinceEpoch(seconds * 1000)
+            : null,
+        login: _loginCookies.contains(f[5]),
+      ));
+    }
+    out.sort((a, b) {
+      if (a.login != b.login) return a.login ? -1 : 1;
+      final h = a.host.compareTo(b.host);
+      return h != 0 ? h : a.name.compareTo(b.name);
+    });
+    return out;
+  }
+
   static bool _hasLogin(String jar) => jar
       .split('\n')
       .any(
@@ -120,6 +147,14 @@ final class YoutubeSessionService {
     return lines.isNotEmpty && lines.every((l) => l.split('\t').length == 7);
   }
 }
+
+/// A cookie without its value; see [YoutubeSessionService.summarize].
+typedef CookieSummary = ({
+  String host,
+  String name,
+  DateTime? expires,
+  bool login,
+});
 
 final class YoutubeSessionException implements Exception {
   const YoutubeSessionException(this.message);

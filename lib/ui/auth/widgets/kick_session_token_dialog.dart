@@ -17,6 +17,7 @@ Future<void> showKickSessionTokenDialog(
       'sure nobody can see this screen or your recording. If it '
       'leaks, log out of Kick everywhere to invalidate it.',
   String reveal = 'Show token',
+  Widget? summary,
 }) {
   return showDialog<void>(
     context: context,
@@ -25,6 +26,7 @@ Future<void> showKickSessionTokenDialog(
       title: title,
       warning: warning,
       reveal: reveal,
+      summary: summary,
     ),
   );
 }
@@ -38,12 +40,17 @@ class _KickSessionTokenDialog extends StatefulWidget {
     required this.title,
     required this.warning,
     required this.reveal,
+    this.summary,
   });
 
   final String token;
   final String title;
   final String warning;
   final String reveal;
+
+  /// A readable account of what [token] holds. When given, the raw text moves
+  /// behind a tile: it is for copying, not for reading.
+  final Widget? summary;
 
   @override
   State<_KickSessionTokenDialog> createState() =>
@@ -56,18 +63,30 @@ class _KickSessionTokenDialogState extends State<_KickSessionTokenDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final raw = SelectableText(
+      widget.token,
+      style: theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
+    );
     return AlertDialog(
       title: Text(_revealed ? widget.title : 'Before you look'),
       content: SizedBox(
         width: 460,
         child: _revealed
             ? SingleChildScrollView(
-                child: SelectableText(
-                  widget.token,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    fontFamily: 'monospace',
+                child: switch (widget.summary) {
+                  final summary? => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      summary,
+                      ExpansionTile(
+                        tilePadding: EdgeInsets.zero,
+                        title: const Text('Raw text'),
+                        children: [raw],
+                      ),
+                    ],
                   ),
-                ),
+                  null => raw,
+                },
               )
             : Text(
                 widget.warning,
