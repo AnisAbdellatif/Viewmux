@@ -234,7 +234,11 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
         focusNode: _focus,
         enabled: signedIn,
         maxLength: _maxLength,
-        maxLines: 1,
+        // Wraps and grows to 5 lines, then scrolls. keyboardType.text (not the
+        // multiline default a maxLines > 1 implies) keeps Enter as "send".
+        minLines: 1,
+        maxLines: 5,
+        keyboardType: TextInputType.text,
         textInputAction: TextInputAction.send,
         onSubmitted: (_) => _send(),
         decoration: InputDecoration(
