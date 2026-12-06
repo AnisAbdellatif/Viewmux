@@ -13,6 +13,7 @@ import '../controllers/playback_controller.dart';
 import '../../../config/preferences.dart';
 import '../../../domain/models/media_ref.dart';
 import '../../../domain/models/preferences.dart';
+import '../../../domain/models/resolved_video.dart' show Chapter;
 import 'audio_menu.dart';
 import 'buffered_track_shape.dart';
 import 'latency_menu.dart';
@@ -185,6 +186,7 @@ class _ScrubberState extends ConsumerState<_Scrubber> {
           position: s.position,
           duration: s.duration,
           cachedRanges: s.cachedRanges,
+          chapters: s.video?.chapters ?? const <Chapter>[],
         ),
       ),
     );
@@ -232,6 +234,11 @@ class _ScrubberState extends ConsumerState<_Scrubber> {
                       // to the thumb, so it cannot preserve gaps or disjoint
                       // regions left behind by seeking around.
                       trackShape: BufferedTrackShape(
+                        marks: enabled
+                            ? playback.chapters.map(
+                                (c) => c.start.inMilliseconds / sliderMax,
+                              )
+                            : const [],
                         ranges: enabled
                             ? playback.cachedRanges.map(
                                 (r) => (
@@ -276,13 +283,14 @@ class _ScrubberState extends ConsumerState<_Scrubber> {
                         translation: const Offset(-0.5, 0),
                         child: IgnorePointer(
                           child: _HoverTime(
-                            label: _format(
+                            label: _hoverLabel(
                               _timeAt(
                                 x,
                                 constraints.maxWidth,
                                 durationMs,
                                 Directionality.of(context),
                               ),
+                              playback.chapters,
                             ),
                           ),
                         ),
@@ -310,6 +318,15 @@ class _ScrubberState extends ConsumerState<_Scrubber> {
     final raw = ((x - _trackInset) / usable).clamp(0.0, 1.0);
     final fraction = textDirection == TextDirection.rtl ? 1.0 - raw : raw;
     return Duration(milliseconds: (fraction * durationMs).round());
+  }
+
+  /// The time, with the title of the chapter it falls in when there is one.
+  static String _hoverLabel(Duration at, List<Chapter> chapters) {
+    String? title;
+    for (final c in chapters) {
+      if (c.start <= at) title = c.title;
+    }
+    return title == null ? _format(at) : '$title\n${_format(at)}';
   }
 
   static String _format(Duration d) {

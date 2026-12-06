@@ -2,6 +2,9 @@ import 'live_wall_clock.dart';
 import 'media_ref.dart';
 import 'media_track.dart';
 
+/// One of a video's own chapters, as its uploader marked them.
+typedef Chapter = ({Duration start, String title});
+
 /// A video or broadcast resolved to stream URLs that a player can open
 /// directly.
 ///
@@ -22,6 +25,7 @@ final class ResolvedVideo {
     this.avatarUrl,
     this.bio,
     this.duration,
+    this.chapters = const [],
     this.isLive = false,
     this.isLowLatency = false,
     this.wallClock,
@@ -51,6 +55,9 @@ final class ResolvedVideo {
 
   /// Absent for a live stream, which has no length to report yet.
   final Duration? duration;
+
+  /// The uploader's chapters, in order; empty when there are none.
+  final List<Chapter> chapters;
 
   /// A broadcast still in progress. It has no end to scrub towards, and
   /// YouTube publishes it only as HLS.
@@ -102,6 +109,7 @@ final class ResolvedVideo {
     avatarUrl: avatarUrl,
     bio: bio,
     duration: duration,
+    chapters: chapters,
     isLive: isLive,
     isLowLatency: isLowLatency,
     wallClock: wallClock,

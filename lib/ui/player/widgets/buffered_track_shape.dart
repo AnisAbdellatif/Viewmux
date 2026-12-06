@@ -9,7 +9,10 @@ import 'package:material_ui/material_ui.dart';
 /// disjoint cached regions or separate gaps, so callers omit it and supply
 /// normalized `(start, end)` intervals here instead.
 class BufferedTrackShape extends RoundedRectSliderTrackShape {
-  const BufferedTrackShape({required this.ranges});
+  const BufferedTrackShape({required this.ranges, this.marks = const []});
+
+  /// Normalized `[0, 1]` positions of chapter starts, drawn as thin notches.
+  final Iterable<double> marks;
 
   /// Normalized `[0, 1]` intervals to paint along the track.
   final Iterable<({double start, double end})> ranges;
@@ -52,7 +55,7 @@ class BufferedTrackShape extends RoundedRectSliderTrackShape {
 
     if (!isEnabled) return;
     final colour = sliderTheme.secondaryActiveTrackColor;
-    if (colour == null || ranges.isEmpty) return;
+    if (colour == null) return;
 
     final track = getPreferredRect(
       parentBox: parentBox,
@@ -97,6 +100,17 @@ class BufferedTrackShape extends RoundedRectSliderTrackShape {
         canvas.drawRect(
           Rect.fromLTRB(left, track.top, right, track.bottom),
           paint,
+        );
+      }
+      final notch = Paint()..color = Colors.black.withValues(alpha: 0.7);
+      for (final mark in marks) {
+        if (!mark.isFinite || mark <= 0 || mark >= 1) continue;
+        final x = textDirection == TextDirection.rtl
+            ? track.right - track.width * mark
+            : track.left + track.width * mark;
+        canvas.drawRect(
+          Rect.fromLTRB(x - 1, track.top, x + 1, track.bottom),
+          notch,
         );
       }
     } finally {

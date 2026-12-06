@@ -145,7 +145,7 @@ final class YtDlpService {
       '--no-warnings',
       '--no-playlist',
       '--print',
-      '%(.{id,title,duration,uploader,channel_id,live_status})j',
+      '%(.{id,title,duration,uploader,channel_id,live_status,chapters})j',
       '--print',
       '%(formats.:.{format_id,url,vcodec,acodec,height,fps,tbr,protocol,'
           'language,language_preference,format_note})j',
@@ -184,6 +184,7 @@ final class YtDlpService {
         final num d => Duration(milliseconds: (d * 1000).round()),
         _ => null,
       },
+      chapters: _chapters(meta['chapters']),
       // Only `is_live`. `post_live` — the window after a broadcast ends and
       // before its recording is published — is a finished video that happens
       // to be still processing, and badging it LIVE is the same mistake as
@@ -194,6 +195,15 @@ final class YtDlpService {
       resolvedAt: DateTime.now(),
     );
   }
+
+  /// yt-dlp's `chapters`: `{start_time, end_time, title}`. Anything malformed
+  /// is dropped rather than failing the resolve.
+  static List<Chapter> _chapters(Object? raw) => [
+    if (raw is List)
+      for (final c in raw)
+        if (c case {'start_time': final num start, 'title': final String title})
+          (start: Duration(milliseconds: (start * 1000).round()), title: title),
+  ];
 
   /// Searches YouTube, without the Data API.
   ///
@@ -285,7 +295,7 @@ final class YtDlpService {
       // max_comments,max_parents,max_replies,max_replies_per_thread: no replies.
       '--extractor-args',
       'youtube:max_comments=$count,$count,0,0;comment_sort=top;'
-          'player_skip=js,configs;skip=dash,hls,translated_subs',
+          'player_skip=js;skip=dash,hls,translated_subs',
       '--dump-single-json',
       'https://www.youtube.com/watch?v=$videoId',
     ]);
@@ -320,7 +330,7 @@ final class YtDlpService {
       '--skip-download',
       '--ignore-no-formats-error',
       '--extractor-args',
-      'youtube:player_client=web_safari;player_skip=js,configs;skip=dash,hls,translated_subs',
+      'youtube:player_client=web_safari;player_skip=js;skip=dash,hls,translated_subs',
       '--dump-single-json',
       'https://www.youtube.com/watch?v=$videoId',
     ]);

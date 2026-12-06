@@ -585,7 +585,7 @@ and the controller drops repeats; there is no token. Measured 7 s at first,
 2.2 s now: ~4 s of it was the single-file macOS yt-dlp unpacking itself on every
 launch (see the updater below), and the rest was fetching the player JS, the
 DASH/HLS manifests and the translated subtitles for formats this call discards,
-which `player_skip=js,configs;skip=dash,hls,translated_subs` turns off. Capped
+which `player_skip=js;skip=dash,hls,translated_subs` turns off (`configs` too crashes yt-dlp 2026.12.06: "new_player_ytcfg" unbound). Capped
 at 200 (`_maxComments`), since each "Show more" re-runs for a longer prefix. A
 video with comments turned off and one nobody has commented on look identical,
 so one sentence covers both and gets no retry button; `canRetry` makes that
