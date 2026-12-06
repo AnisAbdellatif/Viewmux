@@ -91,7 +91,20 @@ double _captionHeight(BuildContext context) {
 }
 
 const _avatarSize = 36.0;
+const _avatarGap = 12.0;
 const _pillHeight = 26.0;
+
+TextStyle? _titleStyle(ThemeData theme) => theme.textTheme.bodyMedium?.copyWith(
+  fontWeight: FontWeight.w600,
+  height: 1.25,
+);
+
+double _titleHeight(BuildContext context) {
+  final style = _titleStyle(Theme.of(context));
+  return MediaQuery.textScalerOf(context).scale(style?.fontSize ?? 14) *
+      1.25 *
+      2;
+}
 
 class VideoCard extends ConsumerStatefulWidget {
   const VideoCard({required this.listed, required this.onTap, super.key});
@@ -199,18 +212,24 @@ class _VideoCardState extends ConsumerState<VideoCard> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _ChannelAvatar(name: video.channelTitle, seed: video.channelId),
-                const SizedBox(width: 10),
+                const SizedBox(width: _avatarGap),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        video.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                          height: 1.25,
+                      // Two lines are always reserved, so the channel and
+                      // the meta line sit at the same height on every card in
+                      // a row whether its title wraps or not.
+                      SizedBox(
+                        height: _titleHeight(context),
+                        child: Align(
+                          alignment: Alignment.topLeft,
+                          child: Text(
+                            video.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: _titleStyle(theme),
+                          ),
                         ),
                       ),
                       const SizedBox(height: 2),
@@ -236,11 +255,16 @@ class _VideoCardState extends ConsumerState<VideoCard> {
               ],
             ),
             const SizedBox(height: 8),
-            SizedBox(
-              height: _pillHeight,
-              child: _ReactionPill(
-                likes: video.likeCount,
-                dislikes: video.dislikeCount,
+            // Lined up with the text, not the avatar, so the pill reads as
+            // part of the caption.
+            Padding(
+              padding: const EdgeInsets.only(left: _avatarSize + _avatarGap),
+              child: SizedBox(
+                height: _pillHeight,
+                child: _ReactionPill(
+                  likes: video.likeCount,
+                  dislikes: video.dislikeCount,
+                ),
               ),
             ),
           ],
