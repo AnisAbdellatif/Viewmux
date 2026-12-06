@@ -33,6 +33,7 @@ void main() {
       overrides: [kickChannelSourceProvider.overrideWithValue(history)],
     );
     container.read(sidebarFoldedProvider.notifier).toggle('followed');
+    container.read(sidebarFoldedProvider.notifier).toggle('hideOffline');
     try {
       await tester.pumpWidget(
         UncontrolledProviderScope(
@@ -76,6 +77,9 @@ void main() {
   ) async {
     await tester.pumpWidget(
       ProviderScope(
+        overrides: [
+          sidebarFoldedProvider.overrideWithBuild((ref, n) => const {}),
+        ],
         child: MaterialApp(
           home: Scaffold(
             body: KickSidebar(

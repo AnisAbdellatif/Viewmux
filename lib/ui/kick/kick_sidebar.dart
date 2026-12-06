@@ -23,7 +23,8 @@ final sidebarExpandedProvider = NotifierProvider<SidebarExpanded, bool?>(
 /// like [sidebarExpandedProvider], so a channel jump keeps it.
 final class SidebarFolded extends Notifier<Set<String>> {
   @override
-  Set<String> build() => const {};
+  // Offline channels start hidden; the viewer can turn them back on.
+  Set<String> build() => const {'hideOffline'};
   void toggle(String id) =>
       state = state.contains(id) ? ({...state}..remove(id)) : {...state, id};
 }
