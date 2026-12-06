@@ -543,12 +543,24 @@ draws the vote pill over the thumbnail (nothing until a count is known, so the c
 The avatar is an initial in a colour taken from the channel id: yt-dlp has no
 channel picture in a list and a per-card fetch is a process each.
 
-**A card's watched bar is Viewmux's own record, not YouTube's.**
-`WatchHistoryController` (`config/watch_history.dart`, preference
-`youtube.watchProgress`, 500 newest videos) is fed by `PlaybackController` for
-YouTube recordings only, at most every 5 s plus on pause and end; a first
-5 seconds is an open, not watching. The cards `select` their own entry. YouTube's
-watch history is deliberately not read. 95% counts as watched. Channel pictures
+**A card's progress bar has two sources, and the further one wins.**
+`youtubeProgressProvider` is the account's: `YoutubeProgressService` posts to
+youtube.com's own `youtubei/v1/browse` (`FEhistory`, up to 3 pages) with the
+session cookies and a `SAPISIDHASH` header, because yt-dlp's lists carry no
+resume position, and reads the red-bar percentages. It is one request per
+session, shared by every card, refetched when the sign-in flips, and any failure
+is an empty map. **Unverified against a live account**: the endpoint, client
+version and the two response shapes (`videoRenderer` with
+`percentDurationWatched`, `lockupViewModel` with `startPercent`) come from how
+the site behaves, not from a recording; the tests use synthetic JSON. If bars
+never appear, record a real answer first. The jar goes only to www.youtube.com,
+rotated cookies in the answer are not written back, and it is one more use of
+the session (see the rotation warning above). `WatchHistoryController`
+(`config/watch_history.dart`, preference `youtube.watchProgress`, 500 newest) is
+Viewmux's own record, fed by `PlaybackController` for YouTube recordings, because
+playback here never reports to YouTube; at most every 5 s plus pause and end,
+and a video's first 5 seconds are an open, not watching. 95% counts as watched
+(`watchedFraction`). Cards `select` their own entry from both. Channel pictures
 on cards are `cardAvatarProvider`: one yt-dlp run per distinct channel, two at a
 time, initial until it lands.
 

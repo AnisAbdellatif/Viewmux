@@ -25,6 +25,7 @@ import '../data/services/process_sampler.dart';
 import '../data/services/secure_storage_service.dart';
 import '../data/services/window_service.dart';
 import '../data/services/return_youtube_dislike.dart';
+import '../data/services/youtube_progress_service.dart';
 import '../data/services/yt_dlp_service.dart';
 import '../data/services/yt_dlp_updater.dart';
 import '../data/services/youtube_session_service.dart';
@@ -58,6 +59,13 @@ final managedBrowserServiceProvider = Provider<ManagedBrowserService>(
 /// otherwise a video resolved anonymously would keep its old formats.
 final returnYoutubeDislikeProvider = Provider<ReturnYoutubeDislike>(
   (ref) => ReturnYoutubeDislike(),
+);
+
+/// The resume bars from the viewer's own YouTube history, read with the session
+/// cookies. Rebuilt on sign-in or out, like the services that use the session.
+final youtubeProgressServiceProvider = Provider<YoutubeProgressService>(
+  (ref) =>
+      YoutubeProgressService(session: ref.watch(youtubeSessionServiceProvider)),
 );
 
 final ytDlpServiceProvider = Provider<YtDlpService>((ref) {

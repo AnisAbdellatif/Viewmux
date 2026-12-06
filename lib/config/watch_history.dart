@@ -5,9 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'preferences.dart';
 
+/// Fraction at which a video counts as watched: close enough to the end that
+/// the credits do not leave it unwatched. Shared by both progress sources.
+const watchedFraction = 0.95;
+
 /// How far into a YouTube video this viewer got, measured by Viewmux's own
-/// player. YouTube's watch history is not read: it needs the signed-in
-/// session, and the cookies are never used to read a viewer's history.
+/// player. This is the half YouTube never hears about, since playback here
+/// does not go through its player; the account's own progress is
+/// `youtubeProgressProvider`.
 final class WatchProgress {
   const WatchProgress({
     required this.position,
@@ -26,7 +31,7 @@ final class WatchProgress {
       : (position.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0);
 
   /// Close enough to the end that the credits do not count as unwatched.
-  bool get watched => fraction >= 0.95;
+  bool get watched => fraction >= watchedFraction;
 }
 
 /// One preference, `youtube.watchProgress`: a JSON map of video id to

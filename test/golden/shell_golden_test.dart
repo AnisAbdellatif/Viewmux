@@ -264,6 +264,9 @@ void main() {
           subscriptionsProvider.overrideWith((_) async => const []),
           videoDetailsProvider.overrideWith((_, _) async => null),
           cardAvatarProvider.overrideWith((_, _) async => null),
+          youtubeProgressProvider.overrideWith(
+            (_) async => const {'abcdefghijk': 0.35},
+          ),
           sharedPreferencesProvider.overrideWithValue(
             FakePreferencesStore({
               PreferenceKeys.watchProgress: '{"abcdefghijk":[210000,600000,1]}',
@@ -476,6 +479,8 @@ void main() {
     List<Override> results(Future<List<FeedVideo>> Function() answer) => [
       searchProvider.overrideWith((ref, query) => answer()),
       cardAvatarProvider.overrideWith((_, _) async => null),
+      // a4 only on YouTube's side (watched elsewhere).
+      youtubeProgressProvider.overrideWith((_) async => const {'a4': 0.7}),
       // a1 part-way, a2 finished.
       sharedPreferencesProvider.overrideWithValue(
         FakePreferencesStore({

@@ -128,10 +128,22 @@ class _VideoCardState extends ConsumerState<VideoCard> {
             ref.watch(videoDetailsProvider(listed.id)).value,
             ref.watch(videoVotesProvider(listed.id)).value,
           );
-    // Select this card's entry, so another video's progress does not rebuild it.
-    final progress = ref.watch(
-      watchHistoryProvider.select((history) => history[listed.id]),
+    // Two sources: what YouTube's history says (progress made on youtube.com
+    // and elsewhere) and what Viewmux itself played, which YouTube never hears
+    // about. The further one wins. Each is selected down to this card's entry,
+    // so another video's progress does not rebuild it.
+    final local = ref.watch(
+      watchHistoryProvider.select((history) => history[listed.id]?.fraction),
     );
+    final account = ref.watch(
+      youtubeProgressProvider.select((answer) => answer.value?[listed.id]),
+    );
+    final progress = switch ((local, account)) {
+      (null, null) => null,
+      (final a?, final b?) => max(a, b),
+      (final a?, _) => a,
+      (_, final b?) => b,
+    };
     final meta = [
       if (video.viewCountLabel.isNotEmpty) video.viewCountLabel,
       if (video.publishedLabel.isNotEmpty) video.publishedLabel,
@@ -184,7 +196,8 @@ class _VideoCardState extends ConsumerState<VideoCard> {
                       },
                     ),
                     // Watched videos are dimmed, so a feed reads at a glance.
-                    if (!video.isLive && (progress?.watched ?? false))
+                    if (!video.isLive &&
+                        (progress != null && progress >= watchedFraction))
                       ColoredBox(color: Colors.black.withValues(alpha: 0.35)),
                     // Votes ride on the thumbnail, bottom-left. Nothing until a
                     // count is known; a broadcast never has them.
@@ -217,7 +230,7 @@ class _VideoCardState extends ConsumerState<VideoCard> {
                         right: 0,
                         bottom: 0,
                         height: 3,
-                        child: _ProgressBar(progress: progress),
+                        child: _ProgressBar(fraction: progress),
                       ),
                   ],
                 ),
@@ -368,22 +381,22 @@ class _ReactionPill extends StatelessWidget {
 /// A thin bar along the thumbnail's bottom edge: red for how far in, grey and
 /// full once watched.
 class _ProgressBar extends StatelessWidget {
-  const _ProgressBar({required this.progress});
+  const _ProgressBar({required this.fraction});
 
-  final WatchProgress progress;
+  final double fraction;
+
+  bool get _watched => fraction >= watchedFraction;
 
   @override
   Widget build(BuildContext context) => Semantics(
-    label: progress.watched
-        ? 'Watched'
-        : '${(progress.fraction * 100).round()}% watched',
+    label: _watched ? 'Watched' : '${(fraction * 100).round()}% watched',
     child: ColoredBox(
       color: Colors.white.withValues(alpha: 0.3),
       child: FractionallySizedBox(
         alignment: Alignment.centerLeft,
-        widthFactor: progress.watched ? 1 : progress.fraction,
+        widthFactor: _watched ? 1 : fraction,
         child: ColoredBox(
-          color: progress.watched
+          color: _watched
               ? Colors.white.withValues(alpha: 0.6)
               : const Color(0xFFC4001A),
         ),
