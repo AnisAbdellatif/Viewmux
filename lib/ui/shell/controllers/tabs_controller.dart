@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderOrFamily;
 
 import '../../../config/providers.dart';
 import '../../../domain/models/app_tab.dart';
@@ -137,15 +138,21 @@ final class TabsController extends Notifier<TabsState> {
   /// closed tab a brand new libmdk player that nothing would ever dispose.
   /// The same goes for anything that reads them afterwards, which is why
   /// `VideoLoader` checks before touching the player.
-  void release(int id) {
-    ref.invalidate(navigationProvider(id));
-    ref.invalidate(controlsPinnedProvider(id));
-    ref.invalidate(commentsPanelProvider(id));
-    ref.invalidate(statsVisibleProvider(id));
-    ref.invalidate(kickChatProvider(id));
-    ref.invalidate(playbackProvider(id));
-    ref.invalidate(videoLoaderProvider(id));
-    ref.invalidate(fvpPlayerProvider(id));
+  ///
+  /// [custom] should be the caller's own `ref.invalidate` when it sits
+  /// outside the tab providers (the shell does): this controller's own `ref`
+  /// is upstream of the player, so invalidating the chat, which depends on it
+  /// through the playback, is a `CircularDependencyError` once a chat exists.
+  void release(int id, [void Function(ProviderOrFamily)? custom]) {
+    final invalidate = custom ?? ref.invalidate;
+    invalidate(navigationProvider(id));
+    invalidate(controlsPinnedProvider(id));
+    invalidate(commentsPanelProvider(id));
+    invalidate(statsVisibleProvider(id));
+    invalidate(kickChatProvider(id));
+    invalidate(playbackProvider(id));
+    invalidate(videoLoaderProvider(id));
+    invalidate(fvpPlayerProvider(id));
   }
 }
 

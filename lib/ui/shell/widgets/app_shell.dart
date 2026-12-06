@@ -67,7 +67,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final tabs = ref.read(tabsProvider.notifier);
         for (final id in closed) {
-          tabs.release(id);
+          tabs.release(id, ref.invalidate);
         }
       });
     });
