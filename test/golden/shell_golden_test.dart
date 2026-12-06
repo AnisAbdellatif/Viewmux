@@ -263,14 +263,20 @@ void main() {
           // The real one would read the keychain and run yt-dlp.
           subscriptionsProvider.overrideWith((_) async => const []),
           videoDetailsProvider.overrideWith((_, _) async => null),
-        videoVotesProvider.overrideWith(
-          (_, _) async => (
-            publishedAt: null,
-            viewCount: null,
-            likeCount: 12400,
-            dislikeCount: 530,
+          cardAvatarProvider.overrideWith((_, _) async => null),
+          sharedPreferencesProvider.overrideWithValue(
+            FakePreferencesStore({
+              PreferenceKeys.watchProgress: '{"abcdefghijk":[210000,600000,1]}',
+            }),
           ),
-        ),
+          videoVotesProvider.overrideWith(
+            (_, _) async => (
+              publishedAt: null,
+              viewCount: null,
+              likeCount: 12400,
+              dislikeCount: 530,
+            ),
+          ),
           homeVideosProvider(null).overrideWith(
             (_) async => const [
               FeedVideo(
@@ -469,6 +475,14 @@ void main() {
 
     List<Override> results(Future<List<FeedVideo>> Function() answer) => [
       searchProvider.overrideWith((ref, query) => answer()),
+      cardAvatarProvider.overrideWith((_, _) async => null),
+      // a1 part-way, a2 finished.
+      sharedPreferencesProvider.overrideWithValue(
+        FakePreferencesStore({
+          PreferenceKeys.watchProgress:
+              '{"a1":[240000,600000,1],"a2":[598000,600000,1]}',
+        }),
+      ),
     ];
 
     testWidgets('results grid', (tester) async {

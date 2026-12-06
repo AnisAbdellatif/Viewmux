@@ -4,6 +4,7 @@ import 'dart:ui' show FontFeature, ImageFilter;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../config/watch_history.dart';
 import '../../../domain/models/feed_video.dart';
 import '../../home/controllers/youtube_home.dart';
 
@@ -127,6 +128,10 @@ class _VideoCardState extends ConsumerState<VideoCard> {
             ref.watch(videoDetailsProvider(listed.id)).value,
             ref.watch(videoVotesProvider(listed.id)).value,
           );
+    // Select this card's entry, so another video's progress does not rebuild it.
+    final progress = ref.watch(
+      watchHistoryProvider.select((history) => history[listed.id]),
+    );
     final meta = [
       if (video.viewCountLabel.isNotEmpty) video.viewCountLabel,
       if (video.publishedLabel.isNotEmpty) video.publishedLabel,
@@ -178,6 +183,9 @@ class _VideoCardState extends ConsumerState<VideoCard> {
                         _ => const _ThumbIcon(Icons.image_outlined),
                       },
                     ),
+                    // Watched videos are dimmed, so a feed reads at a glance.
+                    if (!video.isLive && (progress?.watched ?? false))
+                      ColoredBox(color: Colors.black.withValues(alpha: 0.35)),
                     // Votes ride on the thumbnail, bottom-left. Nothing until a
                     // count is known; a broadcast never has them.
                     if (!video.isLive &&
@@ -202,6 +210,14 @@ class _VideoCardState extends ConsumerState<VideoCard> {
                           color: Colors.black.withValues(alpha: 0.82),
                           child: Text(video.durationLabel, style: _chipStyle),
                         ),
+                      ),
+                    if (!video.isLive && progress != null)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        height: 3,
+                        child: _ProgressBar(progress: progress),
                       ),
                   ],
                 ),
@@ -349,35 +365,67 @@ class _ReactionPill extends StatelessWidget {
   }
 }
 
-/// A round initial in a colour taken from the channel. yt-dlp has no channel
-/// picture in a list (see `ChannelRepository`), and fetching one per card
-/// would cost a process each.
-class _ChannelAvatar extends StatelessWidget {
+/// A thin bar along the thumbnail's bottom edge: red for how far in, grey and
+/// full once watched.
+class _ProgressBar extends StatelessWidget {
+  const _ProgressBar({required this.progress});
+
+  final WatchProgress progress;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: progress.watched
+        ? 'Watched'
+        : '${(progress.fraction * 100).round()}% watched',
+    child: ColoredBox(
+      color: Colors.white.withValues(alpha: 0.3),
+      child: FractionallySizedBox(
+        alignment: Alignment.centerLeft,
+        widthFactor: progress.watched ? 1 : progress.fraction,
+        child: ColoredBox(
+          color: progress.watched
+              ? Colors.white.withValues(alpha: 0.6)
+              : const Color(0xFFC4001A),
+        ),
+      ),
+    ),
+  );
+}
+
+/// The channel's picture once it arrives, until then (or without one) a round
+/// initial in a colour taken from the channel. yt-dlp has no channel picture in
+/// a list (see `ChannelRepository`), so each is one run per distinct channel,
+/// queued by [cardAvatarProvider].
+class _ChannelAvatar extends ConsumerWidget {
   const _ChannelAvatar({required this.name, required this.seed});
 
   final String name;
   final String seed;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final hue = (seed.isEmpty ? name : seed).hashCode.abs() % 360;
     final color = HSLColor.fromAHSL(1, hue.toDouble(), 0.45, 0.36).toColor();
     final initial = name.trim().isEmpty
         ? '?'
         : String.fromCharCode(name.trim().runes.first).toUpperCase();
-    return SizedBox.square(
-      dimension: _avatarSize,
-      child: DecoratedBox(
-        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        child: Center(
-          child: Text(
-            initial,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
+    final url = seed.isEmpty ? null : ref.watch(cardAvatarProvider(seed)).value;
+    // Decoded at the size it is drawn, as chat images are.
+    final decodeWidth = (_avatarSize * MediaQuery.devicePixelRatioOf(context))
+        .ceil();
+    return CircleAvatar(
+      radius: _avatarSize / 2,
+      backgroundColor: color,
+      foregroundImage: switch (url) {
+        final source? => ResizeImage(NetworkImage(source), width: decodeWidth),
+        _ => null,
+      },
+      child: Text(
+        initial,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 16,
+          fontWeight: FontWeight.w600,
         ),
       ),
     );
