@@ -123,6 +123,7 @@ final class FvpPlayer extends ChangeNotifier {
   // pre-roll's stall rule must not read that wait as a stalled buffer. A newer
   // seek replaces it, so an old one's cleanup cannot clear the new one's.
   int? _seekInFlight;
+  bool _seekMoveMarked = false;
 
   List<SeekMark> get seekTrace => List.unmodifiable(_seekTrace);
 
@@ -197,9 +198,12 @@ final class FvpPlayer extends ChangeNotifier {
   /// The flag was lost by accident when `inCache` was removed, because the two
   /// arrived together inside `defaultFlags`.
   ///
-  /// Only try `inCache` for forward seeks into a Kick VOD's muxed packet
-  /// buffer. With split audio and video it could move one stream and freeze
-  /// the other. Backward seeks use the demuxer's retained ranges, if any.
+  /// `inCache` is tried for forward seeks into the packet buffer, muxed or
+  /// split. A plain seek flushes it: a probe of a 4K YouTube video saw 163 s of
+  /// read-ahead drop to zero for a target inside it. Split audio and video
+  /// might move one stream and freeze the other; the trace marks show it
+  /// (unverified, listen for audio after a seek). Backward seeks use the
+  /// demuxer's retained ranges, if any.
   static const _seekFlags = mdk.SeekFlag(
     mdk.SeekFlag.fromStart | mdk.SeekFlag.keyFrame,
   );
@@ -1194,6 +1198,7 @@ final class FvpPlayer extends ChangeNotifier {
     _seekClock = elapsed;
     _seekInFlight = null;
     _seekTrace.clear();
+    _seekMoveMarked = false;
     _mark('requested');
     _event(PlaybackEvent.seekRequested, targetMs: targetMs);
 
@@ -1201,10 +1206,7 @@ final class FvpPlayer extends ChangeNotifier {
         !_disposed && generation == _openGeneration && request == _seekRequest;
 
     var result = -1;
-    if (_video?.site == MediaSite.kick &&
-        _track?.hasAudio == true &&
-        _audio == null &&
-        !_resumeAfterPrebuffer &&
+    if (!_resumeAfterPrebuffer &&
         canSeekInPacketBuffer(
           targetMs: targetMs,
           positionMs: _player.position,
@@ -1335,6 +1337,7 @@ final class FvpPlayer extends ChangeNotifier {
   /// Lets playback go once the pre-roll has what it asked for, or once it has
   /// waited long enough that continuing to wait is the worse answer.
   void _releasePrebuffer() {
+    _mark('released');
     _resumeAfterPrebuffer = false;
     _prebufferDeadline = null;
     _prebufferIdleTicks = 0;
@@ -1519,6 +1522,10 @@ final class FvpPlayer extends ChangeNotifier {
       );
       final advanced = position != _position;
       if (advanced) _everPlayed = true;
+      if (advanced && !_seekMoveMarked) {
+        _seekMoveMarked = true;
+        _mark('positionMoved', positionMs: position.inMilliseconds);
+      }
       _recordStall(advanced);
       if (_inStall && kickLive && buffered < const Duration(seconds: 1)) {
         _thinStallAt = DateTime.now();
@@ -1692,6 +1699,7 @@ final class FvpPlayer extends ChangeNotifier {
     ({mdk.MediaStatus oldValue, mdk.MediaStatus newValue}) change,
   ) {
     final status = change.newValue;
+    _mark('status:0x${status.rawValue.toRadixString(16)}');
     if (status.test(mdk.MediaStatus.invalid)) {
       // Mid-stream, this is the network or an expired link: reconnect rather
       // than leave the viewer an error to act on.
@@ -1744,6 +1752,9 @@ final class FvpPlayer extends ChangeNotifier {
   }
 
   void _onEvent(mdk.MediaEvent event) {
+    if (event.category != 'reader.buffering') {
+      _mark('event:${event.category}:${event.detail}');
+    }
     // libmdk announces the decoder it settled on as it opens it — the only
     // way to tell hardware decoding from a silent software fallback.
     if (event.category == 'decoder.video' && event.detail.isNotEmpty) {

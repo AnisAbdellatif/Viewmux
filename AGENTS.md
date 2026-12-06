@@ -222,10 +222,16 @@ seek internally."* An accurate seek decodes every frame from the preceding key
 frame to the exact target — on a 4K60 stream the audio starts on time and the
 picture races after it, dropping frames, until it catches up. `_seekFlags` is
 `defaultFlags` less `inCache`; `keyFrame` was lost by accident when `inCache`
-was removed, because they arrived together. Do not strip it again. A muxed
-Kick VOD can try `inCache` for a forward seek when the native packet buffer
-has enough read-ahead beyond the target. A failed attempt falls back to the
-normal seek. Do not use this flag for split audio/video or for backward seeks.
+was removed, because they arrived together. Do not strip it again. A forward
+seek into the native packet buffer tries `inCache` (any VOD, split audio/video
+included) when the buffer has `startBuffer` of read-ahead beyond the target; a
+failed attempt falls back to the normal seek. Probe of a 4K60 YouTube video
+(split streams, uncapped): a plain forward seek flushed 163 s of read-ahead and
+took ~1.7 s to move; with `inCache` the seek returned in ~30 ms, the buffer
+stayed (172 s) and the position moved within 50-150 ms. **Audio sync after an
+in-cache seek on split streams is unverified**, since the probe cannot hear;
+if sound lags or drops after a forward seek, restrict this back to muxed
+streams. Do not use the flag for backward seeks.
 
 The header also warns that a forward `keyFrame` seek fails with "permission
 denied" when no key frame exists past the target, which is exactly what
