@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -8,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/preferences.dart';
 import '../config/providers.dart';
+import '../data/services/yt_dlp_service.dart';
 import '../domain/media_link.dart';
 import '../domain/models/cache_limit.dart';
 import '../domain/models/preferences.dart';
@@ -17,12 +19,42 @@ import '../ui/player/controllers/playback_controller.dart';
 import '../ui/shell/controllers/tabs_controller.dart';
 import 'stream_probe.dart';
 
-const _url = String.fromEnvironment('PROBE_URL');
-const _mode = String.fromEnvironment('PROBE_MODE', defaultValue: 'player');
-const _seeks = String.fromEnvironment('PROBE_SEEKS');
-const _steps = String.fromEnvironment('PROBE_STEPS');
-const _prefs = String.fromEnvironment('PROBE_PREFS');
-const _steady = int.fromEnvironment('PROBE_STEADY', defaultValue: 10);
+// Every setting is a `--dart-define` or, when that is empty, an environment
+// variable of the same name: `tool/bench.dart` builds once and relaunches the
+// binary with different environments, which a compile-time define cannot do.
+const _urlDef = String.fromEnvironment('PROBE_URL');
+const _modeDef = String.fromEnvironment('PROBE_MODE');
+const _seeksDef = String.fromEnvironment('PROBE_SEEKS');
+const _stepsDef = String.fromEnvironment('PROBE_STEPS');
+const _prefsDef = String.fromEnvironment('PROBE_PREFS');
+const _steadyDef = String.fromEnvironment('PROBE_STEADY');
+const _labelDef = String.fromEnvironment('PROBE_LABEL');
+const _ytDlpDef = String.fromEnvironment('PROBE_YTDLP');
+const _deadlineDef = String.fromEnvironment('PROBE_DEADLINE');
+const _soundDef = String.fromEnvironment('PROBE_SOUND');
+
+String _cfg(String define, String key) =>
+    define.isNotEmpty ? define : (Platform.environment[key] ?? '');
+
+final _url = _cfg(_urlDef, 'PROBE_URL');
+final _mode = switch (_cfg(_modeDef, 'PROBE_MODE')) {
+  '' => 'player',
+  final mode => mode,
+};
+final _seeks = _cfg(_seeksDef, 'PROBE_SEEKS');
+final _steps = _cfg(_stepsDef, 'PROBE_STEPS');
+final _prefs = _cfg(_prefsDef, 'PROBE_PREFS');
+final _steady = int.tryParse(_cfg(_steadyDef, 'PROBE_STEADY')) ?? 10;
+final _label = _cfg(_labelDef, 'PROBE_LABEL');
+final _ytDlp = _cfg(_ytDlpDef, 'PROBE_YTDLP');
+final _sound = _cfg(_soundDef, 'PROBE_SOUND') == 'true';
+
+/// The whole run's ceiling: a probe that hangs in native code would otherwise
+/// hold a benchmark loop for ever. Exits 2, so a hang reads differently from
+/// an error (1).
+final _deadline = Duration(
+  seconds: int.tryParse(_cfg(_deadlineDef, 'PROBE_DEADLINE')) ?? 300,
+);
 const _timeout = Duration(seconds: 30);
 
 /// Drives one playback session and prints a JSON line per measurement.
@@ -36,9 +68,21 @@ const _timeout = Duration(seconds: 30);
 /// cacheSeconds=0,cacheMb=0,lowLatency=false,hw=true`; 0 means unlimited for
 /// `mbps`, `cacheSeconds`, `cacheMb` and no limit for `height`).
 /// `PROBE_STEADY` is the seconds of plain playback before the steps (10).
+/// `PROBE_LABEL` is echoed in the first record. `PROBE_YTDLP` is a yt-dlp
+/// executable to use instead of discovery (a wrapper that adds cookies, say).
+/// `PROBE_DEADLINE` is the whole run's limit in seconds (300).
+/// Playback is muted unless `PROBE_SOUND=true`; the volume carries over to the
+/// player `open` builds.
+///
+/// Each setting can be a `--dart-define` or an environment variable of the same
+/// name. `tool/bench.dart` drives repeated runs of a built binary this way.
 Future<void> main() async {
   ProviderContainer? container;
   var status = 0;
+  final watchdog = Timer(_deadline, () {
+    _report({'error': 'Probe deadline of ${_deadline.inSeconds} s exceeded.'});
+    stdout.flush().whenComplete(() => exit(2));
+  });
   try {
     final media = MediaLink.parse(_url);
     if (kReleaseMode ||
@@ -67,6 +111,10 @@ Future<void> main() async {
       overrides: [
         sharedPreferencesProvider.overrideWithValue(store),
         preferencesProvider.overrideWith(() => _ProbePreferences(overrides)),
+        if (_ytDlp.isNotEmpty)
+          ytDlpServiceProvider.overrideWithValue(
+            YtDlpService(executable: _ytDlp),
+          ),
       ],
     );
     final prefs = ref.read(preferencesProvider);
@@ -92,6 +140,7 @@ Future<void> main() async {
     }
     _report({
       'mode': _mode,
+      if (_label.isNotEmpty) 'label': _label,
       'site': media.site.name,
       'live': video.isLive,
       'track': track.formatId,
@@ -113,6 +162,7 @@ Future<void> main() async {
       final tab = ref.read(tabsProvider).activeId;
       final player = ref.read(fvpPlayerProvider(tab));
       final playback = ref.read(playbackProvider(tab).notifier);
+      if (!_sound) player.volume = 0;
       runApp(
         Center(
           child: ListenableBuilder(
@@ -137,7 +187,7 @@ Future<void> main() async {
             onTimeout: () => throw StateError('Timed out opening the player.'),
           );
       await _observe(player, 'startup', startup);
-      await Future<void>.delayed(const Duration(seconds: _steady));
+      await Future<void>.delayed(Duration(seconds: _steady));
       _snapshot(player, 'steady');
       for (final step in script) {
         await _run(step, video, player, playback);
@@ -149,9 +199,18 @@ Future<void> main() async {
       'error': error is StateError
           ? error.message
           : error.runtimeType.toString(),
+      // A yt-dlp failure's message is written for the viewer ("sign in to
+      // confirm you're not a bot"), which is what a benchmark run needs to
+      // tell a blocked IP from a broken build.
+      if (error is YtDlpException)
+        'detail': error.message.substring(
+          0,
+          error.message.length.clamp(0, 300),
+        ),
     });
     status = 1;
   } finally {
+    watchdog.cancel();
     container?.dispose();
   }
   await stdout.flush();
@@ -164,54 +223,72 @@ Future<void> _observe(
   Stopwatch timer, {
   Duration? target,
   bool Function()? ready,
-  int? returnedMs,
+  bool returned = false,
 }) async {
-  // Wait past the seek's optimistic position update; require consecutive
-  // samples of forward movement near the requested location.
+  // Look only at samples where the published position changed, and require two
+  // in a row of forward movement near the requested location. The position is
+  // published by a 200 ms ticker, so that is also the resolution of every
+  // time reported here; polling faster only stops the sampling adding to it.
   var previous = player.position;
   var advances = 0;
+  final began = timer.elapsed;
   // Where playback really started: the position before the first advance.
-  // The reported positionMs is later, once playback is near the target.
+  // The reported positionMs is later, once playback is within 5 s of the target.
   int? landedMs;
+  // The position a quarter second after the seek returned: libmdk's landing,
+  // before playback has moved far from it (what this record always meant).
+  int? returnedMs;
+  // When the first confirmed movement near the target was seen. `elapsedMs` is
+  // when the second was, about 0.4 s later; compare seeks by this one.
+  int? resumeMs;
+  Map<String, Object?> extra() => {
+    'returnedMs': ?returnedMs,
+    'landedMs': ?landedMs,
+    'resumeMs': ?resumeMs,
+  };
   while (timer.elapsed < _timeout &&
       player.phase != PlaybackPhase.failed &&
       !player.connectionLost) {
-    await Future<void>.delayed(const Duration(milliseconds: 300));
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    if (returned &&
+        returnedMs == null &&
+        timer.elapsed - began >= const Duration(milliseconds: 250)) {
+      returnedMs = player.position.inMilliseconds;
+    }
     final now = player.position;
+    if (now == previous) continue;
     final delta = now - previous;
-    if (landedMs == null &&
+    previous = now;
+    final moving =
         delta > Duration.zero &&
         delta < const Duration(seconds: 1) &&
-        player.phase == PlaybackPhase.playing) {
-      landedMs = (now - delta).inMilliseconds;
-    }
-    if (delta > Duration.zero &&
-        delta < const Duration(seconds: 1) &&
-        player.phase == PlaybackPhase.playing &&
+        player.phase == PlaybackPhase.playing;
+    if (landedMs == null && moving) landedMs = (now - delta).inMilliseconds;
+    if (moving &&
         (ready == null || ready()) &&
         (target == null ||
             (now - target).abs() <= const Duration(seconds: 5))) {
+      resumeMs ??= timer.elapsedMilliseconds;
       if (++advances == 2) {
         _snapshot(
           player,
           step,
           target: target,
           elapsed: timer.elapsed,
-          extra: {'returnedMs': ?returnedMs, 'landedMs': ?landedMs},
+          extra: extra(),
         );
         return;
       }
     } else {
       advances = 0;
     }
-    previous = now;
   }
   _snapshot(
     player,
     step,
     target: target,
     elapsed: timer.elapsed,
-    extra: {'returnedMs': ?returnedMs, 'landedMs': ?landedMs},
+    extra: extra(),
   );
   throw StateError(
     '$step: playback did not advance${target == null ? '' : ' near ${target.inSeconds} s'}.',
@@ -332,15 +409,12 @@ Future<void> _run(
             onTimeout: () =>
                 throw StateError('Seek to ${step.seconds} s did not complete.'),
           );
-      // FvpPlayer reports the target optimistically until the ticker reads
-      // libmdk again, so this is the position libmdk gives right after.
-      await Future<void>.delayed(const Duration(milliseconds: 250));
       await _observe(
         player,
         'afterSeek',
         timer,
         target: target,
-        returnedMs: player.position.inMilliseconds,
+        returned: true,
       );
     case 'rewind':
       await _fillRewindBuffer(player, step.span);

@@ -88,3 +88,6 @@ graphify-out/*.html
 .kamal/kit.local.env
 test/golden/failures/
 
+
+# playback benchmark results
+/bench/results/
