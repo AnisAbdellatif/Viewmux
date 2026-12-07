@@ -32,18 +32,20 @@ class WebSidebar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final followed = ref.watch(followedProvider);
+    final recommended = ref.watch(recommendedProvider);
     final signedIn = ref.watch(accountProvider).value?.signedIn ?? false;
     return KickSidebar(
       expanded: navExpandedFor(ref, MediaQuery.sizeOf(context).width),
       currentSlug: currentSlug,
       followed: followed.value ?? const [],
       loadingFollowed: followed.isLoading,
+      refreshing: followed.isLoading || recommended.isLoading,
       followedHeading: 'FOLLOWED CHANNELS',
       emptyFollowedLabel: signedIn
           ? 'No followed channels'
           : 'Sign in to see follows',
       recommended: [
-        for (final c in ref.watch(recommendedProvider).value ?? const [])
+        for (final c in recommended.value ?? const [])
           if (c.isLive) c,
       ],
       onHome: () =>

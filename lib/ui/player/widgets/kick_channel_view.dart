@@ -242,16 +242,18 @@ class _Sidebar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final signedIn = ref.watch(kickAuthProvider).value != null;
     final followed = ref.watch(followedChannelsProvider);
+    final recommended = ref.watch(recommendedChannelsProvider);
     return KickSidebar(
       expanded: expanded,
       currentSlug: currentSlug,
       followed: followed.value ?? const [],
       loadingFollowed: followed.isLoading,
+      refreshing: followed.isLoading || recommended.isLoading,
       followedHeading: signedIn ? 'FOLLOWED CHANNELS' : 'VIEWMUX FOLLOWS',
       emptyFollowedLabel: signedIn
           ? 'No followed channels'
           : 'Connect an account to see follows',
-      recommended: ref.watch(recommendedChannelsProvider).value ?? const [],
+      recommended: recommended.value ?? const [],
       onHome: () => ref
           .read(navigationProvider(tabId).notifier)
           .go(const ProviderHomeRoute(MediaSite.kick)),

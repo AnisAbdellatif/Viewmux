@@ -51,6 +51,7 @@ class KickSidebar extends ConsumerWidget {
     this.onOpenInNewTab,
     this.currentSlug,
     this.loadingFollowed = false,
+    this.refreshing = false,
     super.key,
   });
 
@@ -77,6 +78,10 @@ class KickSidebar extends ConsumerWidget {
   /// VOD; its row does nothing when tapped.
   final String? currentSlug;
   final bool loadingFollowed;
+
+  /// True while a refresh of the sidebar lists is in flight; disables the
+  /// manual refresh button and shows a spinner in its place.
+  final bool refreshing;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -124,7 +129,7 @@ class KickSidebar extends ConsumerWidget {
         : sorted;
     return _Poller(
       onRefresh: onRefresh,
-      child: Container(
+      builder: (manualRefresh) => Container(
         width: expanded ? 256 : 56,
         decoration: const BoxDecoration(
           border: Border(right: BorderSide(color: kickLine)),
@@ -134,12 +139,37 @@ class KickSidebar extends ConsumerWidget {
           slivers: [
             SliverList.list(
               children: [
-                _NavRow(
-                  icon: Icons.home_outlined,
-                  label: 'Home',
-                  expanded: expanded,
-                  onTap: onHome,
-                ),
+                if (expanded)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _NavRow(
+                          icon: Icons.home_outlined,
+                          label: 'Home',
+                          expanded: true,
+                          onTap: onHome,
+                        ),
+                      ),
+                      if (manualRefresh != null)
+                        _RefreshIconButton(
+                          refreshing: refreshing,
+                          onPressed: manualRefresh,
+                        ),
+                    ],
+                  )
+                else ...[
+                  _NavRow(
+                    icon: Icons.home_outlined,
+                    label: 'Home',
+                    expanded: false,
+                    onTap: onHome,
+                  ),
+                  if (manualRefresh != null)
+                    _RefreshNavRow(
+                      refreshing: refreshing,
+                      onPressed: manualRefresh,
+                    ),
+                ],
                 const Divider(color: kickLine),
                 if (expanded)
                   _Heading(
@@ -224,9 +254,9 @@ class KickSidebar extends ConsumerWidget {
 /// Calls [onRefresh] every minute while mounted, so the timer lives exactly as
 /// long as the rail is visible (only the active tab is mounted).
 class _Poller extends StatefulWidget {
-  const _Poller({required this.onRefresh, required this.child});
+  const _Poller({required this.onRefresh, required this.builder});
   final VoidCallback? onRefresh;
-  final Widget child;
+  final Widget Function(VoidCallback? manualRefresh) builder;
 
   @override
   State<_Poller> createState() => _PollerState();
@@ -238,10 +268,30 @@ class _PollerState extends State<_Poller> {
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(
-      const Duration(minutes: 1),
-      (_) => widget.onRefresh?.call(),
-    );
+    _startTimer();
+  }
+
+  @override
+  void didUpdateWidget(_Poller oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if ((oldWidget.onRefresh == null) != (widget.onRefresh == null)) {
+      _startTimer();
+    }
+  }
+
+  void _startTimer() {
+    _timer?.cancel();
+    _timer = widget.onRefresh == null
+        ? null
+        : Timer.periodic(
+            const Duration(minutes: 1),
+            (_) => widget.onRefresh?.call(),
+          );
+  }
+
+  void _manualRefresh() {
+    _startTimer();
+    widget.onRefresh?.call();
   }
 
   @override
@@ -251,7 +301,68 @@ class _PollerState extends State<_Poller> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) =>
+      widget.builder(widget.onRefresh == null ? null : _manualRefresh);
+}
+
+class _RefreshIconButton extends StatelessWidget {
+  const _RefreshIconButton({
+    required this.refreshing,
+    required this.onPressed,
+  });
+
+  final bool refreshing;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(right: 4),
+    child: IconButton(
+      tooltip: refreshing ? 'Refreshing…' : 'Refresh channels',
+      onPressed: refreshing ? null : onPressed,
+      icon: refreshing
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.refresh, size: 18, color: kickMuted),
+    ),
+  );
+}
+
+class _RefreshNavRow extends StatelessWidget {
+  const _RefreshNavRow({required this.refreshing, required this.onPressed});
+
+  final bool refreshing;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: refreshing ? 'Refreshing…' : 'Refresh channels',
+    child: InkWell(
+      onTap: refreshing ? null : onPressed,
+      child: SizedBox(
+        height: 48,
+        child: Row(
+          children: [
+            SizedBox(
+              width: 55,
+              child: refreshing
+                  ? const Center(
+                      child: SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  : const Icon(Icons.refresh, size: 21),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class _Heading extends ConsumerWidget {
