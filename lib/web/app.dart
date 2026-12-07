@@ -47,7 +47,6 @@ class WebApp extends StatelessWidget {
     theme: ThemeData(
       colorSchemeSeed: const Color(0xFFCC2B36),
       brightness: Brightness.dark,
-      useMaterial3: true,
     ),
     builder: (context, child) => KickRewardsListener(child: child!),
     onGenerateRoute: _route,

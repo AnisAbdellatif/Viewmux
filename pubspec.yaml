@@ -71,6 +71,8 @@ dev_dependencies:
   # Only so tests can hand fjs an explicit library path (ExternalLibrary).
   # Must equal the exact version fjs pins, or pub cannot resolve.
   flutter_rust_bridge: 2.13.0
+  # Used directly by tests via InMemorySharedPreferencesAsync.
+  shared_preferences_platform_interface: ^2.4.2
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -86,7 +88,8 @@ flutter:
   # BetterChat's chat core, run headless by the native Kick chat. Vendored by
   # tool/sync_betterchat.sh; never edit these files by hand.
   assets:
-    - assets/betterchat/
+    - path: assets/betterchat/
+      platforms: [linux, macos, windows]
     - assets/kick/
 
   # An image asset can refer to one or more resolution-specific "variants", see

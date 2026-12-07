@@ -15,7 +15,7 @@ RUN flutter pub get
 COPY . .
 RUN tool/fetch_ivs.sh \
     && tool/fetch_kicksdk.sh \
-    && flutter build web -t lib/web/main.dart --release --wasm
+    && flutter build web -t lib/web/main.dart --release --wasm --web-content-hash --no-deprecated-js-interop
 
 FROM dart:stable AS relay
 WORKDIR /app

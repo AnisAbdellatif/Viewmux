@@ -125,6 +125,9 @@ class ToolUpdateListener extends ConsumerWidget {
             behavior: SnackBarBehavior.floating,
             width: 460,
             duration: duration ?? const Duration(seconds: 6),
+            // Flutter 3.38+ persists snackbars with an action by default,
+            // ignoring duration unless persist: false is passed.
+            persist: false,
             content: content ?? Text(text),
             action: action,
           ),
