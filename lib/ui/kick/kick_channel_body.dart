@@ -114,8 +114,10 @@ class _KickChannelBodyState extends State<KickChannelBody> {
             },
             onHorizontalDragUpdate: (d) => setState(
               () => _chatWidth =
-                  (_dragStartWidth - (d.globalPosition.dx - _dragStartX))
-                      .clamp(_minChat, maxChat),
+                  (_dragStartWidth - (d.globalPosition.dx - _dragStartX)).clamp(
+                    _minChat,
+                    maxChat,
+                  ),
             ),
             onHorizontalDragCancel: () => chatResizing.value = false,
             onHorizontalDragEnd: (_) {
@@ -154,10 +156,7 @@ class _KickChannelBodyState extends State<KickChannelBody> {
         return Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(
-              key: const ValueKey('kick-center'),
-              child: stageStack,
-            ),
+            Expanded(key: const ValueKey('kick-center'), child: stageStack),
             if (wide && chatOpen && chat != null) ...chatColumn,
           ],
         );

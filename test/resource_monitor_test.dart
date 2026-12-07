@@ -163,18 +163,21 @@ ESTAB 0 0 10.0.0.2:5002 1.2.3.4:443
       expect(descendantsOf(99, [proc(10, 1, 0)]), isEmpty);
     });
 
-    test('tree: excludePids omits excluded processes and their descendants', () {
-      final all = [
-        proc(10, 1, 0),
-        proc(11, 10, 0),
-        proc(12, 11, 0),
-        proc(13, 10, 0),
-        proc(14, 13, 0),
-      ];
-      final t = descendantsOf(10, all, excludePids: {11});
-      expect(t.map((e) => e.pid).toSet(), {10, 13, 14});
-      expect(descendantsOf(10, all, excludePids: {10}), isEmpty);
-    });
+    test(
+      'tree: excludePids omits excluded processes and their descendants',
+      () {
+        final all = [
+          proc(10, 1, 0),
+          proc(11, 10, 0),
+          proc(12, 11, 0),
+          proc(13, 10, 0),
+          proc(14, 13, 0),
+        ];
+        final t = descendantsOf(10, all, excludePids: {11});
+        expect(t.map((e) => e.pid).toSet(), {10, 13, 14});
+        expect(descendantsOf(10, all, excludePids: {10}), isEmpty);
+      },
+    );
   });
 
   group('ResourceUsage.between', () {

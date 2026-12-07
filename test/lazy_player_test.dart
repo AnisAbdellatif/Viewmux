@@ -192,122 +192,119 @@ void main() {
     },
   );
 
-  test(
-    'VideoLoader weak listener triggers reconnect once playbackProvider is initialized and connection drops',
-    () async {
-      var playerBuilds = 0;
-      var playbackBuilds = 0;
-      final reconnectRequested = Completer<Uri>();
-      final releaseGate = Completer<void>();
+  test('VideoLoader weak listener triggers reconnect once playbackProvider is initialized and connection drops', () async {
+    var playerBuilds = 0;
+    var playbackBuilds = 0;
+    final reconnectRequested = Completer<Uri>();
+    final releaseGate = Completer<void>();
 
-      final fakeClient = _InterceptingHttpClient((url) async {
-        if (!reconnectRequested.isCompleted) {
-          reconnectRequested.complete(url);
-        }
-        await releaseGate.future;
-        throw const SocketException('aborted after test assertion');
-      });
+    final fakeClient = _InterceptingHttpClient((url) async {
+      if (!reconnectRequested.isCompleted) {
+        reconnectRequested.complete(url);
+      }
+      await releaseGate.future;
+      throw const SocketException('aborted after test assertion');
+    });
 
-      final container = ProviderContainer(
-        overrides: [
-          sharedPreferencesProvider.overrideWithValue(cache),
-          fvpPlayerProvider.overrideWith((ref, tabId) {
-            playerBuilds++;
-            throw StateError('fvpPlayerProvider($tabId) must not be built');
-          }),
-          playbackProvider.overrideWithBuild((ref, notifier) {
-            playbackBuilds++;
-            return ref.watch(_fakePlaybackStateProvider(notifier.tabId));
-          }),
-          videoRepositoryProvider.overrideWithValue(
-            VideoRepository(
-              ytDlp: YtDlpService(),
-              kick: KickApiClient(client: fakeClient),
-              useLowLatency: false,
-            ),
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(cache),
+        fvpPlayerProvider.overrideWith((ref, tabId) {
+          playerBuilds++;
+          throw StateError('fvpPlayerProvider($tabId) must not be built');
+        }),
+        playbackProvider.overrideWithBuild((ref, notifier) {
+          playbackBuilds++;
+          return ref.watch(_fakePlaybackStateProvider(notifier.tabId));
+        }),
+        videoRepositoryProvider.overrideWithValue(
+          VideoRepository(
+            ytDlp: YtDlpService(),
+            kick: KickApiClient(client: fakeClient),
+            useLowLatency: false,
           ),
-        ],
-      );
-      addTearDown(container.dispose);
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
 
-      final tabId = container.read(tabsProvider).activeId;
+    final tabId = container.read(tabsProvider).activeId;
 
-      // Watching VideoLoader before playbackProvider exists keeps playback lazy.
-      final loaderSub = container.listen(videoLoaderProvider(tabId), (_, _) {});
-      addTearDown(loaderSub.close);
-      expect(playbackBuilds, 0);
-      expect(playerBuilds, 0);
-      expect(container.read(fvpPlayerProvider(tabId).exists), isFalse);
+    // Watching VideoLoader before playbackProvider exists keeps playback lazy.
+    final loaderSub = container.listen(videoLoaderProvider(tabId), (_, _) {});
+    addTearDown(loaderSub.close);
+    expect(playbackBuilds, 0);
+    expect(playerBuilds, 0);
+    expect(container.read(fvpPlayerProvider(tabId).exists), isFalse);
 
-      final demoVideo = ResolvedVideo(
-        id: 'demo-channel',
-        site: MediaSite.kick,
-        kind: MediaKind.channel,
-        title: 'Demo live stream',
-        isLive: true,
-        videoTracks: [
-          VideoTrack(
-            formatId: '1080p',
-            url: Uri.parse('https://example.invalid/stream.m3u8'),
-            height: 1080,
-            hasAudio: true,
-            isAdaptive: true,
+    final demoVideo = ResolvedVideo(
+      id: 'demo-channel',
+      site: MediaSite.kick,
+      kind: MediaKind.channel,
+      title: 'Demo live stream',
+      isLive: true,
+      videoTracks: [
+        VideoTrack(
+          formatId: '1080p',
+          url: Uri.parse('https://example.invalid/stream.m3u8'),
+          height: 1080,
+          hasAudio: true,
+          isAdaptive: true,
+        ),
+      ],
+      resolvedAt: DateTime(2026),
+    );
+
+    // Put the tab on the matching WatchRoute so _reconnect() is not superseded.
+    container
+        .read(navigationProvider(tabId).notifier)
+        .go(WatchRoute(media: demoVideo.ref, title: demoVideo.title));
+
+    // Later initialize playbackProvider(tabId) with a playing stream.
+    container
+        .read(_fakePlaybackStateProvider(tabId).notifier)
+        .emit(
+          PlaybackState(
+            phase: PlaybackPhase.playing,
+            generation: 1,
+            video: demoVideo,
+            isLive: true,
+            connectionLost: false,
           ),
-        ],
-        resolvedAt: DateTime(2026),
-      );
+        );
+    final playbackSub = container.listen(playbackProvider(tabId), (_, _) {});
+    addTearDown(playbackSub.close);
 
-      // Put the tab on the matching WatchRoute so _reconnect() is not superseded.
-      container
-          .read(navigationProvider(tabId).notifier)
-          .go(WatchRoute(media: demoVideo.ref, title: demoVideo.title));
+    expect(playbackBuilds, 1);
+    expect(reconnectRequested.isCompleted, isFalse);
 
-      // Later initialize playbackProvider(tabId) with a playing stream.
-      container
-          .read(_fakePlaybackStateProvider(tabId).notifier)
-          .emit(
-            PlaybackState(
-              phase: PlaybackPhase.playing,
-              generation: 1,
-              video: demoVideo,
-              isLive: true,
-              connectionLost: false,
-            ),
-          );
-      final playbackSub = container.listen(playbackProvider(tabId), (_, _) {});
-      addTearDown(playbackSub.close);
+    // Simulate a connection dropout: the weak listener must fire _reconnect().
+    container
+        .read(_fakePlaybackStateProvider(tabId).notifier)
+        .emit(
+          PlaybackState(
+            phase: PlaybackPhase.buffering,
+            generation: 1,
+            video: demoVideo,
+            isLive: true,
+            connectionLost: true,
+          ),
+        );
 
-      expect(playbackBuilds, 1);
-      expect(reconnectRequested.isCompleted, isFalse);
+    final requestedUrl = await reconnectRequested.future.timeout(
+      const Duration(seconds: 2),
+    );
+    expect(requestedUrl.toString(), contains('demo-channel'));
 
-      // Simulate a connection dropout: the weak listener must fire _reconnect().
-      container
-          .read(_fakePlaybackStateProvider(tabId).notifier)
-          .emit(
-            PlaybackState(
-              phase: PlaybackPhase.buffering,
-              generation: 1,
-              video: demoVideo,
-              isLive: true,
-              connectionLost: true,
-            ),
-          );
+    // Release the tab before unblocking the fake HTTP request so _reconnect()
+    // exits cleanly via stop() without touching fvpPlayerProvider.
+    loaderSub.close();
+    playbackSub.close();
+    container.read(tabsProvider.notifier).release(tabId);
+    releaseGate.complete();
+    await Future<void>.delayed(Duration.zero);
 
-      final requestedUrl = await reconnectRequested.future.timeout(
-        const Duration(seconds: 2),
-      );
-      expect(requestedUrl.toString(), contains('demo-channel'));
-
-      // Release the tab before unblocking the fake HTTP request so _reconnect()
-      // exits cleanly via stop() without touching fvpPlayerProvider.
-      loaderSub.close();
-      playbackSub.close();
-      container.read(tabsProvider.notifier).release(tabId);
-      releaseGate.complete();
-      await Future<void>.delayed(Duration.zero);
-
-      expect(playerBuilds, 0);
-      expect(container.read(fvpPlayerProvider(tabId).exists), isFalse);
-    },
-  );
+    expect(playerBuilds, 0);
+    expect(container.read(fvpPlayerProvider(tabId).exists), isFalse);
+  });
 }

@@ -285,8 +285,12 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             sharedPreferencesProvider.overrideWithValue(cache),
-            kickApiProvider.overrideWithValue(KickApiClient(client: httpClient)),
-            kickAuthProvider.overrideWith(() => _DelayedKickAuth(authCompleter)),
+            kickApiProvider.overrideWithValue(
+              KickApiClient(client: httpClient),
+            ),
+            kickAuthProvider.overrideWith(
+              () => _DelayedKickAuth(authCompleter),
+            ),
           ],
         );
         addTearDown(container.dispose);

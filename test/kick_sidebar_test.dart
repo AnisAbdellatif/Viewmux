@@ -159,68 +159,69 @@ void main() {
     },
   );
 
-  testWidgets('manual refresh button works expanded, collapsed, and refreshing', (
-    tester,
-  ) async {
-    var refreshes = 0;
+  testWidgets(
+    'manual refresh button works expanded, collapsed, and refreshing',
+    (tester) async {
+      var refreshes = 0;
 
-    Widget buildSidebar({
-      required bool expanded,
-      VoidCallback? onRefresh,
-      bool refreshing = false,
-    }) => ProviderScope(
-      child: MaterialApp(
-        home: Scaffold(
-          body: KickSidebar(
-            expanded: expanded,
-            followed: const [],
-            recommended: const [],
-            followedHeading: 'FOLLOWED CHANNELS',
-            emptyFollowedLabel: 'No follows',
-            onSelect: (_) {},
-            onRefresh: onRefresh,
-            refreshing: refreshing,
+      Widget buildSidebar({
+        required bool expanded,
+        VoidCallback? onRefresh,
+        bool refreshing = false,
+      }) => ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: KickSidebar(
+              expanded: expanded,
+              followed: const [],
+              recommended: const [],
+              followedHeading: 'FOLLOWED CHANNELS',
+              emptyFollowedLabel: 'No follows',
+              onSelect: (_) {},
+              onRefresh: onRefresh,
+              refreshing: refreshing,
+            ),
           ),
         ),
-      ),
-    );
+      );
 
-    await tester.pumpWidget(buildSidebar(expanded: true));
-    expect(find.byIcon(Icons.refresh), findsNothing);
+      await tester.pumpWidget(buildSidebar(expanded: true));
+      expect(find.byIcon(Icons.refresh), findsNothing);
 
-    await tester.pumpWidget(
-      buildSidebar(expanded: true, onRefresh: () => refreshes++),
-    );
-    await tester.tap(find.byIcon(Icons.refresh));
-    await tester.pump();
-    expect(refreshes, 1);
+      await tester.pumpWidget(
+        buildSidebar(expanded: true, onRefresh: () => refreshes++),
+      );
+      await tester.tap(find.byIcon(Icons.refresh));
+      await tester.pump();
+      expect(refreshes, 1);
 
-    // Manual refresh resets the 1-minute timer rather than firing right away.
-    await tester.pump(const Duration(seconds: 59));
-    expect(refreshes, 1);
-    await tester.pump(const Duration(seconds: 1));
-    expect(refreshes, 2);
+      // Manual refresh resets the 1-minute timer rather than firing right away.
+      await tester.pump(const Duration(seconds: 59));
+      expect(refreshes, 1);
+      await tester.pump(const Duration(seconds: 1));
+      expect(refreshes, 2);
 
-    await tester.pumpWidget(
-      buildSidebar(expanded: false, onRefresh: () => refreshes++),
-    );
-    await tester.tap(find.byIcon(Icons.refresh));
-    await tester.pump();
-    expect(refreshes, 3);
+      await tester.pumpWidget(
+        buildSidebar(expanded: false, onRefresh: () => refreshes++),
+      );
+      await tester.tap(find.byIcon(Icons.refresh));
+      await tester.pump();
+      expect(refreshes, 3);
 
-    await tester.pumpWidget(
-      buildSidebar(
-        expanded: true,
-        onRefresh: () => refreshes++,
-        refreshing: true,
-      ),
-    );
-    expect(find.byIcon(Icons.refresh), findsNothing);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    await tester.tap(find.byType(IconButton));
-    await tester.pump();
-    expect(refreshes, 3);
+      await tester.pumpWidget(
+        buildSidebar(
+          expanded: true,
+          onRefresh: () => refreshes++,
+          refreshing: true,
+        ),
+      );
+      expect(find.byIcon(Icons.refresh), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      await tester.tap(find.byType(IconButton));
+      await tester.pump();
+      expect(refreshes, 3);
 
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }

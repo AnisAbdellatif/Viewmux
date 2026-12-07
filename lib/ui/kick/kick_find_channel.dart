@@ -79,10 +79,7 @@ class _KickFindChannelFieldState extends ConsumerState<KickFindChannelField> {
 
     setState(() => _loading = true);
     if (_focus.hasFocus) _overlay.show();
-    _debounce = Timer(
-      const Duration(milliseconds: 250),
-      () => _search(bare),
-    );
+    _debounce = Timer(const Duration(milliseconds: 250), () => _search(bare));
   }
 
   Future<void> _search(String query) async {
@@ -364,7 +361,9 @@ class _SuggestionAvatar extends StatelessWidget {
     return CircleAvatar(
       radius: 14,
       backgroundColor: kickLine,
-      foregroundImage: url != null && url!.isNotEmpty ? NetworkImage(url!) : null,
+      foregroundImage: url != null && url!.isNotEmpty
+          ? NetworkImage(url!)
+          : null,
       onForegroundImageError: url != null && url!.isNotEmpty ? (_, _) {} : null,
       child: Text(
         initial,

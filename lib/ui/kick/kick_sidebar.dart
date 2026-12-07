@@ -306,10 +306,7 @@ class _PollerState extends State<_Poller> {
 }
 
 class _RefreshIconButton extends StatelessWidget {
-  const _RefreshIconButton({
-    required this.refreshing,
-    required this.onPressed,
-  });
+  const _RefreshIconButton({required this.refreshing, required this.onPressed});
 
   final bool refreshing;
   final VoidCallback onPressed;

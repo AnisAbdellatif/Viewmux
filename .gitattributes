@@ -2,8 +2,7 @@
 * text=auto
 
 # These are executed by a Linux shell. A CRLF line ending makes the shebang
-# fail with a bare `
-: command not found`, so they stay LF on every platform
+# fail with a bare `\r: command not found`, so they stay LF on every platform
 # including a Windows working copy — which is exactly where they get copied
 # from when building under WSL.
 *.sh text eol=lf
