@@ -123,7 +123,7 @@ jobs:
         # An absent secret expands to an empty define, which builds fine and shows "KickTracker is not configured".
         run: |
           flutter pub get
-          flutter build "$PLATFORM" --release --build-name="${VERSION%%-*}" --dart-define=KICKTRACKER_KEY="$KICKTRACKER_KEY"
+          flutter build "$PLATFORM" --release --build-name="${VERSION%%-*}" --dart-define=APP_VERSION="$VERSION" --dart-define=BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)" --dart-define=KICKTRACKER_KEY="$KICKTRACKER_KEY"
           mkdir dist
           case "$PLATFORM" in
             linux)
@@ -131,7 +131,7 @@ jobs:
               scripts/package-linux.sh "$VERSION" build/linux/x64/release/bundle dist ;;
             windows) 7z a "dist/viewmux-$VERSION-windows-x64.zip" ./build/windows/x64/runner/Release/* ;;
             macos)
-              app=build/macos/Build/Products/Release/viewmux.app
+              app=build/macos/Build/Products/Release/Viewmux.app
               # Sign and staple the app before it goes into the dmg and zip, then do the dmg itself.
               if [ "$SIGNED" = true ]; then scripts/sign-macos.sh app "$app"; fi
               scripts/package-macos.sh "$VERSION" "$app" dist
@@ -232,7 +232,7 @@ jobs:
 
             depends_on :macos
 
-            app "viewmux.app"
+            app "Viewmux.app"
 
             zap trash: [
               "~/Library/Application Support/io.github.anisabdellatif.Viewmux",

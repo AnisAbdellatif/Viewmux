@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../config/build_info.dart';
 import '../../../config/preferences.dart';
 import '../../../config/providers.dart';
 import '../../../playback/fvp_player.dart';
@@ -104,6 +105,9 @@ class SettingsView extends ConsumerWidget {
         SettingsSection(
           title: 'About',
           children: [
+            SettingsRow(label: 'Version', value: BuildInfo.versionLabel),
+            if (BuildInfo.builtAtLabel case final built?)
+              SettingsRow(label: 'Built', value: built),
             const SettingsRow(label: 'Player', value: 'fvp / libmdk'),
             SettingsRow(label: 'Platform', value: Platform.operatingSystem),
             SettingsRow(

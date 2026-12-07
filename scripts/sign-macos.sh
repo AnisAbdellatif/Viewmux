@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: scripts/sign-macos.sh app <viewmux.app>   sign with Developer ID, notarize, staple
+# Usage: scripts/sign-macos.sh app <Viewmux.app>   sign with Developer ID, notarize, staple
 #        scripts/sign-macos.sh dmg <file.dmg>      same for the disk image
 # Needs the "Developer ID Application" certificate in the keychain and an App Store Connect API
 # key for notarytool: ASC_KEY_PATH (.p8), ASC_KEY_ID, ASC_ISSUER_ID. Locally, NOTARY_PROFILE

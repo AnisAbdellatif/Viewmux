@@ -33,7 +33,7 @@ with NetWarden): `MACOS_CERT_P12` (base64 .p12), `MACOS_CERT_PASSWORD`, `ASC_KEY
 into `gh secret set`. The certificate expires 2027-12-28: renew it in the Apple developer
 portal and replace the Proton Pass item and `MACOS_CERT_*`. Notarization output (and the
 rejection log) is in the macOS build job. Local run: `NOTARY_PROFILE=<profile from
-xcrun notarytool store-credentials> scripts/sign-macos.sh app <viewmux.app>`.
+xcrun notarytool store-credentials> scripts/sign-macos.sh app <Viewmux.app>`.
 
 macOS is signed with the Developer ID Application certificate (team `N93HJMG7W4`),
 with the hardened runtime, notarized by Apple and stapled, so Gatekeeper opens it
