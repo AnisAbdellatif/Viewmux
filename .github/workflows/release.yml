@@ -36,7 +36,7 @@ jobs:
             version=$(scripts/check-version.sh)   # dry run: the manifests are the truth
             tag=v$version
           fi
-          if [ "$REF_TYPE" = tag ] && gh release view "$tag" --json isDraft --jq '.isDraft' 2>/dev/null | grep -qx false; then
+          if [ "$REF_TYPE" = tag ] && [ "$(gh release view "$tag" --json isDraft --jq '.isDraft' 2>/dev/null || true)" = "false" ]; then
             echo "$tag already has a published release" >&2; exit 1
           fi
           if [[ $version == *-* ]]; then prerelease=true; branch=dev; else prerelease=false; branch=main; fi

@@ -34,7 +34,7 @@ case "$kind" in
     # reliable order and applies one set of options to everything.
     find "$target/Contents" -depth \( -type d \( -name '*.framework' -o -name '*.app' -o -name '*.xpc' \) -o -type f \) -print0 |
       while IFS= read -r -d '' f; do
-        if [ -d "$f" ] || file -b "$f" | grep -q 'Mach-O'; then sign "$f"; fi
+        if [ -d "$f" ] || grep -q 'Mach-O' < <(file -b "$f"); then sign "$f"; fi
       done
     sign --entitlements "$here/macos/Runner/Release.entitlements" "$target"
     codesign --verify --deep --strict --verbose=2 "$target"

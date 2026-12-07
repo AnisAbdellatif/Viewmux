@@ -25,7 +25,7 @@ while read -r m; do
     jsoncpp) pkg=libjsoncpp-dev ;;
     *) unknown="$unknown $m"; continue ;;
   esac
-  apt_of .github/workflows/ci.yml | grep -qx "$pkg" || unknown="$unknown $m($pkg)"
+  grep -qx "$pkg" < <(apt_of .github/workflows/ci.yml) || unknown="$unknown $m($pkg)"
 done < <(python3 -I scripts/linux_pkgconfig_modules.py)
 if [ -n "$unknown" ]; then
   echo "no apt package installed in ci.yml for:$unknown" >&2
