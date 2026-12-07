@@ -812,8 +812,15 @@ final class FvpPlayer extends ChangeNotifier {
       // Start decoding on arrival rather than probing first. The same three
       // fvp sets for its own low-latency mode.
       player.setProperty('avformat.fflags', '+nobuffer');
-      player.setProperty('avformat.fpsprobesize', '0');
-      player.setProperty('avformat.analyzeduration', '100000');
+      // Kick keeps the probe: with fpsprobesize=0 and 0.1 s of analysis the
+      // demuxer starts audio before it knows the video's frame rate, and the
+      // picture stutters until it has measured it (~2 s). A segment is 2 s and
+      // arrives whole, so a normal probe costs no extra wait.
+      // Unverified on a live channel.
+      if (video.site != MediaSite.kick) {
+        player.setProperty('avformat.fpsprobesize', '0');
+        player.setProperty('avformat.analyzeduration', '100000');
+      }
       if (video.site == MediaSite.kick) {
         // FFmpeg's HLS demuxer starts a live playlist three segments from
         // the end (`live_start_index` -3), which on Kick's 2–4 second
