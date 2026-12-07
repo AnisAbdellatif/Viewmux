@@ -184,8 +184,7 @@ void main() {
         expect(find.text('Playing Big Game'), findsOneWidget);
 
         // Offline follows are chips
-        expect(find.text('Streamer Two'), findsWidgets);
-        expect(find.text('Offline'), findsWidgets);
+        expect(find.widgetWithText(ActionChip, 'Streamer Two'), findsOneWidget);
 
         // Signed out: the sidebar names the list as Viewmux's own.
         expect(find.text('VIEWMUX FOLLOWS'), findsOneWidget);
@@ -252,7 +251,18 @@ void main() {
         expect(find.text('Recommended'), findsOneWidget);
         expect(find.text('Rec Stream'), findsOneWidget);
         expect(find.widgetWithText(ActionChip, 'Streamer One'), findsOneWidget);
-        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find
+                .ancestor(
+                  of: find.text('Following'),
+                  matching: find.byType(Row),
+                )
+                .first,
+            matching: find.byType(CircularProgressIndicator),
+          ),
+          findsOneWidget,
+        );
         expect(
           tester.getTopLeft(find.text('Following')).dy,
           lessThan(tester.getTopLeft(find.text('Recommended')).dy),

@@ -58,6 +58,9 @@ class _KickChannelBodyState extends State<KickChannelBody> {
   // SharedPreferencesAsync, not the desktop's injected cache: the web build has
   // no such store, and this is the one value both builds share.
   final _store = SharedPreferencesAsync();
+  // Keeps the player surface mounted when theaterMode reparents it out of the
+  // page ListView and back.
+  final _stageKey = GlobalKey();
   double _chatWidth = 340;
   double _dragStartX = 0, _dragStartWidth = 0;
 
@@ -83,7 +86,10 @@ class _KickChannelBodyState extends State<KickChannelBody> {
       final stageStack = Stack(
         children: [
           Positioned.fill(
-            child: AspectRatio(aspectRatio: 16 / 9, child: stage),
+            child: AspectRatio(
+              aspectRatio: 16 / 9,
+              child: KeyedSubtree(key: _stageKey, child: stage),
+            ),
           ),
           if (chat != null && !chatOpen)
             Positioned(

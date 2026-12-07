@@ -10,8 +10,10 @@ void main() {
   testWidgets('emoji categories open under the Material UI app', (
     tester,
   ) async {
-    await tester.binding.setSurfaceSize(const Size(800, 1000));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 1000);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
     SharedPreferences.setMockInitialValues({});
     final emotes = FutureProvider<List<KickEmoteSet>>((ref) async => []);
     await tester.pumpWidget(

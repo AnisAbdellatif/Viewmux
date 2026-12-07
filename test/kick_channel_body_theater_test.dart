@@ -13,7 +13,7 @@ void main() {
     final previous = SharedPreferencesAsyncPlatform.instance;
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
-    addTearDown(() => SharedPreferencesAsyncPlatform.instance = previous!);
+    addTearDown(() => SharedPreferencesAsyncPlatform.instance = previous);
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1280, 720);
     addTearDown(tester.view.resetDevicePixelRatio);
