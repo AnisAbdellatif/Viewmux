@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -56,6 +58,7 @@ class _YoutubeAccountCardState extends ConsumerState<YoutubeAccountCard> {
       jar,
       title: 'Your YouTube session cookies',
       reveal: 'Show cookies',
+      onExport: _exportJar,
       summary: _CookieSummaryView(YoutubeSessionService.summarize(jar)),
       warning:
           'These cookies are your YouTube login. Anyone who has them can '
@@ -66,6 +69,64 @@ class _YoutubeAccountCardState extends ConsumerState<YoutubeAccountCard> {
           'sure nobody can see this screen or your recording. If they '
           'leak, sign out of Google everywhere to invalidate them.',
     );
+  }
+
+  Future<void> _exportJar() async {
+    final jar = await ref.read(youtubeSessionServiceProvider).read();
+    if (jar == null || !mounted) return;
+    final home =
+        Platform.environment['HOME'] ??
+        Platform.environment['USERPROFILE'] ??
+        '';
+    final controller = TextEditingController(text: '$home/viewmux-cookies.txt');
+    final path = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Export cookies.txt'),
+        content: SizedBox(
+          width: 420,
+          child: TextField(
+            controller: controller,
+            autofocus: true,
+            decoration: const InputDecoration(
+              helperText:
+                  'Written in Netscape format, readable only by you. It is '
+                  'your YouTube login: delete it when you are done.',
+              helperMaxLines: 3,
+            ),
+            onSubmitted: (value) => Navigator.of(context).pop(value),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(controller.text),
+            child: const Text('Export'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (path == null || path.trim().isEmpty || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final file = File(path.trim());
+      // Created empty and locked down first, so the secret is never briefly
+      // world-readable.
+      await file.writeAsString('');
+      if (!Platform.isWindows) await Process.run('chmod', ['600', file.path]);
+      await file.writeAsString(jar);
+      messenger.showSnackBar(
+        SnackBar(content: Text('Exported to ${file.path}')),
+      );
+    } on FileSystemException catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Could not export: ${e.message}')),
+      );
+    }
   }
 
   Future<void> _importFile() async {

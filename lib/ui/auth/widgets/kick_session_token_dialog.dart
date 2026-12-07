@@ -18,6 +18,7 @@ Future<void> showKickSessionTokenDialog(
       'leaks, log out of Kick everywhere to invalidate it.',
   String reveal = 'Show token',
   Widget? summary,
+  VoidCallback? onExport,
 }) {
   return showDialog<void>(
     context: context,
@@ -27,6 +28,7 @@ Future<void> showKickSessionTokenDialog(
       warning: warning,
       reveal: reveal,
       summary: summary,
+      onExport: onExport,
     ),
   );
 }
@@ -41,6 +43,7 @@ class _KickSessionTokenDialog extends StatefulWidget {
     required this.warning,
     required this.reveal,
     this.summary,
+    this.onExport,
   });
 
   final String token;
@@ -51,6 +54,9 @@ class _KickSessionTokenDialog extends StatefulWidget {
   /// A readable account of what [token] holds. When given, the raw text moves
   /// behind a tile: it is for copying, not for reading.
   final Widget? summary;
+
+  /// Writes [token] to a file; the button shows only once it is revealed.
+  final VoidCallback? onExport;
 
   @override
   State<_KickSessionTokenDialog> createState() =>
@@ -98,6 +104,12 @@ class _KickSessionTokenDialogState extends State<_KickSessionTokenDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: Text(_revealed ? 'Close' : 'Cancel'),
         ),
+        if (_revealed && widget.onExport != null)
+          OutlinedButton.icon(
+            onPressed: widget.onExport,
+            icon: const Icon(Icons.download, size: 18),
+            label: const Text('Export'),
+          ),
         if (_revealed)
           FilledButton.icon(
             onPressed: () =>
