@@ -1,6 +1,9 @@
 # Changelog
-## Unreleased
-- macOS builds are signed with Developer ID, notarized and stapled; the Homebrew cask no longer strips the quarantine flag.
+## 0.1.0-beta.3
+- YouTube: homepage with recommendations and subscriptions sidebar on a keychain-held cookie session (replacing Google OAuth), cookie jar summary and `cookies.txt` export in Settings, Return YouTube Dislike vote badges, watch-progress bars and resume, chapter markers on the scrubber, and upload age in the player title bar.
+- Kick: channel search, responsive channel header, selectable chat/header/About text, auto-growing chat composer, sidebar polling with manual refresh and hide-offline by default, sub-only/private past broadcast badges, buffer-aware live catch-up with manual Go live, and preserved local follows on import.
+- Playback: theater mode, shared video cache size limits across tabs, confirmed buffered regions on VOD seekbars, in-buffer forward seeks across split streams, bandwidth cap for YouTube and Kick recordings, wakelock during playback, lazy tab players, and faster/more reliable proxy and HLS seeks.
+- Tools & diagnostics: yt-dlp downloaded on first run with in-app updates (plus LibreWolf updates and protected browser dirs), persistent desktop diagnostics, playback probes/benchmarks, and macOS Developer ID signing, notarization and stapling (Homebrew cask no longer strips quarantine; app named "Viewmux").
 
 ## 0.1.0-beta.2
 - Kick: offline channel pages, past broadcasts with their own thumbnails, and a VOD watch page (desktop and web).
