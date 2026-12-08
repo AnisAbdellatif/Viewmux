@@ -136,9 +136,17 @@ class KickHomeView extends ConsumerWidget {
                             ),
                           ],
                           data: (list) {
+                            // Same as the sidebar: never repeat a followed channel.
+                            final followedSlugs = {
+                              for (final c in followed) c.slug.toLowerCase(),
+                            };
                             final live = [
                               for (final c in list)
-                                if (c.isLive) c,
+                                if (c.isLive &&
+                                    !followedSlugs.contains(
+                                      c.slug.toLowerCase(),
+                                    ))
+                                  c,
                             ];
                             if (live.isEmpty) {
                               return [

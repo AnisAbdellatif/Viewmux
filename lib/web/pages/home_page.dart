@@ -44,9 +44,11 @@ class HomePage extends ConsumerWidget {
     AsyncValue<List<KickChannelStatus>> featured,
     VoidCallback retry,
   ) {
+    final followed = ref.watch(followedProvider).value ?? const [];
+    final followedSlugs = {for (final c in followed) c.slug.toLowerCase()};
     return CustomScrollView(
       slivers: [
-        ..._following(ref.watch(followedProvider).value ?? const []),
+        ..._following(followed),
         ...featured.when(
           loading: () => const [
             SliverFillRemaining(
@@ -67,7 +69,8 @@ class HomePage extends ConsumerWidget {
           data: (list) {
             final live = [
               for (final c in list)
-                if (c.isLive) c,
+                if (c.isLive && !followedSlugs.contains(c.slug.toLowerCase()))
+                  c,
             ];
             if (live.isEmpty) {
               return [
