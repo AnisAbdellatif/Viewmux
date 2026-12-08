@@ -1,4 +1,8 @@
 # Changelog
+## 0.1.0-beta.4
+- Kick: the stage is capped to the window height so player and channel header fit on wide monitors without scrolling; followed channels are hidden from Recommended on Home.
+- App: shipped as `Viewmux.app` and About shows the version and build time.
+
 ## 0.1.0-beta.3
 - YouTube: homepage with recommendations and subscriptions sidebar on a keychain-held cookie session (replacing Google OAuth), cookie jar summary and `cookies.txt` export in Settings, Return YouTube Dislike vote badges, watch-progress bars and resume, chapter markers on the scrubber, and upload age in the player title bar.
 - Kick: channel search, responsive channel header, selectable chat/header/About text, auto-growing chat composer, sidebar polling with manual refresh and hide-offline by default, sub-only/private past broadcast badges, buffer-aware live catch-up with manual Go live, and preserved local follows on import.
