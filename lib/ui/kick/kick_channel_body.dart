@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -52,6 +54,8 @@ class KickChannelBody extends StatefulWidget {
 class _KickChannelBodyState extends State<KickChannelBody> {
   static const _minChat = 280.0;
   static const _minStage = 480.0;
+  static const _headerReserve = 190.0; // header: avatar, title, tags + padding
+  static const _minStageHeight = 240.0;
 
   static const _key = 'kick.chatWidth';
 
@@ -182,7 +186,18 @@ class _KickChannelBodyState extends State<KickChannelBody> {
               // on a non-finite rect, and this is far taller than any page.
               scrollCacheExtent: const ScrollCacheExtent.pixels(100000),
               children: [
-                AspectRatio(aspectRatio: 16 / 9, child: stageStack),
+                // On a short, wide window 16:9 is taller than the viewport and
+                // pushes the header below the fold. Cap the height so stage and
+                // header fit; the surface letterboxes inside, as in theater mode.
+                LayoutBuilder(
+                  builder: (context, c) => SizedBox(
+                    height: math.min(
+                      c.maxWidth * 9 / 16,
+                      math.max(box.maxHeight - _headerReserve, _minStageHeight),
+                    ),
+                    child: stageStack,
+                  ),
+                ),
                 widget.header,
                 widget.stats,
                 if (!wide && chatOpen && chat != null)
